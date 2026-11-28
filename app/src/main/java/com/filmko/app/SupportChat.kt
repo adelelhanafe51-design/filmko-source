@@ -558,7 +558,8 @@ fun SupportChatScreen(emergency: Boolean = false, onBack: (() -> Unit)? = null) 
                         // تأكيد استلام فوري (مرة كل 3 دقايق على الأكتر)، الرد الكامل بييجي بعد كده
                         val nowMs = System.currentTimeMillis()
                         if (nowMs - Repo.prefs.getLong("sp_ack", 0L) > 180_000L) { Repo.prefs.edit().putLong("sp_ack", nowMs).apply(); try { SupportChat.sendFs("✓ وصلت رسالتك. هرد عليك خلال دقايق.", false, emptyList(), "system") } catch (_: Exception) {} }
-                        if (SupportChat.link.containsMatchIn(body)) { if (!SupportChat.push("match", id)) ctx.toast("تعذر التشغيل الفوري، هيتعالج خلال دقايق") }
+                        if (SupportChat.link.containsMatchIn(body)) { if (!SupportChat.push("match", id)) ctx.toast("تعذر التشغيل الفوري، هيتعالج خلال دقايق")
+                        else if (Regex("(حالة|فين|وصل|خلص|لسه|status|progress)", RegexOption.IGNORE_CASE).containsMatchIn(body)) SupportChat.push("status", id) }
                         true
                     }
                 } catch (e: Exception) { }

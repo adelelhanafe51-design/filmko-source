@@ -43,6 +43,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import kotlinx.coroutines.tasks.await
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -169,7 +171,7 @@ fun DetailsBody(t: Title, all: List<Title>, nav: Nav) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("الممثلون", fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        t.cast.forEach { n -> TagChip(n) { nav.push(Screen.Actor(n)) } }
+                        t.cast.forEachIndexed { i, n -> TagChip(n) { nav.push(Screen.Actor(n, t.castIds.getOrNull(i) ?: 0L)) } }
                     }
                 }
             }
@@ -227,19 +229,70 @@ fun DetailsBody(t: Title, all: List<Title>, nav: Nav) {
     if (report) ReportDialog(t, null) { report = false }
 }
 
+private data class ActorInfo(val name: String, val photo: String, val bio: String, val birth: String, val place: String, val death: String)
+
 @Composable
-fun ActorScreen(name: String, nav: Nav) {
+fun ActorScreen(name: String, id: Long, nav: Nav) {
     val si = rememberScreenInfo()
     val all by Repo.titles.collectAsState()
     val list = remember(all, name) { all.filter { it.published && it.cast.contains(name) }.byRelease() }
+    // بروفايل الممثل من مستند actors/<id> (بيتكتب من السيرفر). تحميل مرة واحدة خارج خيط الواجهة، ومتخزن محليا من Firestore
+    var info by remember(id) { mutableStateOf<ActorInfo?>(null) }
+    LaunchedEffect(id) {
+        if (id > 0) {
+            info = try {
+                val d = Repo.db.collection("actors").document(id.toString()).get().await()
+                if (d.exists()) ActorInfo(d.getString("name") ?: name, d.getString("photo") ?: "", d.getString("bio") ?: "",
+                    d.getString("birth") ?: "", d.getString("place") ?: "", d.getString("death") ?: "") else null
+            } catch (_: Throwable) { null }
+        }
+    }
     Column(Modifier.fillMaxSize()) {
-        TopBar(name, nav.pop)
+        TopBar(info?.name ?: name, nav.pop)
         LazyVerticalGrid(
             columns = GridCells.Adaptive(si.cell), contentPadding = PaddingValues(si.pad),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            info?.let { a ->
+                item(key = "profile", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { ActorCard(a) }
+                if (list.isNotEmpty()) item(key = "worksTitle", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    Text("الأعمال", fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
+                }
+            }
             items(list, key = { it.id }) { t -> TitleCard(t) { nav.push(Screen.Details(t.id)) } }
         }
+    }
+}
+
+@Composable
+private fun ActorCard(a: ActorInfo) {
+    val shape = RoundedCornerShape(18.dp)
+    var more by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(C.Card).border(1.dp, C.Border, shape).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
+            if (a.photo.isNotBlank()) {
+                val ph = RoundedCornerShape(14.dp)
+                AsyncImage(
+                    model = ImageRequest.Builder(LocalContext.current).data(a.photo).crossfade(true).size(420, 630).build(),
+                    contentDescription = a.name, contentScale = ContentScale.Crop,
+                    modifier = Modifier.width(112.dp).aspectRatio(2f / 3f).clip(ph).background(C.Card2).border(1.dp, C.Border, ph)
+                )
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(a.name, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                if (a.birth.isNotBlank()) Text("تاريخ الميلاد: " + a.birth, fontSize = 13.sp, color = C.Soft)
+                if (a.place.isNotBlank()) Text("مكان الميلاد: " + a.place, fontSize = 13.sp, color = C.Soft)
+                if (a.death.isNotBlank()) Text("تاريخ الوفاة: " + a.death, fontSize = 13.sp, color = C.Soft)
+            }
+        }
+        if (a.bio.isNotBlank()) Text(
+            a.bio, color = Color(0xFFCCCCCC), lineHeight = 22.sp, fontSize = 14.sp,
+            maxLines = if (more) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.clickable { more = !more }
+        )
     }
 }
 
