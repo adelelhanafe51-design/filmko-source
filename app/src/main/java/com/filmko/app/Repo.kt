@@ -32,10 +32,7 @@ object Repo {
 
     val titles = MutableStateFlow<List<Title>>(emptyList())
     val loaded = MutableStateFlow(false)
-    val ads = MutableStateFlow<Map<String, Any?>>(emptyMap())
     val appCfg = MutableStateFlow<Map<String, Any?>>(emptyMap())
-    val playerAd = MutableStateFlow<Map<String, Any?>>(emptyMap())
-    val popupAd = MutableStateFlow<Map<String, Any?>>(emptyMap())
     val isAdmin = MutableStateFlow(false)
     val banned = MutableStateFlow(false)
     // فشل قراءة المحتوى (صلاحيات/شبكة/خدمة واقفة) قبل ما أي بيانات توصل
@@ -54,19 +51,11 @@ object Repo {
         if (auth.currentUser?.email != null) auth.signOut()
         Stats.init()
         startTitles()
-        db.collection("config").document("ads").addSnapshotListener { s, _ -> ads.value = s?.data ?: emptyMap() }
         db.collection("config").document("app").addSnapshotListener { s, _ -> appCfg.value = s?.data ?: emptyMap() }
-        db.collection("config").document("playerAd").addSnapshotListener { s, _ -> playerAd.value = s?.data ?: emptyMap() }
-        db.collection("config").document("popupAd").addSnapshotListener { s, _ -> popupAd.value = s?.data ?: emptyMap() }
         db.collection("config").document("dbptr").addSnapshotListener { s, _ -> DbSwitch.cachePointer(appCtx, s?.getString("url"), s?.getString("pub")) }
         kotlinx.coroutines.GlobalScope.launch { kotlinx.coroutines.delay(20_000L); DbSwitch.checkPointer(appCtx); DbSwitch.autoFailover(appCtx) }
         Storage.watch()
-        DlAd.watch()
-        db.collection("config").document("tapAd").addSnapshotListener { s, _ -> TapAds.cfg.value = s?.data ?: emptyMap() }
-        db.collection("vkeys").document("tapad").addSnapshotListener { s, _ ->
-            val k = s?.getString("k")?.let { try { android.util.Base64.decode(it, android.util.Base64.NO_WRAP) } catch (_: Exception) { null } }
-            TapAds.key.value = if (k != null && k.size == 32) k else null
-        }
+        Support.watch()
         ensureUser()
     }
 
@@ -193,68 +182,18 @@ object Repo {
         get() = prefs.getBoolean("autonext", true)
         set(v) = prefs.edit().putBoolean("autonext", v).apply()
 
-    // ---------- الإعلانات ----------
-    fun adUrl(): String? {
-        if (Ctl.adsOff) return null
-        val a = ads.value
-        if (a["enabled"] != true) return null
-        val u = (a["url"] as? String).orEmpty()
-        if (u.isBlank()) return null
-        val now = System.currentTimeMillis()
-        val st = (a["startAt"] as? Number)?.toLong() ?: 0L
-        val en = (a["endAt"] as? Number)?.toLong() ?: 0L
-        if (st > 0 && now < st) return null
-        if (en > 0 && now > en) return null
-        val day = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
-        val cnt = if (prefs.getString("adDay", "") == day) prefs.getInt("adCnt", 0) else 0
-        val max = (a["maxPerDay"] as? Number)?.toInt() ?: 3
-        if (cnt >= max) return null
-        val gap = ((a["everyMinutes"] as? Number)?.toLong() ?: 30L) * 60_000L
-        if (now - prefs.getLong("adLast", 0L) < gap) return null
-        return u
-    }
-
-    // ---------- إعلان المشغل (عدّاد + تخطي، ظاهر للمستخدم) ----------
-    fun playerAdSeconds(): Int = ((playerAd.value["seconds"] as? Number)?.toInt() ?: 10).coerceIn(3, 120)
-    fun playerAdSkipAfter(): Int = ((playerAd.value["skipAfter"] as? Number)?.toInt() ?: 5).coerceIn(0, playerAdSeconds())
-    fun playerAdLabel(): String = (playerAd.value["label"] as? String).orEmpty().trim()
-    fun playerAdUrl(): String = (playerAd.value["url"] as? String).orEmpty().trim()
-
-    fun playerAdDue(pre: Boolean, since: Long): Boolean {
-        if (Ctl.adsOff) return false
-        val a = playerAd.value
-        if (a["enabled"] != true || playerAdUrl().isBlank()) return false
-        val now = System.currentTimeMillis()
-        val day = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
-        val cnt = if (prefs.getString("paDay", "") == day) prefs.getInt("paCnt", 0) else 0
-        if (cnt >= ((a["maxPerDay"] as? Number)?.toInt() ?: 10)) return false
-        if (pre) return a["preroll"] == true
-        val every = (a["everyMinutes"] as? Number)?.toLong() ?: 0L
-        if (every <= 0L) return false
-        val last = maxOf(prefs.getLong("paLast", 0L), since)
-        return now - last >= every * 60_000L
-    }
-
-    fun playerAdShown() {
-        DevLog.bump("adPlayer"); DevLog.event("ad", "إعلان المشغّل")
-        val day = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
-        val cnt = if (prefs.getString("paDay", "") == day) prefs.getInt("paCnt", 0) else 0
-        prefs.edit().putString("paDay", day).putInt("paCnt", cnt + 1)
-            .putLong("paLast", System.currentTimeMillis()).apply()
-    }
-
-    // اسم الإعلان الذي يكتبه المدير (يظهر في الشريط)
-    fun adTitle(): String = (ads.value["title"] as? String).orEmpty().trim()
-
-    fun adOpened() {
-        DevLog.bump("adBanner"); DevLog.event("ad", "إعلان الشريط")
-        val day = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
-        val cnt = if (prefs.getString("adDay", "") == day) prefs.getInt("adCnt", 0) else 0
-        prefs.edit().putString("adDay", day).putInt("adCnt", cnt + 1)
-            .putLong("adLast", System.currentTimeMillis()).apply()
-    }
-
     // ---------- البلاغات ----------
+    /** رقم دعم عشوائي ثابت لكل تثبيت: بيتعرض للمستخدم في شاشة البلاغ وبيتبعت مع البلاغ بس */
+    fun supportId(): String {
+        var v = prefs.getString("support_id", null)
+        if (v.isNullOrBlank()) {
+            val a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; val r = java.security.SecureRandom()
+            v = (1..8).map { a[r.nextInt(a.length)] }.joinToString("").let { it.substring(0, 4) + "-" + it.substring(4) }
+            prefs.edit().putString("support_id", v).apply()
+        }
+        return v
+    }
+
     fun submitReport(t: Title, ep: Episode?, reason: String, note: String, done: (Boolean) -> Unit = {}) {
         DevLog.bump("reports"); DevLog.event("report", t.name)
         val u = auth.currentUser ?: run { done(false); return }
@@ -272,6 +211,7 @@ object Repo {
                 "status" to "new",
                 "adminReply" to "",
                 "uid" to u.uid,
+                "supportId" to supportId(),
                 "createdAt" to System.currentTimeMillis()
             )
         ).addOnSuccessListener { done(true) }.addOnFailureListener { e -> GhStore.lastErr = e.message.orEmpty(); done(false) }

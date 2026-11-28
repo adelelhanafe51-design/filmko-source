@@ -273,6 +273,7 @@ fun ReportDialog(t: Title, ep: Episode?, onDismiss: () -> Unit) {
                     }
                 }
                 Field("تفاصيل إضافية (اختياري)", note, { note = it }, lines = 2)
+                Text("رقم الدعم: ${Repo.supportId()} (بيتبعت مع البلاغ علشان نقدر نرد عليك)", color = C.Muted, fontSize = 12.sp)
             }
         },
         confirmButton = {

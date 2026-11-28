@@ -166,13 +166,6 @@ fun PlayerBody(t: Title, ep: Episode?, eps: List<Episode>, nav: Nav) {
     val autoRetries = remember { intArrayOf(0) }
     val prefetchedNext = remember { booleanArrayOf(false) }
 
-    // إعلان المشغل (ظاهر، بعدّاد وزر تخطي) — يتحكم فيه المدير من الإعدادات
-    val sessionStart = remember { System.currentTimeMillis() }
-    val preDue = remember { Repo.playerAdDue(true, 0L) }
-    var adShow by remember { mutableStateOf(preDue) }
-    var adTotal by remember { mutableIntStateOf(Repo.playerAdSeconds()) }
-    var adLeft by remember { mutableIntStateOf(Repo.playerAdSeconds()) }
-    var adSkip by remember { mutableIntStateOf(Repo.playerAdSkipAfter()) }
     var webReady by remember { mutableStateOf(false) }
     val coverImg = (ep?.thumb?.takeIf { it.isNotBlank() } ?: t.poster)
 
@@ -238,32 +231,7 @@ fun PlayerBody(t: Title, ep: Episode?, eps: List<Episode>, nav: Nav) {
         val pos = if (exo.mediaItemCount > 0) exo.currentPosition else Repo.getPos(key)
         exo.setMediaItem(mediaItemFor(url, kind), pos.coerceAtLeast(0L))
         exo.prepare()
-        exo.playWhenReady = !adShow
-    }
-
-    LaunchedEffect(adShow) {
-        if (!adShow) return@LaunchedEffect
-        Repo.playerAdShown()
-        exo.pause()
-        while (adLeft > 0) {
-            delay(1000)
-            adLeft--
-        }
-        adShow = false
-        exo.play()
-    }
-
-    // إعلان أثناء المشاهدة كل عدد دقائق يحدده المدير
-    LaunchedEffect(exo) {
-        while (true) {
-            delay(5000)
-            if (!adShow && (exo.isPlaying || kind == Kind.WEB) && Repo.playerAdDue(false, sessionStart)) {
-                adTotal = Repo.playerAdSeconds()
-                adLeft = adTotal
-                adSkip = Repo.playerAdSkipAfter()
-                adShow = true
-            }
-        }
+        exo.playWhenReady = true
     }
 
     LaunchedEffect(key) { if (ep != null) Repo.setLastEp(t.id, ep.id) }
@@ -435,7 +403,7 @@ fun PlayerBody(t: Title, ep: Episode?, eps: List<Episode>, nav: Nav) {
         Modifier.fillMaxSize().background(Color.Black)
             .focusRequester(rootFocus).focusable()
             .onPreviewKeyEvent { ev ->
-                if (!tv || ev.type != KeyEventType.KeyDown || controls || adShow || kind == Kind.WEB) false
+                if (!tv || ev.type != KeyEventType.KeyDown || controls || kind == Kind.WEB) false
                 else when (ev.key) {
                     Key.DirectionLeft -> { seekBy(-10_000L); controls = true; touch++; true }
                     Key.DirectionRight -> { seekBy(10_000L); controls = true; touch++; true }
@@ -465,17 +433,10 @@ fun PlayerBody(t: Title, ep: Episode?, eps: List<Episode>, nav: Nav) {
             ) {
                 if (kind == Kind.WEB && url.isNotBlank()) {
                     EmbedView(
-                        url, Modifier.fillMaxSize(), paused = adShow,
+                        url, Modifier.fillMaxSize(), paused = false,
                         onLoaded = { webReady = true }
                     ) { fs -> if (fs) full = true else exitFull() }
                     if (!webReady) PosterCover(coverImg, Modifier.fillMaxSize())
-                    if (adShow) {
-                        PlayerAdOverlay(
-                            label = Repo.playerAdLabel(), left = adLeft, total = adTotal, skipAfter = adSkip,
-                            url = Repo.playerAdUrl(),
-                            onSkip = { adLeft = 0 }
-                        )
-                    }
                 } else {
                     AndroidView(
                         factory = { c ->
@@ -537,13 +498,6 @@ fun PlayerBody(t: Title, ep: Episode?, eps: List<Episode>, nav: Nav) {
                         onTouch = { touch++ },
                         onFullscreen = { toggleFull() }
                     )
-                    if (adShow) {
-                        PlayerAdOverlay(
-                            label = Repo.playerAdLabel(), left = adLeft, total = adTotal, skipAfter = adSkip,
-                            url = Repo.playerAdUrl(),
-                            onSkip = { adLeft = 0 }
-                        )
-                    }
                     if (immersive && errMsg.isNotEmpty()) {
                         ErrorBanner(
                             errMsg, errCode, { errMsg = ""; retry++ },
@@ -603,38 +557,6 @@ fun PlayerBody(t: Title, ep: Episode?, eps: List<Episode>, nav: Nav) {
     if (report) ReportDialog(t, ep) { report = false }
 }
 
-@Composable
-fun PlayerAdOverlay(
-    label: String, left: Int, total: Int, skipAfter: Int,
-    url: String, onSkip: () -> Unit, modifier: Modifier = Modifier
-) {
-    val elapsed = total - left
-    val canSkip = elapsed >= skipAfter
-    Box(modifier.fillMaxSize().background(Color.Black)) {
-        // صفحة الإعلان تظهر داخل المشغل تلقائيًا، بدون ما المستخدم يضغط
-        if (url.isNotBlank()) {
-            EmbedView(url, Modifier.fillMaxSize(), paused = false, onFullscreen = { })
-        }
-        Text(
-            "إعلان", color = C.Soft, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.align(Alignment.TopStart).padding(12.dp)
-                .background(Color.Black, RoundedCornerShape(6.dp))
-                .border(1.dp, C.Soft, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp)
-        )
-        Row(Modifier.align(Alignment.BottomEnd).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("$left", color = C.Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.width(10.dp))
-            if (canSkip) BrandButton("تخطي", onSkip, h = 38.dp)
-            else GhostButton("تخطي بعد ${skipAfter - elapsed}", {}, enabled = false, h = 38.dp)
-        }
-        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x33FFFFFF))) {
-            Box(
-                Modifier.fillMaxWidth((elapsed.toFloat() / total.coerceAtLeast(1)).coerceIn(0f, 1f))
-                    .height(3.dp).background(C.Soft)
-            )
-        }
-    }
-}
 
 // ======================= صفحات الويب / التضمين (يوتيوب وغيره) =======================
 @Composable
@@ -804,7 +726,7 @@ fun DownloadItem(t: Title, ep: Episode?, q: Quality, rawUrl: String) {
         onStart = {
             val needPerm = Build.VERSION.SDK_INT <= 28 &&
                 ContextCompat.checkSelfPermission(ctx, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
-            DlAd.gate { if (needPerm) permLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) else doStart() }
+            Support.gate(ctx) { if (needPerm) permLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) else doStart() }
         },
         onOpen = {
             try {

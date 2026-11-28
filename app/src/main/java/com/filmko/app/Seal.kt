@@ -33,6 +33,34 @@ object Seal {
         return out
     }
 
+    /** يختم خريطة في "_c" (نفس الصيغة)، بدون مفتاح في البناء بيرجع null (ما نكتبش نص مكشوف بالغلط) */
+    fun seal(id: String, m: Map<String, Any?>): String? {
+        val k = keys[1] ?: return null
+        val iv = ByteArray(12).also { java.security.SecureRandom().nextBytes(it) }
+        val ci = Cipher.getInstance("AES/GCM/NoPadding")
+        ci.init(Cipher.ENCRYPT_MODE, SecretKeySpec(k, "AES"), GCMParameterSpec(128, iv))
+        ci.updateAAD(id.toByteArray())
+        val ct = ci.doFinal(JSONObject(m).toString().toByteArray(Charsets.UTF_8))
+        return "1.1." + Base64.encodeToString(iv + ct, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+    }
+
+    /** يختم بايتات (مرفقات): iv12 + ct + tag، وAAD = المسار */
+    fun sealBytes(aad: String, data: ByteArray): ByteArray? {
+        val k = keys[1] ?: return null
+        val iv = ByteArray(12).also { java.security.SecureRandom().nextBytes(it) }
+        val ci = Cipher.getInstance("AES/GCM/NoPadding")
+        ci.init(Cipher.ENCRYPT_MODE, SecretKeySpec(k, "AES"), GCMParameterSpec(128, iv))
+        ci.updateAAD(aad.toByteArray())
+        return iv + ci.doFinal(data)
+    }
+    fun openBytes(aad: String, raw: ByteArray): ByteArray? = try {
+        val k = keys[1] ?: return null
+        val ci = Cipher.getInstance("AES/GCM/NoPadding")
+        ci.init(Cipher.DECRYPT_MODE, SecretKeySpec(k, "AES"), GCMParameterSpec(128, raw, 0, 12))
+        ci.updateAAD(aad.toByteArray())
+        ci.doFinal(raw, 12, raw.size - 12)
+    } catch (_: Throwable) { null }
+
     private fun decrypt(id: String, c: String): Map<String, Any?>? {
         val p = c.split(".", limit = 3)
         if (p.size != 3 || p[0] != "1") return null

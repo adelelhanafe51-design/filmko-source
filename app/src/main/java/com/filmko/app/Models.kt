@@ -38,6 +38,7 @@ data class Title(
     val name: String,
     val poster: String,
     val year: String,
+    val rd: String = "",             // تاريخ الإصدار الكامل yyyy-MM-dd (لو متاح)
     val rating: Double,
     val story: String,
     val cast: List<String>,
@@ -89,6 +90,7 @@ fun DocumentSnapshot.toTitle(): Title? {
         name = m.s("name"),
         poster = m.s("poster"),
         year = m.s("year"),
+        rd = m.s("rd"),
         rating = (m["rating"] as? Number)?.toDouble() ?: 0.0,
         story = m.s("story"),
         cast = (m["cast"] as? List<*>)?.map { it.toString() } ?: emptyList(),
@@ -130,4 +132,11 @@ fun Title.releaseYear(): Int {
 }
 
 fun List<Title>.byRelease(): List<Title> =
-    sortedWith(compareByDescending<Title> { it.releaseYear() }.thenByDescending { it.createdAt })
+    sortedWith(compareByDescending<Title> { it.releaseKey() }.thenByDescending { it.createdAt })
+
+// مفتاح الترتيب: تاريخ الإصدار الكامل لو موجود (ويتوافق مع السنة)، وإلا بداية السنة
+fun Title.releaseKey(): String {
+    val y = releaseYear()
+    val d = rd.trim()
+    return if (d.length >= 10 && d.take(4).toIntOrNull() == y) d.take(10) else String.format(java.util.Locale.US, "%04d-01-01", y)
+}

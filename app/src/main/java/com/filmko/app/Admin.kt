@@ -167,7 +167,7 @@ fun AdminScreen(nav: Nav) {
         "المحتوى" to listOf("المحتوى", "QR"),
         "المهام" to listOf("المهام"),
         "الإعلانات" to listOf("إعلان المشغل"),
-        "البلاغات" to listOf("البلاغات", "الدعم", "الأجهزة")
+        "البلاغات" to listOf("البلاغات", "الدعم", "الأجهزة", "دعم الادمن")
     )
 
     Column(Modifier.fillMaxSize()) {
@@ -198,9 +198,10 @@ fun AdminScreen(nav: Nav) {
             1 -> QrTab(nav)
             10 -> TasksTab()
             20 -> AdsTab()
-            30 -> ReportsTab(nav)
+            30 -> ReportsTab(nav) { id -> ChatAdmin.target.value = id; sel = 3; sub = 1 }
             31 -> ChatAdminTab()
             32 -> UsersTab { id -> ChatAdmin.target.value = id; sel = 3; sub = 1 }
+            33 -> SupportChatScreen(false)
             else -> ContentTab(nav)
         }
     }
@@ -278,10 +279,14 @@ fun ContentTab(nav: Nav) {
 
 // ======================= البلاغات =======================
 @Composable
-fun ReportsTab(nav: Nav) {
+fun ReportsTab(nav: Nav, onMsg: (String) -> Unit = {}) {
     val rows by remember { Repo.rows("reports", "createdAt", 200) }.collectAsState(initial = emptyList())
     var filter by remember { mutableStateOf("all") }
-    val shown = remember(rows, filter) { if (filter == "all") rows else rows.filter { it.second["status"] == filter } }
+    var q by remember { mutableStateOf("") }
+    val shown = remember(rows, filter, q) {
+        (if (filter == "all") rows else rows.filter { it.second["status"] == filter })
+            .filter { q.isBlank() || ((it.second["supportId"] as? String).orEmpty() + " " + (it.second["titleName"] as? String).orEmpty()).contains(q.trim(), true) }
+    }
 
     Column(Modifier.fillMaxSize()) {
         FlowRow(
@@ -293,15 +298,16 @@ fun ReportsTab(nav: Nav) {
                 FilterChip(selected = filter == k, onClick = { filter = k }, label = { Text("$n (${rows.count { it.second["status"] == k }})") })
             }
         }
+        Field("بحث برقم الدعم أو اسم العمل", q, { q = it }, Modifier.padding(horizontal = 12.dp))
         LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (shown.isEmpty()) item { Text("لا توجد بلاغات", color = C.Muted) }
-            items(shown, key = { it.first }) { r -> ReportCard(r.first, r.second, nav) }
+            items(shown, key = { it.first }) { r -> ReportCard(r.first, r.second, nav, onMsg) }
         }
     }
 }
 
 @Composable
-fun ReportCard(id: String, m: Map<String, Any?>, nav: Nav) {
+fun ReportCard(id: String, m: Map<String, Any?>, nav: Nav, onMsg: (String) -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
     fun s(k: String) = (m[k] as? String).orEmpty()
@@ -328,6 +334,7 @@ fun ReportCard(id: String, m: Map<String, Any?>, nav: Nav) {
             fontSize = 12.sp, color = C.Muted
         )
         Text("المعرّف: $tid", fontSize = 11.sp, color = C.Muted)
+        if (s("supportId").isNotBlank()) Text("رقم الدعم: ${s("supportId")}", fontSize = 12.sp, color = C.Silver)
         if (s("link").isNotBlank()) Text("الرابط: ${s("link")}", fontSize = 11.sp, color = C.Muted, maxLines = 2)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             STATUSES.forEach { (k, n) ->
@@ -347,6 +354,7 @@ fun ReportCard(id: String, m: Map<String, Any?>, nav: Nav) {
                 }
             }) { Text("حفظ الرد") }
             if (tid.isNotBlank()) OutlinedButton(onClick = { nav.push(Screen.Details(tid)) }) { Text("فتح المحتوى") }
+            if (s("uid").isNotBlank()) OutlinedButton(onClick = { onMsg(s("uid")) }) { Text("رد برسالة") }
             TextButton(onClick = {
                 scope.launch { try { col.delete().await() } catch (e: Exception) { ctx.toast("تعذر الحذف") } }
             }) { Text("حذف", color = C.Red) }
@@ -410,80 +418,47 @@ private fun parseDate(s: String, endOfDay: Boolean): Long {
 fun AdsTab() {
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
-    val pad by Repo.playerAd.collectAsState()
-    var paEn by remember(pad) { mutableStateOf(pad["enabled"] == true) }
-    var paLabel by remember(pad) { mutableStateOf((pad["label"] as? String).orEmpty()) }
-    var paUrl by remember(pad) { mutableStateOf((pad["url"] as? String).orEmpty()) }
-    var paPre by remember(pad) { mutableStateOf(pad["preroll"] == true) }
-    var paEvery by remember(pad) { mutableStateOf(((pad["everyMinutes"] as? Number)?.toInt() ?: 0).toString()) }
-    var paSecs by remember(pad) { mutableStateOf(((pad["seconds"] as? Number)?.toInt() ?: 10).toString()) }
-    var paSkip by remember(pad) { mutableStateOf(((pad["skipAfter"] as? Number)?.toInt() ?: 5).toString()) }
-    var paMax by remember(pad) { mutableStateOf(((pad["maxPerDay"] as? Number)?.toInt() ?: 10).toString()) }
-    val dl by DlAd.cfg.collectAsState()
-    var dEn by remember(dl) { mutableStateOf(dl["enabled"] == true) }
-    var dLabel by remember(dl) { mutableStateOf((dl["label"] as? String).orEmpty()) }
-    var dUrl by remember(dl) { mutableStateOf((dl["url"] as? String).orEmpty()) }
-    var dSecs by remember(dl) { mutableStateOf(((dl["seconds"] as? Number)?.toInt() ?: 8).toString()) }
-    var dSkip by remember(dl) { mutableStateOf(((dl["skipAfter"] as? Number)?.toInt() ?: 4).toString()) }
-    var dMax by remember(dl) { mutableStateOf(((dl["maxPerDay"] as? Number)?.toInt() ?: 10).toString()) }
+    val sc by Support.cfg.collectAsState()
+    val links = (sc["links"] as? List<*>).orEmpty().mapNotNull { it as? Map<*, *> }
+    var en by remember(sc) { mutableStateOf(sc["enabled"] == true) }
+    var u1 by remember(sc) { mutableStateOf((links.getOrNull(0)?.get("url") as? String).orEmpty()) }
+    var c1 by remember(sc) { mutableStateOf((links.getOrNull(0)?.get("countries") as? String).orEmpty()) }
+    var u2 by remember(sc) { mutableStateOf((links.getOrNull(1)?.get("url") as? String).orEmpty()) }
+    var c2 by remember(sc) { mutableStateOf((links.getOrNull(1)?.get("countries") as? String).orEmpty()) }
     val card = Modifier.fillMaxWidth().background(C.Card, androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).padding(12.dp)
-
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("الإعلانات", fontWeight = FontWeight.Bold, fontSize = 19.sp)
-        Text("نظامين بس: إعلان جوه المشغّل، وإعلان صغير وقت التحميل.", color = C.Muted, fontSize = 12.sp)
-
-        Column(card, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("إعلان المشغّل", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("زر «ادعمنا»", fontWeight = FontWeight.Bold, fontSize = 19.sp)
+        Text(
+            "ضيف رابط (أو رابطين) وفعّله. الباقي تلقائي: الزر بيظهر للمستخدم عند ضغط التحميل مرة كل 4 ساعات، مش في أول يوم، ومش وسط المشاهدة. بيفتح الرابط لما المستخدم يضغط بنفسه بس.",
+            color = C.Muted, fontSize = 13.sp
+        )
+        Text(
+            "تنبيه: بنعتبر الدعم تم بمجرد الضغط على الزر ونوقف الطلب 3 ساعات. مفيش طريقة نعرف بيها إن الإعلان اتشاف لحد آخره.",
+            color = C.Muted, fontSize = 12.sp
+        )
+        Column(card, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("مفعّل", Modifier.weight(1f)); Switch(checked = paEn, onCheckedChange = { paEn = it })
+                Text("مفعّل", Modifier.weight(1f)); Switch(checked = en, onCheckedChange = { en = it })
             }
-            Field("رابط الإعلان", paUrl, { paUrl = it }, keyboard = KeyboardType.Uri)
-            Field("نص التنبيه (اختياري)", paLabel, { paLabel = it })
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("قبل بدء الفيديو", Modifier.weight(1f)); Switch(checked = paPre, onCheckedChange = { paPre = it })
-            }
-            Field("أثناء المشاهدة كل (دقائق، 0 = بلا)", paEvery, { paEvery = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-            Field("مدة الإعلان (ثوانٍ)", paSecs, { paSecs = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-            Field("التخطي بعد (ثوانٍ)", paSkip, { paSkip = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-            Field("أقصى مرات يوميًا لكل مستخدم", paMax, { paMax = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-            BrandButton("حفظ إعلان المشغّل", {
+            Field("الرابط الأول", u1, { u1 = it.trim() })
+            Field("دول الرابط الأول (اختياري، مثال: EG,SA)", c1, { c1 = it.trim() })
+            Field("الرابط الثاني (اختياري)", u2, { u2 = it.trim() })
+            Field("دول الرابط الثاني (اختياري)", c2, { c2 = it.trim() })
+            Text(
+                "لو الجهاز في دولة من القايمة بيتفتح الرابط بتاعها، وإلا أول رابط من غير دول. الدولة من شريحة الاتصال أو لغة الجهاز، بدون موقع.",
+                color = C.Muted, fontSize = 12.sp
+            )
+            BrandButton("حفظ", {
                 scope.launch {
                     try {
-                        Repo.db.collection("config").document("playerAd").set(
-                            mapOf(
-                                "enabled" to paEn, "label" to paLabel.trim(), "url" to paUrl.trim(),
-                                "preroll" to paPre, "everyMinutes" to (paEvery.toIntOrNull() ?: 0),
-                                "seconds" to (paSecs.toIntOrNull() ?: 10), "skipAfter" to (paSkip.toIntOrNull() ?: 5),
-                                "maxPerDay" to (paMax.toIntOrNull() ?: 10)
-                            )
-                        ).await()
-                        ctx.toast("تم الحفظ")
-                    } catch (e: Exception) { ctx.toast("تعذر الحفظ") }
-                }
-            }, Modifier.fillMaxWidth())
-        }
-
-        Column(card, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("إعلان التحميل", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            Text("بيطلع نافذة صغيرة بنفس شكل إعلان المشغّل ونفس طريقة الإغلاق (عدّاد وتخطي)، وبعدها يبدأ التحميل.", color = C.Muted, fontSize = 12.sp)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("مفعّل", Modifier.weight(1f)); Switch(checked = dEn, onCheckedChange = { dEn = it })
-            }
-            Field("رابط الإعلان", dUrl, { dUrl = it }, keyboard = KeyboardType.Uri)
-            Field("نص التنبيه (اختياري)", dLabel, { dLabel = it })
-            Field("مدة الإعلان (ثوانٍ)", dSecs, { dSecs = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-            Field("التخطي بعد (ثوانٍ)", dSkip, { dSkip = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-            Field("أقصى مرات يوميًا لكل مستخدم (0 = بلا حد)", dMax, { dMax = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-            BrandButton("حفظ إعلان التحميل", {
-                scope.launch {
-                    try {
-                        Repo.db.collection("config").document("dlAd").set(
-                            mapOf(
-                                "enabled" to dEn, "label" to dLabel.trim(), "url" to dUrl.trim(),
-                                "seconds" to (dSecs.toIntOrNull() ?: 8).coerceIn(3, 60), "skipAfter" to (dSkip.toIntOrNull() ?: 4),
-                                "maxPerDay" to (dMax.toIntOrNull() ?: 10)
-                            )
-                        ).await()
+                        val l = mutableListOf<Map<String, Any?>>()
+                        if (u1.isNotBlank()) l.add(mapOf("url" to u1, "countries" to c1))
+                        if (u2.isNotBlank()) l.add(mapOf("url" to u2, "countries" to c2))
+                        val sealed = Seal.seal("support", mapOf("enabled" to en, "links" to l)) ?: throw IllegalStateException("no key")
+                        Repo.db.collection("config").document("support").set(mapOf("_c" to sealed)).await()
                         ctx.toast("تم الحفظ")
                     } catch (e: Exception) { ctx.toast("تعذر الحفظ") }
                 }
@@ -497,34 +472,7 @@ fun AdsTab() {
 fun SettingsTab() {
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
-    val ads by Repo.ads.collectAsState()
     val cfg by Repo.appCfg.collectAsState()
-
-    var en by remember(ads) { mutableStateOf(ads["enabled"] == true) }
-    var url by remember(ads) { mutableStateOf((ads["url"] as? String).orEmpty()) }
-    var adName by remember(ads) { mutableStateOf((ads["title"] as? String).orEmpty()) }
-    var start by remember(ads) { mutableStateOf(dateStr((ads["startAt"] as? Number)?.toLong())) }
-    var end by remember(ads) { mutableStateOf(dateStr((ads["endAt"] as? Number)?.toLong())) }
-    var max by remember(ads) { mutableStateOf(((ads["maxPerDay"] as? Number)?.toInt() ?: 3).toString()) }
-    var every by remember(ads) { mutableStateOf(((ads["everyMinutes"] as? Number)?.toInt() ?: 30).toString()) }
-
-    val pad by Repo.playerAd.collectAsState()
-    var paEn by remember(pad) { mutableStateOf(pad["enabled"] == true) }
-    var paLabel by remember(pad) { mutableStateOf((pad["label"] as? String).orEmpty()) }
-    var paUrl by remember(pad) { mutableStateOf((pad["url"] as? String).orEmpty()) }
-    var paPre by remember(pad) { mutableStateOf(pad["preroll"] == true) }
-    var paEvery by remember(pad) { mutableStateOf(((pad["everyMinutes"] as? Number)?.toInt() ?: 0).toString()) }
-    var paSecs by remember(pad) { mutableStateOf(((pad["seconds"] as? Number)?.toInt() ?: 10).toString()) }
-    var paSkip by remember(pad) { mutableStateOf(((pad["skipAfter"] as? Number)?.toInt() ?: 5).toString()) }
-    var paMax by remember(pad) { mutableStateOf(((pad["maxPerDay"] as? Number)?.toInt() ?: 10).toString()) }
-
-    val pop by Repo.popupAd.collectAsState()
-    var popEn by remember(pop) { mutableStateOf(pop["enabled"] == true) }
-    var popLabel by remember(pop) { mutableStateOf((pop["label"] as? String).orEmpty()) }
-    var popUrl by remember(pop) { mutableStateOf((pop["url"] as? String).orEmpty()) }
-    var popEvery by remember(pop) { mutableStateOf(((pop["everySeconds"] as? Number)?.toInt() ?: 60).toString()) }
-    var popClose by remember(pop) { mutableStateOf(((pop["closeAfter"] as? Number)?.toInt() ?: 5).toString()) }
-    var popMax by remember(pop) { mutableStateOf(((pop["maxPerSession"] as? Number)?.toInt() ?: 5).toString()) }
 
     var tgOn by remember(cfg) { mutableStateOf(cfg["telegramEnabled"] == true) }
     var tgUrl by remember(cfg) { mutableStateOf((cfg["telegramUrl"] as? String).orEmpty()) }
@@ -536,93 +484,6 @@ fun SettingsTab() {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text("الإعلانات (Direct Link)", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("تفعيل الإعلان", Modifier.weight(1f))
-            Switch(checked = en, onCheckedChange = { en = it })
-        }
-        Field("اسم الإعلان (يظهر للمستخدم)", adName, { adName = it })
-        Field("رابط الإعلان / الحملة", url, { url = it }, keyboard = KeyboardType.Uri)
-        Field("يبدأ من (yyyy-MM-dd) — اختياري", start, { start = it })
-        Field("ينتهي في (yyyy-MM-dd) — اختياري", end, { end = it })
-        Field("أقصى عدد مرات يوميًا", max, { max = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-        Field("أقل فاصل بين إعلانين (بالدقائق)", every, { every = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-        Button(onClick = {
-            scope.launch {
-                try {
-                    Repo.db.collection("config").document("ads").set(
-                        mapOf(
-                            "enabled" to en, "url" to url.trim(), "title" to adName.trim(),
-                            "startAt" to parseDate(start, false), "endAt" to parseDate(end, true),
-                            "maxPerDay" to (max.toIntOrNull() ?: 3), "everyMinutes" to (every.toIntOrNull() ?: 30)
-                        )
-                    ).await()
-                    ctx.toast("تم حفظ إعدادات الإعلان")
-                } catch (e: Exception) { ctx.toast("تعذر الحفظ") }
-            }
-        }) { Text("حفظ الإعلان") }
-
-        HorizontalDivider(color = C.Border)
-        Text("إعلان المشغل (عدّاد + زر تخطي)", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-        Text("يظهر داخل المشغل بوضوح للمستخدم، ويتوقف الفيديو أثناءه ثم يكمل بعد العدّاد أو التخطي.", color = C.Muted, fontSize = 12.sp)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("تفعيل إعلان المشغل", Modifier.weight(1f))
-            Switch(checked = paEn, onCheckedChange = { paEn = it })
-        }
-        Field("نص التنبيه للمستخدم (مثال: إعلان — سيبدأ الفيديو بعد قليل)", paLabel, { paLabel = it })
-        Field("رابط الإعلان", paUrl, { paUrl = it }, keyboard = KeyboardType.Uri)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("يظهر قبل بدء الفيديو", Modifier.weight(1f))
-            Switch(checked = paPre, onCheckedChange = { paPre = it })
-        }
-        Field("يظهر أثناء المشاهدة كل (دقائق) — 0 لإيقافه", paEvery, { paEvery = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-        Field("مدة الإعلان (ثوانٍ)", paSecs, { paSecs = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-        Field("يمكن التخطي بعد (ثوانٍ)", paSkip, { paSkip = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-        Field("أقصى عدد مرات يوميًا لكل مستخدم", paMax, { paMax = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-        Button(onClick = {
-            scope.launch {
-                try {
-                    Repo.db.collection("config").document("playerAd").set(
-                        mapOf(
-                            "enabled" to paEn, "label" to paLabel.trim(), "url" to paUrl.trim(),
-                            "preroll" to paPre, "everyMinutes" to (paEvery.toIntOrNull() ?: 0),
-                            "seconds" to (paSecs.toIntOrNull() ?: 10), "skipAfter" to (paSkip.toIntOrNull() ?: 5),
-                            "maxPerDay" to (paMax.toIntOrNull() ?: 10)
-                        )
-                    ).await()
-                    ctx.toast("تم حفظ إعلان المشغل")
-                } catch (e: Exception) { ctx.toast("تعذر الحفظ") }
-            }
-        }) { Text("حفظ إعلان المشغل") }
-
-        HorizontalDivider(color = C.Border)
-        Text("إعلان منبثق في الموقع", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-        Text("يظهر بشكل منبثق في الصفحة الرئيسية كل عدد ثوانٍ تحدده، ولا يفتح أي رابط إلا لما المستخدم يضغط زر الفتح بنفسه.", color = C.Muted, fontSize = 12.sp)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("تفعيل الإعلان المنبثق", Modifier.weight(1f))
-            Switch(checked = popEn, onCheckedChange = { popEn = it })
-        }
-        Field("نص الإعلان", popLabel, { popLabel = it })
-        Field("رابط الإعلان", popUrl, { popUrl = it }, keyboard = KeyboardType.Uri)
-        Field("يظهر كل (ثواني) — أقل قيمة 15", popEvery, { popEvery = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-        Field("زر الإغلاق يظهر بعد (ثواني)", popClose, { popClose = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-        Field("أقصى عدد مرات في الجلسة الواحدة", popMax, { popMax = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-        Button(onClick = {
-            scope.launch {
-                try {
-                    Repo.db.collection("config").document("popupAd").set(
-                        mapOf(
-                            "enabled" to popEn, "label" to popLabel.trim(), "url" to popUrl.trim(),
-                            "everySeconds" to (popEvery.toIntOrNull() ?: 60).coerceAtLeast(15),
-                            "closeAfter" to (popClose.toIntOrNull() ?: 5),
-                            "maxPerSession" to (popMax.toIntOrNull() ?: 5)
-                        )
-                    ).await()
-                    ctx.toast("تم حفظ الإعلان المنبثق")
-                } catch (e: Exception) { ctx.toast("تعذر الحفظ") }
-            }
-        }) { Text("حفظ الإعلان المنبثق") }
-
         HorizontalDivider(color = C.Border)
         Text("زر تيليجرام العائم", fontWeight = FontWeight.Bold, fontSize = 17.sp)
         Row(verticalAlignment = Alignment.CenterVertically) {

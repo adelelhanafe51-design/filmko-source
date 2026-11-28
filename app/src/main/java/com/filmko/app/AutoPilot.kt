@@ -227,6 +227,38 @@ object AutoPilot {
         kick()
     }
 
+    // حالة كل عنصر من خط الأنابيب (مرحلة + سبب الفشل بالعربي): collection pjstatus/<id>
+    val pjStatus = MutableStateFlow<Map<String, Map<String, Any?>>>(emptyMap())
+    private var statusReg: com.google.firebase.firestore.ListenerRegistration? = null
+    fun watchStatus() {
+        if (statusReg != null || !Repo.isAdmin.value) return
+        statusReg = Repo.db.collection("pjstatus").addSnapshotListener { qs, _ ->
+            if (qs != null) pjStatus.value = qs.documents.associate { it.id to (it.data ?: emptyMap()) }
+        }
+    }
+    fun stageAr(st: String) = when (st) {
+        "fetch" -> "جلب الفيديو"; "enc" -> "التشفير"; "publish_ext" -> "الرفع والنشر"; "done" -> "تم"; else -> st
+    }
+
+    /** حذف عنصر من القائمة + تنظيف كل أثره على السيرفر (purge.yml) لهذا العنصر بس. بيتشال من القائمة بس لو الطلب اتقبل */
+    fun purge(j: PJob, done: (Boolean) -> Unit) {
+        val repo = VidLink.repo(); val tok = VidLink.cfg().key.trim()
+        if (repo.isBlank() || tok.isBlank()) { done(false); return }
+        scope.launch {
+            var ok = true
+            for (it in j.items) {
+                val inp = JSONObject().put("id", it.id)
+                if (j.type == "series") inp.put("doc_path", "titles/${j.titleId}/episodes/" + String.format(Locale.US, "s%02de%03d", it.season, it.number))
+                else if (!j.existing && j.titleId.isNotBlank()) inp.put("title_id", j.titleId)
+                val r = Http.call("POST", "https://api.github.com/repos/$repo/actions/workflows/purge.yml/dispatches", ghHdr(tok),
+                    JSONObject().put("ref", "main").put("inputs", inp).toString())
+                if (r.code !in 200..299) ok = false
+            }
+            if (ok) remove(j.id)
+            done(ok)
+        }
+    }
+
     fun remove(id: String) {
         synchronized(this) {
             jobs.value = jobs.value.filter { it.id != id }
@@ -514,7 +546,7 @@ object AutoPilot {
         val seasons = if (job.type == "series") maxOf(meta.seasons, 0) else 0
         val data = hashMapOf<String, Any?>(
             "name" to name, "poster" to meta.poster, "story" to meta.story, "genre" to meta.genre,
-            "year" to meta.year, "country" to meta.country, "language" to meta.language, "rating" to meta.rating,
+            "year" to meta.year, "rd" to meta.rd, "country" to meta.country, "language" to meta.language, "rating" to meta.rating,
             "cast" to meta.cast, "type" to job.type, "section" to section, "seasons" to seasons,
             "quality" to "", "published" to false, "createdAt" to System.currentTimeMillis()
         )

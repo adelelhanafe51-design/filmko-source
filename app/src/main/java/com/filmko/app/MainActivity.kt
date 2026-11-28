@@ -72,11 +72,6 @@ class MainActivity : ComponentActivity() {
     override fun onStart() { super.onStart(); try { DevLog.sessionStart() } catch (_: Throwable) { } }
     override fun onStop() { super.onStop(); try { DevLog.sessionEnd() } catch (_: Throwable) { } }
 
-    // عدّ ضغطات المستخدم لإعلان اللمس (الإعلان ظاهر وبموافقة المستخدم، انظر TapAds)
-    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        try { TapAds.onTouch(ev, this) } catch (_: Exception) { }
-        return super.dispatchTouchEvent(ev)
-    }
 
     // الحافظة لا تُقرأ إلا والنافذة في المقدمة (أندرويد 10+)
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -193,8 +188,7 @@ fun App(startId: String?) {
         }
         ChatOverlay(nav, s, Modifier.align(Alignment.TopCenter))
         }
-        DlAdHost()
-        TapAdHost(suppress = (s is Screen.Play && !TapAds.inPlayer()) || s is Screen.Admin || s is Screen.Chat, modifier = Modifier.fillMaxWidth())
+        SupportHost()
         }
     }
     val rescueOn by Rescue.show.collectAsState()

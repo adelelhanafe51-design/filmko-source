@@ -1,0 +1,434 @@
+package com.filmko.app
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.google.firebase.firestore.Query
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlinx.coroutines.GlobalScope
+
+private fun JSONObject.toMap(): Map<String, Any?> = keys().asSequence().associateWith { get(it) }
+
+/**
+ * دعم الادمن: محادثة بين المدير والمساعد (للمدير فقط).
+ * العادي: Firestore adminsupport/main (+ msgs). الطوارئ: ملف على مستودع GitHub خاص (من غير Firebase).
+ * مفيش أسرار في الرسائل، والتشخيص بيتبعت بضغطة المدير بس، والرسائل بتتمسح بعد 14 يوم.
+ */
+object SupportChat {
+    class Att(val name: String, val mime: String, val size: Long, val path: String)
+    class Msg(val id: String, val from: String, val text: String, val at: Long, val diag: Boolean, val atts: List<Att> = emptyList())
+
+    const val MAX_IMG = 450_000          // صورة بعد الضغط
+    const val MAX_FILE = 5L * 1024 * 1024 // ملف عادي
+    const val MAX_VIDEO = 15L * 1024 * 1024 // فيديو قصير
+    const val MAX_ATT = 4
+
+    fun attMap(a: Att) = mapOf("n" to a.name, "t" to a.mime, "s" to a.size, "p" to a.path)
+    @Suppress("UNCHECKED_CAST")
+    fun attsOf(m: Map<String, Any?>): List<Att> = (m["att"] as? List<Map<String, Any?>>).orEmpty().map {
+        Att((it["n"] as? String).orEmpty(), (it["t"] as? String).orEmpty(), (it["s"] as? Number)?.toLong() ?: 0L, (it["p"] as? String).orEmpty())
+    }
+
+    /** يجهّز مرفق: الصور بتتصغّر وتتضغط، الباقي بحدود حجم. بيرجع (اسم، نوع، بايتات) أو سبب الرفض */
+    fun prepare(ctx: android.content.Context, uri: android.net.Uri): Triple<String, String, ByteArray>? {
+        val cr = ctx.contentResolver
+        val mime = cr.getType(uri).orEmpty().ifBlank { "application/octet-stream" }
+        var name = "file"
+        try { cr.query(uri, null, null, null, null)?.use { c -> if (c.moveToFirst()) { val i = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME); if (i >= 0) name = c.getString(i) ?: name } } } catch (_: Exception) {}
+        if (mime.startsWith("image/") && mime != "image/gif") {
+            val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            cr.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, o) }
+            var sample = 1
+            while (maxOf(o.outWidth, o.outHeight) / sample > 3200) sample *= 2
+            val o2 = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+            var bmp = cr.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, o2) } ?: return null
+            val mx = maxOf(bmp.width, bmp.height)
+            if (mx > 1600) { val f = 1600f / mx; bmp = android.graphics.Bitmap.createScaledBitmap(bmp, (bmp.width * f).toInt(), (bmp.height * f).toInt(), true) }
+            var q = 80
+            var out: ByteArray
+            do {
+                val bo = java.io.ByteArrayOutputStream(); bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, q, bo); out = bo.toByteArray(); q -= 10
+            } while (out.size > MAX_IMG && q >= 30)
+            if (out.size > MAX_IMG * 2) return null
+            return Triple(name.substringBeforeLast('.') + ".jpg", "image/jpeg", out)
+        }
+        val limit = if (mime.startsWith("video/")) MAX_VIDEO else MAX_FILE
+        val data = cr.openInputStream(uri)?.use { it.readBytes() } ?: return null
+        if (data.size > limit) return null
+        return Triple(name, mime, data)
+    }
+
+    /** رفع مرفق مختوم لمستودع الدعم الخاص (بدون تخزين مدفوع). بيرجع Att أو null */
+    suspend fun upload(name: String, mime: String, data: ByteArray): Att? {
+        val path = "att/" + java.lang.Long.toString(System.currentTimeMillis(), 36) + java.lang.Long.toString(java.security.SecureRandom().nextLong() ushr 40, 36) + ".bin"
+        val sealed = Seal.sealBytes(path, data) ?: run { err.value = "مفتاح التشفير غير متاح"; return null }
+        val req = JSONObject().put("message", "att").put("content", android.util.Base64.encodeToString(sealed, android.util.Base64.NO_WRAP))
+        val r = Http.call("PUT", "https://api.github.com/repos/$REPO/contents/$path", hdr(), req.toString())
+        if (r.code !in 200..299) { err.value = "تعذر رفع المرفق (${r.code})"; return null }
+        return Att(name, mime, data.size.toLong(), path)
+    }
+
+    private val bmpCache = java.util.concurrent.ConcurrentHashMap<String, android.graphics.Bitmap>()
+    suspend fun loadImage(a: Att): android.graphics.Bitmap? {
+        bmpCache[a.path]?.let { return it }
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                val rq = okhttp3.Request.Builder().url("https://api.github.com/repos/$REPO/contents/${a.path}")
+                    .header("Authorization", "Bearer ${tok()}").header("Accept", "application/vnd.github.raw").build()
+                val raw = Net.client.newCall(rq).execute().use { r -> if (r.isSuccessful) r.body?.bytes() else null } ?: return@withContext null
+                val plain = Seal.openBytes(a.path, raw) ?: return@withContext null
+                val b = android.graphics.BitmapFactory.decodeByteArray(plain, 0, plain.size) ?: return@withContext null
+                if (bmpCache.size > 30) bmpCache.clear()
+                bmpCache[a.path] = b; b
+            } catch (_: Exception) { null }
+        }
+    }
+    suspend fun deleteAtt(path: String) {
+        try {
+            val g = Http.call("GET", "https://api.github.com/repos/$REPO/contents/$path", hdr())
+            val sh = JSONObject(g.body).optString("sha")
+            if (sh.isNotBlank()) Http.call("DELETE", "https://api.github.com/repos/$REPO/contents/$path", hdr(), JSONObject().put("message", "expire").put("sha", sh).toString())
+        } catch (_: Exception) {}
+    }
+
+    const val REPO = "maser0000000-cell/filmko-support"
+    private const val FILE = "support/main.json"
+    private const val KEEP_MS = 14L * 24 * 3600_000L
+    val msgs = MutableStateFlow<List<Msg>>(emptyList())
+    val err = MutableStateFlow("")
+
+    private val SECRET = Regex("(ghp_|github_pat_|AIza|sk-|xox[bp]-|AKIA)[A-Za-z0-9_\\-]{10,}|[A-Za-z0-9+/=_\\-]{40,}|(?i)(password|passwd|كلمة\\s*(ال)?سر|token|توكن|api[_ -]?key)\\s*[:=]\\s*\\S+")
+
+    fun looksSecret(s: String) = SECRET.containsMatchIn(s)
+    fun redact(s: String) = SECRET.replace(s, "[محجوب]")
+
+    private fun tok(): String {
+        val t = try { VidLink.cfg().key.trim() } catch (_: Throwable) { "" }
+        if (t.isNotBlank()) { Repo.prefs.edit().putString("sp_tok", t).apply(); return t }
+        return Repo.prefs.getString("sp_tok", "").orEmpty()
+    }
+    fun setTok(t: String) = Repo.prefs.edit().putString("sp_tok", t.trim()).apply()
+    fun hasTok() = tok().isNotBlank()
+
+    // ---------------- التشخيص (بضغطة المدير فقط، بدون أسرار)
+    suspend fun diagnostics(ctx: android.content.Context, emergency: Boolean): String {
+        val b = StringBuilder()
+        b.append("الإصدار: ").append(BuildConfig.VERSION_NAME).append(" (").append(BuildConfig.VERSION_CODE).append(")\n")
+        b.append("الجهاز: ").append(android.os.Build.MODEL).append(" / أندرويد ").append(android.os.Build.VERSION.RELEASE).append("\n")
+        b.append("وضع الطوارئ: ").append(if (emergency) "نعم" else "لا").append("\n")
+        val cr = CrashLog.last(ctx)
+        b.append("آخر عطل: ").append(if (cr.isBlank()) "لا يوجد" else redact(cr.take(1200))).append("\n")
+        if (GhStore.lastErr.isNotBlank()) b.append("آخر خطأ قاعدة: ").append(redact(GhStore.lastErr.take(200))).append("\n")
+        try {
+            val js = AutoPilot.jobs.value
+            b.append("المهام: ").append(js.size).append("\n")
+            val st = AutoPilot.pjStatus.value
+            js.take(15).forEach { j ->
+                val bad = j.items.filter { it.state == "error" || st[it.id]?.get("state") == "failed" }
+                b.append("- ").append(j.title.ifBlank { j.query }.take(40)).append(": ").append(j.items.count { it.state == "published" || it.state == "linked" })
+                    .append("/").append(j.items.size)
+                bad.forEach { x ->
+                    val m = st[x.id]
+                    b.append(" | فشل ").append(m?.get("stage") ?: "").append(" ").append(m?.get("reason") ?: "").append(" ")
+                        .append(redact(((m?.get("reasonAr") as? String) ?: x.err).take(120)))
+                }
+                b.append("\n")
+            }
+        } catch (_: Throwable) {}
+        if (!emergency) try {
+            val rs = Repo.db.collection("reports").orderBy("createdAt", Query.Direction.DESCENDING).limit(5).get().await()
+            if (!rs.isEmpty) b.append("آخر البلاغات:\n")
+            rs.documents.forEach { d ->
+                b.append("- ").append(d.getString("supportId") ?: "-").append(" ").append(d.getString("reason") ?: "").append(" / ")
+                    .append((d.getString("titleName") ?: "").take(30)).append(" [").append(d.getString("status") ?: "").append("]\n")
+            }
+        } catch (_: Throwable) {}
+        return b.toString().take(3500)
+    }
+
+    // ---------------- إشعار المشاكل: بيتحسب محليًا وبيتنشر في المحادثة مرة واحدة لكل مجموعة مشاكل (بدون تكرار)
+    suspend fun problems(ctx: android.content.Context, emergency: Boolean): List<String> {
+        val out = ArrayList<String>()
+        try {
+            val st = AutoPilot.pjStatus.value
+            val failed = st.values.count { it["state"] == "failed" }
+            val errJobs = AutoPilot.jobs.value.sumOf { j -> j.items.count { it.state == "error" } }
+            if (failed > 0) out.add("$failed عنصر فشل في خط الأنابيب")
+            if (errJobs > 0) out.add("$errJobs عنصر بخطأ في المهام")
+        } catch (_: Throwable) {}
+        if (CrashLog.last(ctx).isNotBlank()) out.add("فيه عطل مسجّل على الجهاز")
+        if (!emergency) try {
+            val n = Repo.db.collection("reports").whereEqualTo("status", "new").limit(50).get().await().size()
+            if (n > 0) out.add("$n بلاغ جديد من المستخدمين")
+        } catch (_: Throwable) {}
+        return out
+    }
+    suspend fun postNotice(ctx: android.content.Context, emergency: Boolean, list: List<String>) {
+        if (list.isEmpty()) return
+        val h = list.joinToString("|").hashCode().toString() + ":" + (System.currentTimeMillis() / 86_400_000L)
+        if (Repo.prefs.getString("sp_notice", "") == h) return   // اتنشر بالفعل النهارده
+        val text = "⚠️ تنبيه تلقائي:\n" + list.joinToString("\n") { "• $it" }
+        val ok = try { if (emergency) sendGh(text, false, emptyList(), "system") else { sendFs(text, false, emptyList(), "system"); true } } catch (_: Exception) { false }
+        if (ok) Repo.prefs.edit().putString("sp_notice", h).apply()
+    }
+
+    // ---------------- الذاكرة الدائمة (مشفّرة، منفصلة عن الرسائل ولا بتتمسح بعد 14 يوم)
+    class Mem(val id: String, val at: Long, val tag: String, val title: String, val text: String, val key: String)
+    val mem = MutableStateFlow<List<Mem>>(emptyList())
+    private var memReg: com.google.firebase.firestore.ListenerRegistration? = null
+    fun listenMem() {
+        if (memReg != null) return
+        memReg = Repo.db.collection("adminsupport").document("main").collection("mem").orderBy("at", Query.Direction.DESCENDING).limit(500)
+            .addSnapshotListener { qs, _ ->
+                mem.value = qs?.documents?.map { d ->
+                    val m = Seal.open(d.id, d.data ?: emptyMap())
+                    Mem(d.id, (d.get("at") as? Number)?.toLong() ?: 0L, (m["tag"] as? String).orEmpty(), (m["title"] as? String).orEmpty(), (m["text"] as? String).orEmpty(), (m["key"] as? String).orEmpty())
+                }.orEmpty()
+            }
+    }
+    /** ملاحظة يدوية من المدير */
+    suspend fun addNote(title: String, text: String) {
+        val ref = Repo.db.collection("adminsupport").document("main").collection("mem").document()
+        val sealed = Seal.seal(ref.id, mapOf("tag" to "ملاحظة", "title" to title, "text" to text, "key" to "")) ?: throw IllegalStateException("no key")
+        ref.set(mapOf("at" to System.currentTimeMillis(), "_c" to sealed)).await()
+    }
+
+    // ---------------- Firestore (العادي)
+    private var reg: com.google.firebase.firestore.ListenerRegistration? = null
+    fun listen() {
+        if (reg != null) return
+        reg = Repo.db.collection("adminsupport").document("main").collection("msgs").orderBy("at").limitToLast(200)
+            .addSnapshotListener { qs, e ->
+                if (e != null) { err.value = "تعذر قراءة المحادثة"; return@addSnapshotListener }
+                val l = qs?.documents?.map { d ->
+                    val m = Seal.open(d.id, d.data ?: emptyMap())
+                    Msg(d.id, (m["from"] as? String).orEmpty(), (m["text"] as? String).orEmpty(), (m["at"] as? Number)?.toLong() ?: 0L, m["diag"] == true, attsOf(m))
+                }.orEmpty()
+                msgs.value = l
+                prune(l)
+            }
+    }
+    private fun prune(l: List<Msg>) {
+        val cut = System.currentTimeMillis() - KEEP_MS
+        l.filter { it.at in 1 until cut }.forEach {
+            try { Repo.db.collection("adminsupport").document("main").collection("msgs").document(it.id).delete() } catch (_: Throwable) {}
+            it.atts.forEach { a -> kotlinx.coroutines.GlobalScope.launch { deleteAtt(a.path) } }
+        }
+    }
+    suspend fun sendFs(text: String, diag: Boolean, atts: List<Att> = emptyList(), from: String = "admin") {
+        val col = Repo.db.collection("adminsupport").document("main")
+        val now = System.currentTimeMillis()
+        val ref = col.collection("msgs").document()
+        val sealed = Seal.seal(ref.id, mapOf("from" to from, "text" to text, "diag" to diag, "att" to atts.map { attMap(it) })) ?: throw IllegalStateException("no key")
+        ref.set(mapOf("from" to from, "at" to now, "_c" to sealed)).await()
+        col.set(mapOf("status" to "new", "updated" to now), com.google.firebase.firestore.SetOptions.merge()).await()
+    }
+
+    // ---------------- GitHub (الطوارئ)
+    private fun hdr() = mapOf("Authorization" to "Bearer ${tok()}", "Accept" to "application/vnd.github+json")
+    private var sha = ""
+    suspend fun loadGh(): Boolean {
+        val r = Http.call("GET", "https://api.github.com/repos/$REPO/contents/$FILE", hdr())
+        if (r.code == 404) { sha = ""; msgs.value = emptyList(); return true }
+        if (r.code !in 200..299) { err.value = "تعذر الاتصال بمستودع الدعم (${r.code})"; return false }
+        return try {
+            val o = JSONObject(r.body); sha = o.optString("sha")
+            val raw = String(android.util.Base64.decode(o.optString("content").replace("\n", ""), android.util.Base64.DEFAULT), Charsets.UTF_8)
+            val ob = JSONObject(raw)
+            val a = if (ob.has("_c")) {
+                @Suppress("UNCHECKED_CAST")
+                ((Seal.open(FILE, mapOf("_c" to ob.optString("_c")))["msgs"] as? List<Map<String, Any?>>).orEmpty())
+                    .let { l -> JSONArray(l.map { JSONObject(it) }) }
+            } else JSONArray()
+            msgs.value = (0 until a.length()).map { i -> a.getJSONObject(i).let { m ->
+                val aa = m.optJSONArray("att") ?: JSONArray()
+                Msg("g$i", m.optString("from"), m.optString("text"), m.optLong("at"), m.optBoolean("diag"),
+                    (0 until aa.length()).map { k -> aa.getJSONObject(k).let { x -> Att(x.optString("n"), x.optString("t"), x.optLong("s"), x.optString("p")) } })
+            } }
+            err.value = ""; true
+        } catch (_: Exception) { err.value = "ملف الدعم تالف"; false }
+    }
+    suspend fun sendGh(text: String, diag: Boolean, atts: List<Att> = emptyList(), from: String = "admin"): Boolean {
+        if (!loadGh() && err.value.contains("(")) return false
+        val now = System.currentTimeMillis()
+        val keep = msgs.value.filter { it.at >= now - KEEP_MS } + Msg("", from, text, now, diag, atts)
+        val a = JSONArray(); keep.forEach { a.put(JSONObject().put("from", it.from).put("text", it.text).put("at", it.at).put("diag", it.diag).put("att", JSONArray(it.atts.map { x -> JSONObject(attMap(x)) }))) }
+        val sealed = Seal.seal(FILE, mapOf("msgs" to (0 until a.length()).map { a.getJSONObject(it).let { o -> mapOf("from" to o.optString("from"), "text" to o.optString("text"), "at" to o.optLong("at"), "diag" to o.optBoolean("diag"),
+                "att" to (o.optJSONArray("att")?.let { aa -> (0 until aa.length()).map { k -> aa.getJSONObject(k).toMap() } } ?: emptyList<Map<String, Any?>>())) } }))
+            ?: run { err.value = "مفتاح التشفير غير متاح"; return false }
+        val body = JSONObject().put("status", "new").put("updated", now).put("_c", sealed).toString()
+        val req = JSONObject().put("message", "support").put("content", android.util.Base64.encodeToString(body.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP))
+        if (sha.isNotBlank()) req.put("sha", sha)
+        val r = Http.call("PUT", "https://api.github.com/repos/$REPO/contents/$FILE", hdr(), req.toString())
+        if (r.code !in 200..299) { err.value = "تعذر الإرسال (${r.code})"; return false }
+        loadGh(); return true
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun SupportChatScreen(emergency: Boolean = false) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val l by SupportChat.msgs.collectAsState()
+    val err by SupportChat.err.collectAsState()
+    var text by remember { mutableStateOf("") }
+    var withDiag by remember { mutableStateOf(false) }
+    var tokIn by remember { mutableStateOf("") }
+    var hasTok by remember { mutableStateOf(!emergency || SupportChat.hasTok()) }
+    var busy by remember { mutableStateOf(false) }
+    val pending = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    val picked = remember { androidx.compose.runtime.mutableStateListOf<Triple<String, String, ByteArray>>() }
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents()) { uris ->
+        scope.launch {
+            for (u in uris) {
+                if (picked.size >= SupportChat.MAX_ATT) { ctx.toast("الحد الأقصى ${SupportChat.MAX_ATT} مرفقات"); break }
+                val p = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { try { SupportChat.prepare(ctx, u) } catch (_: Throwable) { null } }
+                if (p == null) ctx.toast("مرفق كبير أو غير مدعوم (صور حتى 450KB بعد الضغط، ملفات 5MB، فيديو 15MB)") else picked.add(p)
+            }
+        }
+    }
+    LaunchedEffect(emergency, hasTok) {
+        if (!emergency) { SupportChat.listen() }
+        else if (hasTok) { while (true) { SupportChat.loadGh(); kotlinx.coroutines.delay(10_000L) } }
+    }
+    var view by remember { mutableIntStateOf(0) }
+    var notice by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(emergency, hasTok) {
+        if (!hasTok) return@LaunchedEffect
+        notice = SupportChat.problems(ctx, emergency)
+        SupportChat.postNotice(ctx, emergency, notice)
+    }
+    LaunchedEffect(emergency) { if (!emergency) SupportChat.listenMem() }
+    if (view == 1 && !emergency) {
+        val ml by SupportChat.mem.collectAsState()
+        var q by remember { mutableStateOf("") }
+        var nt by remember { mutableStateOf("") }
+        val shownM = ml.filter { q.isBlank() || (it.title + " " + it.text + " " + it.tag + " " + it.key).contains(q.trim(), true) }
+        Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.material3.FilterChip(selected = false, onClick = { view = 0 }, label = { Text("المحادثة") })
+                androidx.compose.material3.FilterChip(selected = true, onClick = {}, label = { Text("الذاكرة (${ml.size})") })
+            }
+            Field("بحث في الذاكرة", q, { q = it })
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { Field("ملاحظة جديدة (بدون أسرار)", nt, { nt = it }) }
+                androidx.compose.material3.OutlinedButton(onClick = {
+                    if (nt.isBlank()) return@OutlinedButton
+                    if (SupportChat.looksSecret(nt)) { ctx.toast("شكلها فيها سر، شيله"); return@OutlinedButton }
+                    val t = nt.trim(); nt = ""
+                    scope.launch { try { SupportChat.addNote(t.take(60), t) } catch (_: Exception) { ctx.toast("تعذر الحفظ") } }
+                }) { Text("حفظ") }
+            }
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (shownM.isEmpty()) item { Text("لا توجد عناصر", color = C.Muted) }
+                items(shownM, key = { it.id }) { e ->
+                    Column(Modifier.fillMaxWidth().background(C.Card, RoundedCornerShape(12.dp)).padding(10.dp)) {
+                        Row { Text(e.title, Modifier.weight(1f), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 14.sp); Pill(e.tag) }
+                        if (e.text.isNotBlank()) Text(e.text, fontSize = 13.sp)
+                        Text(fmtDate(e.at), color = C.Muted, fontSize = 10.sp)
+                    }
+                }
+            }
+        }
+        return
+    }
+    Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!emergency) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.FilterChip(selected = true, onClick = {}, label = { Text("المحادثة") })
+            androidx.compose.material3.FilterChip(selected = false, onClick = { view = 1 }, label = { Text("الذاكرة") })
+        }
+        Text(if (emergency) "دعم الادمن (طوارئ: عبر GitHub بدون Firebase)" else "دعم الادمن", fontSize = 17.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        Text(
+            "اكتب المشكلة وهيتم الرد عليها هنا (الرد بياخد عادةً من 5 إلى 10 دقايق). متكتبش هنا كلمات سر أو مفاتيح. الرسائل بتتمسح بعد 14 يوم. أي نشر أو حذف بيحتاج موافقتك الصريحة.",
+            color = C.Muted, fontSize = 12.sp
+        )
+        if (emergency && !hasTok) {
+            Field("توكن GitHub (بيتحفظ على الجهاز بس)", tokIn, { tokIn = it }, secret = true)
+            BrandButton("حفظ", { if (tokIn.isNotBlank()) { SupportChat.setTok(tokIn); tokIn = ""; hasTok = true } }, Modifier.fillMaxWidth())
+            return@Column
+        }
+        if (notice.isNotEmpty()) Column(Modifier.fillMaxWidth().background(C.Card2, RoundedCornerShape(10.dp)).padding(8.dp)) {
+            Text("مشاكل حالية", color = C.Red, fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            notice.forEach { Text("• $it", fontSize = 12.sp) }
+        }
+        if (err.isNotBlank()) Text(err, color = C.Red, fontSize = 12.sp)
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp), reverseLayout = true) {
+            items(pending.reversed(), key = { "p" + it.hashCode() + pending.indexOf(it) }) { p ->
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                    Column(Modifier.widthIn(max = 300.dp).background(C.Card2, RoundedCornerShape(12.dp)).padding(10.dp)) {
+                        Text(p, fontSize = 14.sp, color = C.Muted); Text("جاري الإرسال…", color = C.Muted, fontSize = 10.sp)
+                    }
+                }
+            }
+            items(l.reversed(), key = { it.id + it.at }) { m ->
+                val me = m.from == "admin"
+                if (m.from == "system") { }
+                Box(Modifier.fillMaxWidth(), contentAlignment = if (me) Alignment.CenterStart else Alignment.CenterEnd) {
+                    Column(Modifier.widthIn(max = 300.dp).background(if (me) C.Card2 else C.Card, RoundedCornerShape(12.dp)).padding(10.dp)) {
+                        m.atts.forEach { a ->
+                            if (a.mime.startsWith("image/")) {
+                                var bmp by remember(a.path) { mutableStateOf<android.graphics.Bitmap?>(null) }
+                                LaunchedEffect(a.path) { bmp = SupportChat.loadImage(a) }
+                                val b = bmp
+                                if (b != null) androidx.compose.foundation.Image(b.asImageBitmap(), a.name, Modifier.fillMaxWidth().heightIn(max = 240.dp).clip(RoundedCornerShape(8.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+                                else Text("🖼 ${a.name}", color = C.Muted, fontSize = 12.sp)
+                            } else Text((if (a.mime.startsWith("video/")) "🎬 " else "📎 ") + a.name + " (" + (a.size / 1024) + " KB)", fontSize = 12.sp, color = C.Silver)
+                            Spacer(Modifier.height(4.dp))
+                        }
+                        if (m.text.isNotBlank()) Text(m.text, fontSize = 14.sp)
+                        Text((if (m.diag) "مع تشخيص • " else "") + fmtDate(m.at), color = C.Muted, fontSize = 10.sp)
+                    }
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("إرفاق التشخيص (إصدار، آخر عطل، حالة المهام، آخر البلاغات)", Modifier.weight(1f), fontSize = 12.sp, color = C.Muted)
+            Switch(checked = withDiag, onCheckedChange = { withDiag = it })
+        }
+        if (picked.isNotEmpty()) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            picked.forEachIndexed { i, p ->
+                androidx.compose.material3.AssistChip(onClick = { picked.removeAt(i) }, label = { Text(p.first.take(18) + " ✕", fontSize = 11.sp) })
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.OutlinedButton(onClick = { picker.launch("*/*") }) { Text("📎 إرفاق") }
+            Box(Modifier.weight(1f)) { Field("اكتب رسالتك", text, { text = it }, lines = 3) }
+        }
+        BrandButton(if (busy) "جاري الإرسال…" else "إرسال", {
+            if (busy || (text.isBlank() && picked.isEmpty())) return@BrandButton
+            if (SupportChat.looksSecret(text)) { ctx.toast("الرسالة شكلها فيها مفتاح أو كلمة سر. شيلها وابعتها بالطريقة الآمنة"); return@BrandButton }
+            busy = true
+            val shown = text.trim().ifBlank { "📎 ${picked.size} مرفق" }; val dg = withDiag
+            val files = picked.toList(); val body = text.trim()
+            pending.add(shown); text = ""; withDiag = false; picked.clear()   // ظهور فوري قبل التأكيد
+            scope.launch {
+                var ok = false
+                try {
+                    val full = if (dg) body + "\n\n--- تشخيص ---\n" + SupportChat.diagnostics(ctx, emergency) else body
+                    val ups = files.map { f -> SupportChat.upload(f.first, f.second, f.third) ?: throw IllegalStateException("upload") }
+                    ok = if (emergency) SupportChat.sendGh(full, dg, ups) else { SupportChat.sendFs(full, dg, ups); true }
+                } catch (e: Exception) { }
+                pending.remove(shown)
+                if (!ok) { text = body; picked.addAll(files); ctx.toast("تعذر الإرسال، اتحفظت رسالتك") }
+                busy = false
+            }
+        }, Modifier.fillMaxWidth())
+    }
+}

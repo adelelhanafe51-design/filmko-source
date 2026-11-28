@@ -153,7 +153,7 @@ fun EditorScreen(id: String?, nav: Nav) {
         val data = hashMapOf<String, Any>(
             "type" to type, "section" to "${origin}_$type",
             "name" to g("name").trim(), "poster" to g("poster").trim(), "main" to g("main").trim(),
-            "year" to g("year").trim(), "rating" to (g("rating").toDoubleOrNull() ?: 0.0),
+            "year" to g("year").trim(), "rd" to (if (g("rd").take(4) == g("year").trim()) g("rd").take(10) else ""), "rating" to (g("rating").toDoubleOrNull() ?: 0.0),
             "story" to g("story").trim(),
             "cast" to g("cast").split(',', '،').map { it.trim() }.filter { it.isNotEmpty() },
             "country" to g("country").trim(), "language" to g("language").trim(), "genre" to g("genre").trim(),
@@ -236,6 +236,7 @@ fun EditorScreen(id: String?, nav: Nav) {
                 f["story"] = d.optString("overview")
                 f["rating"] = String.format(Locale.US, "%.1f", d.optDouble("vote_average", 0.0))
                 f["year"] = d.optString(if (tv) "first_air_date" else "release_date").take(4)
+                f["rd"] = d.optString(if (tv) "first_air_date" else "release_date").take(10)
                 f["genre"] = d.optJSONArray("genres").names().joinToString("، ")
                 f["country"] = d.optJSONArray("production_countries").names().firstOrNull() ?: ""
                 f["language"] = d.optString("original_language")

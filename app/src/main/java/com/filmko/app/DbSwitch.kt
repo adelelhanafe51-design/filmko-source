@@ -439,8 +439,9 @@ fun EmergencyDialog(pre: Boolean = false, onDismiss: () -> Unit) {
                     Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("قاعدة البيانات") })
                         FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("النسخ الاحتياطي والاستعادة") })
+                        FilterChip(selected = tab == 2, onClick = { tab = 2 }, label = { Text("دعم الادمن") })
                     }
-                    if (tab == 0) DbSwitchPanel() else BackupTab()
+                    if (tab == 0) DbSwitchPanel() else if (tab == 1) BackupTab() else SupportChatScreen(true)
                 }
             }
         }

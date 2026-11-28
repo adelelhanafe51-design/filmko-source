@@ -541,7 +541,7 @@ private fun TmdbQuickKey() {
 // ---------------------------------------------------------------- قائمة المهام
 @Composable
 fun TasksTab() {
-    LaunchedEffect(Unit) { Integ.loadAll(); AutoPilot.start() }
+    LaunchedEffect(Unit) { Integ.loadAll(); AutoPilot.start(); AutoPilot.watchStatus() }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -563,6 +563,7 @@ private fun JobsCard() {
     val jobs = jobs0.filter { query.isBlank() || (it.title + " " + it.query).contains(query.trim(), true) }
     val ctx = LocalContext.current
     val directLinks = Integ.get(Integ.PILOT).flag("direct", true)
+    val pst by AutoPilot.pjStatus.collectAsState()
     var addTo by remember { mutableStateOf<PJob?>(null) }
     var del by remember { mutableStateOf<PJob?>(null) }
 
@@ -605,6 +606,13 @@ private fun JobsCard() {
                         "$lab: ${stLabel(it.state)}$qs" + if (it.state == "error" && it.err.isNotBlank()) " — ${it.err}" else "",
                         fontSize = 12.sp, color = if (it.state == "error") C.Red else C.Silver
                     )
+                    pst[it.id]?.let { m ->
+                        val st = m["state"] as? String
+                        if (st == "failed") {
+                            Text("توقف عند: ${AutoPilot.stageAr(m["stage"] as? String ?: "")} — ${(m["reasonAr"] as? String).orEmpty().ifBlank { "سبب غير معروف" }}",
+                                fontSize = 12.sp, color = C.Red)
+                        } else if (st == "running") Text("شغال الآن: ${AutoPilot.stageAr(m["stage"] as? String ?: "")}", fontSize = 12.sp, color = C.Muted)
+                    }
                     // قائمة بكل جودة طلعت من الرابط الأساسي: بتتقرا من الروابط الفعلية المنشورة في القاعدة (نفس اللي بيشوفه المشغل)،
                     // ولو لسه مش منشورة نحسبها من الجودات الجاهزة
                     val live = AutoPilot.docLinks(j, it)?.takeIf { l -> l.main.isNotBlank() || l.play.isNotEmpty() }
@@ -674,8 +682,11 @@ private fun JobsCard() {
         AlertDialog(
             onDismissRequest = { del = null },
             title = { Text("حذف \"${j.title.ifBlank { j.query }}\" من القائمة؟") },
-            text = { Text("يتشال من قائمة المهام فقط. العمل المنشور والملفات على GitHub مش بتتحذف.") },
-            confirmButton = { TextButton(onClick = { AutoPilot.remove(j.id); del = null }) { Text("حذف", color = C.Red) } },
+            text = { Text("هيتمسح كل أثر العنصر ده: من القائمة ومن القاعدة ومن GitHub ومن النسخ الخارجية. العناصر التانية مش بتتأثر.") },
+            confirmButton = { TextButton(onClick = {
+                val jj = j; del = null
+                AutoPilot.purge(jj) { ok -> android.os.Handler(android.os.Looper.getMainLooper()).post { ctx.toast(if (ok) "جاري المسح الكامل" else "تعذر تشغيل المسح، اتأكد من التوكن") } }
+            }) { Text("حذف", color = C.Red) } },
             dismissButton = { TextButton(onClick = { del = null }) { Text("إلغاء") } }
         )
     }
