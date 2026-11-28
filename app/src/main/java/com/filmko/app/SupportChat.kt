@@ -117,10 +117,14 @@ object SupportChat {
     val msgs = MutableStateFlow<List<Msg>>(emptyList())
     val err = MutableStateFlow("")
 
-    private val SECRET = Regex("(ghp_|github_pat_|AIza|sk-|xox[bp]-|AKIA)[A-Za-z0-9_\\-]{10,}|[A-Za-z0-9+/=_\\-]{40,}|(?i)(password|passwd|كلمة\\s*(ال)?سر|token|توكن|api[_ -]?key)\\s*[:=]\\s*\\S+")
-
-    fun looksSecret(s: String) = SECRET.containsMatchIn(s)
-    fun redact(s: String) = SECRET.replace(s, "[محجوب]")
+    private val STRONG = Regex("(ghp_|github_pat_|AIza|sk-|xox[bp]-|AKIA)[A-Za-z0-9_\\-]{10,}")
+    private val KV = Regex("(?i)(password|passwd|كلمة\\s*(ال)?سر|token|توكن|api[_ -]?key)\\s*[:=]\\s*\\S+")
+    private val LONG = Regex("[A-Za-z0-9+/=_\\-]{40,}")
+    private val URLRE = Regex("(https?://|magnet:\\?|flk://)\\S+")
+    // روابط التحميل العادية بتعدّي (اسم ملف طويل مش سر). المفاتيح بالنمط لسه بتتمنع
+    private fun noUrls(s: String) = URLRE.replace(s, " ")
+    fun looksSecret(s: String) = STRONG.containsMatchIn(s) || KV.containsMatchIn(noUrls(s)) || LONG.containsMatchIn(noUrls(s))
+    fun redact(s: String): String { var r = STRONG.replace(s, "[محجوب]"); r = r.split(URLRE.toPattern()).let { r }; return r }
 
     private fun tok(): String {
         val t = try { VidLink.cfg().key.trim() } catch (_: Throwable) { "" }
