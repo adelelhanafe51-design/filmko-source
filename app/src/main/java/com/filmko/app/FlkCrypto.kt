@@ -46,6 +46,19 @@ object Flk {
         return l.mapNotNull { (it as? String)?.takeIf { u -> u.startsWith("http") } }
     }
 
+    /** نفس mirrors لكن بيقرا من السيرفر وقت التشغيل (من خيط خلفية بس) بدل الكاش اللي ممكن يكون فاضي أو قديم. لو النت وقع بيرجع للكاش. */
+    fun mirrorsSync(id: String, name: String): List<String> {
+        try {
+            val s = Tasks.await(Repo.db.collection("vmirrors").document(id).get(), 8, TimeUnit.SECONDS)
+            val l = s.get(name.replace(Regex("[^A-Za-z0-9]"), "_")) as? List<*>
+            if (l != null) {
+                val r = l.mapNotNull { (it as? String)?.takeIf { u -> u.startsWith("http") } }
+                if (r.isNotEmpty()) return r
+            }
+        } catch (_: Exception) {}
+        return mirrors(id, name)
+    }
+
     // يُستدعى من خيوط الخلفية فقط (تحميل / مشغل / تسخين). المفتاح بيتخزّن في الذاكرة طول عمر العملية،
     // وFirestore نفسه بيحتفظ بنسخة محلية فبيشتغل حتى لو النت قطع بعد أول مرة.
     fun keySync(id: String): ByteArray? {
@@ -148,10 +161,11 @@ class FlkDataSource(private val upstream: DataSource) : DataSource {
         }
         val master = Flk.keySync(r.id) ?: throw IOException("flk: no key")
         spec = dataSpec; fref = r; fmaster = master; consumed = 0L; curIdx = 0; switches = 0; slowHits = 0
-        cands = Storage.order(listOf(dataSpec.uri.toString()) + Flk.mirrors(r.id, r.name))
+        cands = Storage.order(listOf(dataSpec.uri.toString()) + Flk.mirrorsSync(r.id, r.name))
         val len = try {
             upstream.open(if (cands.first() == dataSpec.uri.toString()) dataSpec else dataSpec.buildUpon().setUri(Uri.parse(cands.first())).setKey(dataSpec.key ?: dataSpec.uri.toString()).build())
         } catch (e: IOException) {
+            Storage.markBad(cands.first())
             // المصدر الأول وقع أو بطيء: جرّب باقي الروابط بالترتيب (نفس المفتاح)
             var opened = -1L
             curIdx = 0

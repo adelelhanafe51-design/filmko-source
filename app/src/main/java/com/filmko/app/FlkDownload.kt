@@ -135,14 +135,14 @@ object FlkDl {
                 val buf = ByteArray(256 * 1024)
                 var attempt = 0
                 var last = 0L
-                val cands = Storage.order(listOf(url) + Flk.mirrors(ref.id, ref.name))
+                val cands = Storage.order(listOf(url) + Flk.mirrorsSync(ref.id, ref.name))
                 var ci = 0
                 while (true) {
                     try {
                         val b = Request.Builder().url(cands[ci % cands.size]).header("User-Agent", Net.UA)
                         if (st.done > 0) b.header("Range", "bytes=${st.done}-")
                         Net.client.newCall(b.build()).execute().use { resp ->
-                            if (resp.code in 400..499) throw FatalIo("http ${resp.code}")
+                            if (resp.code in 400..499) { Storage.markBad(cands[ci % cands.size]); throw FatalIo("http ${resp.code}") }
                             if (!resp.isSuccessful) throw IOException("http ${resp.code}")
                             if (st.done > 0 && resp.code != 206) throw IOException("no range")
                             val body = resp.body ?: throw IOException("empty")
@@ -168,6 +168,7 @@ object FlkDl {
                         break
                     } catch (e: IOException) {
                         if ((e is FatalIo && cands.size <= 1) || ++attempt > 8 + cands.size * 2) throw e
+                        if (e is FatalIo && cands.size > 1) { ci++; continue }   // رابط ميت (4xx): على طول للتالي من غير انتظار
                         if (attempt >= 2 && cands.size > 1) ci++
                         st.status = DownloadManager.STATUS_PAUSED
                         Thread.sleep(minOf(30_000L, 2_000L * attempt))

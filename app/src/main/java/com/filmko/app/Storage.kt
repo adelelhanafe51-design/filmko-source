@@ -47,11 +47,15 @@ object Storage {
         providers.value.filter { it.status == "dead" && it.host.isNotBlank() }.map { it.host.lowercase() }.toSet()
 
     /** الروابط السليمة الأول بنفس ترتيبهم، والروابط بتاعة مزوّد معلّم "dead" في الآخر (مش بتتشال: لو كل حاجة وقعت نجرّبها برضه) */
+    private val badUrls = java.util.Collections.synchronizedSet(HashSet<String>())
+    /** رابط فشل بـ 4xx أو مفتوحش: يتأجل لآخر القايمة لحد ما التطبيق يتقفل (مش بيتشال) */
+    fun markBad(url: String) { badUrls.add(url) }
+
     fun order(urls: List<String>): List<String> {
         val d = deadHosts()
         val u = urls.distinct()
-        if (d.isEmpty()) return u
-        val (bad, good) = u.partition { host(it) in d }
+        if (d.isEmpty() && badUrls.isEmpty()) return u
+        val (bad, good) = u.partition { host(it) in d || it in badUrls }
         return good + bad
     }
 
@@ -144,13 +148,17 @@ object Storage {
                     val urls = (v as? List<*>).orEmpty().mapNotNull { it as? String }.filter { it.startsWith("http") }
                     if (urls.isEmpty()) continue
                     files++
+                    // فيلم منقول لمخازن خارجية: بنحكم عليه بالنسخ الخارجية بس (رابط GitHub الأساسي هوية بس ومش بيتحسب ولا بيتفحص)
+                    val ext = urls.filter { host(it) != "github.com" && !host(it).endsWith(".github.com") && !host(it).endsWith("githubusercontent.com") }
+                    val moved = ext.isNotEmpty()
+                    val probeList = if (moved) ext else urls
                     var live = 0
-                    for (u in urls.take(6)) {
+                    for (u in probeList.take(6)) {
                         val ok = probe(u); val h = host(u)
                         if (ok) { live++; hostOk[h] = (hostOk[h] ?: 0) + 1 } else { dead++; hostFail[h] = (hostFail[h] ?: 0) + 1 }
                     }
-                    // نسخة أساسية على GitHub بتتحسب كنسخة واحدة إضافية غير مفحوصة هنا
-                    if (live + 1 < minC) low++
+                    // غير منقول: نسخة GitHub الأساسية بتتحسب نسخة إضافية. منقول: النسخ الخارجية السليمة بس.
+                    if ((if (moved) live else live + 1) < minC) low++
                 }
             }
             if (files == 0) out.add(Line(if (mirrorSecret) 0 else 1, if (mirrorSecret) "المرآة: مضبوطة على السيرفر (لسه مفيش روابط نسخ مسجّلة)" else "المرآة: غير مضبوطة"))
