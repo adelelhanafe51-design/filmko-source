@@ -1,6 +1,9 @@
 package com.filmko.app
 
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.scale
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -175,9 +178,12 @@ object SupportChat {
             }
             val st = AutoPilot.pjStatus.value
             val failed = st.values.count { it["state"] == "failed" }
-            val errJobs = AutoPilot.jobs.value.sumOf { j -> j.items.count { it.state == "error" } }
+            val errJs = AutoPilot.jobs.value.filter { j -> j.items.any { it.state == "error" } }
             if (failed > 0) out.add("$failed عنصر فشل في خط الأنابيب")
-            if (errJobs > 0) out.add("$errJobs عنصر بخطأ في المهام")
+            if (errJs.isNotEmpty()) {
+                val j = errJs.first()
+                out.add("مهمة «" + j.title.ifBlank { j.query }.take(30) + "» فيها خطأ: " + (j.items.firstOrNull { it.state == "error" }?.err.orEmpty().take(60)) + if (errJs.size > 1) " (+${errJs.size - 1})" else "")
+            }
         } catch (_: Throwable) {}
         if (CrashLog.last(ctx).isNotBlank()) out.add("فيه عطل مسجّل على الجهاز")
         if (!emergency) try {
@@ -355,7 +361,7 @@ object SupportChat {
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun SupportChatScreen(emergency: Boolean = false) {
+fun SupportChatScreen(emergency: Boolean = false, onBack: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val l by SupportChat.msgs.collectAsState()
@@ -398,13 +404,10 @@ fun SupportChatScreen(emergency: Boolean = false) {
         var q by remember { mutableStateOf("") }
         var nt by remember { mutableStateOf("") }
         val shownM = ml.filter { q.isBlank() || (it.title + " " + it.text + " " + it.tag + " " + it.key).contains(q.trim(), true) }
-        Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                androidx.compose.material3.FilterChip(selected = false, onClick = { view = 0 }, label = { Text("المحادثة") })
-                androidx.compose.material3.FilterChip(selected = true, onClick = {}, label = { Text("الذاكرة (${ml.size})") })
-            }
-            Field("بحث في الذاكرة", q, { q = it })
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ChatHeader("ذاكرة الدعم (${ml.size})", "مشفّرة، بدون أسرار", { view = 0 })
+            Box(Modifier.padding(horizontal = 12.dp)) { Field("بحث في الذاكرة", q, { q = it }) }
+            Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { Field("ملاحظة جديدة (بدون أسرار)", nt, { nt = it }) }
                 androidx.compose.material3.OutlinedButton(onClick = {
                     if (nt.isBlank()) return@OutlinedButton
@@ -413,7 +416,7 @@ fun SupportChatScreen(emergency: Boolean = false) {
                     scope.launch { try { SupportChat.addNote(t.take(60), t) } catch (_: Exception) { ctx.toast("تعذر الحفظ") } }
                 }) { Text("حفظ") }
             }
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (shownM.isEmpty()) item { Text("لا توجد عناصر", color = C.Muted) }
                 items(shownM, key = { it.id }) { e ->
                     Column(Modifier.fillMaxWidth().background(C.Card, RoundedCornerShape(12.dp)).padding(10.dp)) {
@@ -426,77 +429,100 @@ fun SupportChatScreen(emergency: Boolean = false) {
         }
         return
     }
-    Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!emergency) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            androidx.compose.material3.FilterChip(selected = true, onClick = {}, label = { Text("المحادثة") })
-            androidx.compose.material3.FilterChip(selected = false, onClick = { view = 1 }, label = { Text("الذاكرة") })
+    val ver = "نسخة " + BuildConfig.VERSION_NAME
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val rev = remember(l) { l.reversed() }
+    var noticeOpen by remember { mutableStateOf(false) }
+    var hiddenKey by remember { mutableStateOf(Repo.prefs.getString("sp_nhide", "").orEmpty()) }
+    val noticeKey = notice.joinToString("|")
+    LaunchedEffect(rev.size, pending.size) { if (rev.isNotEmpty() || pending.isNotEmpty()) try { listState.animateScrollToItem(0) } catch (_: Throwable) {} }
+    Column(Modifier.fillMaxSize()) {
+        ChatHeader(if (emergency) "دعم الادمن (طوارئ)" else "دعم الادمن", "الرد عادةً خلال 5 إلى 10 دقايق • $ver", onBack) {
+            if (!emergency) androidx.compose.material3.TextButton(onClick = { view = 1 }) { Text("الذاكرة", fontSize = 13.sp) }
         }
-        Text(if (emergency) "دعم الادمن (طوارئ)" else "دعم الادمن", fontSize = 17.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-        Text("الرد عادةً خلال 5 إلى 10 دقايق. متكتبش كلمات سر أو مفاتيح. الرسائل بتتمسح بعد 14 يوم.", color = C.Muted, fontSize = 11.sp, maxLines = 1)
         if (emergency && !hasTok) {
-            Text("ادخل رقم الإدارة السري (مش توكن). مش بيتخزن، وبيفضل في الذاكرة أثناء الجلسة بس.", color = C.Muted, fontSize = 12.sp)
-            Field("رقم الإدارة السري", tokIn, { tokIn = it }, secret = true)
-            BrandButton("دخول", { scope.launch { if (SupportChat.Rest.signIn(tokIn) || Cf.unlock(tokIn)) { SupportChat.Rest.pass = tokIn.trim(); SupportChat.err.value = ""; tokIn = ""; hasTok = true } } }, Modifier.fillMaxWidth())
-            if (err.isNotBlank()) Text(err, color = C.Red, fontSize = 12.sp)
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("ادخل رقم الإدارة السري (مش توكن). مش بيتخزن، وبيفضل في الذاكرة أثناء الجلسة بس.", color = C.Muted, fontSize = 12.sp)
+                Field("رقم الإدارة السري", tokIn, { tokIn = it }, secret = true)
+                BrandButton("دخول", { scope.launch { if (SupportChat.Rest.signIn(tokIn) || Cf.unlock(tokIn)) { SupportChat.Rest.pass = tokIn.trim(); SupportChat.err.value = ""; tokIn = ""; hasTok = true } } }, Modifier.fillMaxWidth())
+                if (err.isNotBlank()) Text(err, color = C.Red, fontSize = 12.sp)
+            }
             return@Column
         }
-        if (notice.isNotEmpty()) Text("⚠ " + notice.joinToString(" • "), color = C.Red, fontSize = 12.sp, maxLines = 2,
-            modifier = Modifier.fillMaxWidth().background(C.Card2, RoundedCornerShape(10.dp)).padding(8.dp))
-        if (err.isNotBlank()) Text(err, color = C.Red, fontSize = 12.sp)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp), reverseLayout = true) {
+        if (notice.isNotEmpty() && noticeKey != hiddenKey) Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).background(C.Card2, RoundedCornerShape(12.dp))
+            .clickable { noticeOpen = !noticeOpen }.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Text("⚠ " + (if (noticeOpen) notice.joinToString("\n") else notice.first() + if (notice.size > 1) "  (+${notice.size - 1})" else ""), color = C.Red, fontSize = 12.sp, maxLines = if (noticeOpen) 8 else 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            if (noticeOpen) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                androidx.compose.material3.TextButton(onClick = { hiddenKey = noticeKey; Repo.prefs.edit().putString("sp_nhide", noticeKey).apply(); noticeOpen = false }) { Text("إخفاء", fontSize = 12.sp) }
+                androidx.compose.material3.TextButton(onClick = {
+                    AutoPilot.jobs.value.filter { j -> j.items.any { it.state == "error" } && j.items.none { it.state == "published" || it.state == "linked" } }.forEach { AutoPilot.remove(it.id) }
+                    noticeOpen = false
+                }) { Text("حذف المهام الفاشلة", fontSize = 12.sp) }
+            }
+        }
+        if (err.isNotBlank()) Text(err, color = C.Red, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp))
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), reverseLayout = true) {
             items(pending.reversed(), key = { "p" + it.hashCode() + pending.indexOf(it) }) { p ->
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                    Column(Modifier.widthIn(max = 300.dp).background(C.Card2, RoundedCornerShape(12.dp)).padding(10.dp)) {
-                        Text(p, fontSize = 14.sp, color = C.Muted); Text("جاري الإرسال…", color = C.Muted, fontSize = 10.sp)
+                    Column(Modifier.widthIn(max = 300.dp).background(C.Green.copy(alpha = 0.45f), RoundedCornerShape(topStart = 4.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 16.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Text(p, fontSize = 14.sp, color = C.Ink); Text("جاري الإرسال…", color = C.Ink.copy(alpha = 0.6f), fontSize = 10.sp)
                     }
                 }
             }
-            items(l.reversed(), key = { it.id + it.at }) { m ->
-                val me = m.from == "admin"
-                if (m.from == "system") { }
-                Box(Modifier.fillMaxWidth(), contentAlignment = if (me) Alignment.CenterStart else Alignment.CenterEnd) {
-                    Column(Modifier.widthIn(max = 300.dp).background(if (me) C.Card2 else C.Card, RoundedCornerShape(12.dp)).padding(10.dp)) {
-                        m.atts.forEach { a ->
-                            if (a.mime.startsWith("image/")) {
-                                var bmp by remember(a.path) { mutableStateOf<android.graphics.Bitmap?>(null) }
-                                LaunchedEffect(a.path) { bmp = SupportChat.loadImage(a) }
-                                val b = bmp
-                                if (b != null) androidx.compose.foundation.Image(b.asImageBitmap(), a.name, Modifier.fillMaxWidth().heightIn(max = 240.dp).clip(RoundedCornerShape(8.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
-                                else Text("🖼 ${a.name}", color = C.Muted, fontSize = 12.sp)
-                            } else Text((if (a.mime.startsWith("video/")) "🎬 " else "📎 ") + a.name + " (" + (a.size / 1024) + " KB)", fontSize = 12.sp, color = C.Silver)
-                            Spacer(Modifier.height(4.dp))
+            itemsIndexed(rev, key = { _, it -> it.id + it.at }) { i, m ->
+                val showDay = i == rev.lastIndex || ChatUi.day(rev[i + 1].at) != ChatUi.day(m.at)
+                Column(Modifier.fillMaxWidth()) {
+                    if (showDay) DayChip(ChatUi.dayLabel(m.at))
+                    if (m.from == "system") {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text(m.text.replace("\n", "  "), color = C.Muted, fontSize = 11.sp, maxLines = 3, modifier = Modifier.widthIn(max = 320.dp).background(C.Card, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 6.dp))
                         }
-                        m.card?.let { cd -> MatchCard(cd, confirmed = l.any { x -> x.confirm.startsWith((cd["cid"] as? String).orEmpty() + "|") }, onPick = { tid, typ, ttl ->
-                            scope.launch {
-                                try {
-                                    val cid = (cd["cid"] as? String).orEmpty()
-                                    val id = SupportChat.sendFs("✓ تأكيد: $ttl", false, emptyList(), "admin", cid + "|" + tid + "|" + typ)
-                                    if (!SupportChat.push("confirm", id)) ctx.toast("تعذر التشغيل الفوري، هيبدأ خلال دقايق")
-                                } catch (_: Exception) { ctx.toast("تعذر التأكيد") }
+                    } else {
+                        val me = m.from == "admin"
+                        val shape = if (me) RoundedCornerShape(topStart = 4.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 16.dp) else RoundedCornerShape(topStart = 16.dp, topEnd = 4.dp, bottomStart = 16.dp, bottomEnd = 16.dp)
+                        val fg = if (me) C.Ink else androidx.compose.ui.graphics.Color.White
+                        Box(Modifier.fillMaxWidth(), contentAlignment = if (me) Alignment.CenterStart else Alignment.CenterEnd) {
+                            Column(Modifier.widthIn(max = 300.dp).background(if (me) C.Green else C.Card2, shape).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                m.atts.forEach { a ->
+                                    if (a.mime.startsWith("image/")) {
+                                        var bmp by remember(a.path) { mutableStateOf<android.graphics.Bitmap?>(null) }
+                                        LaunchedEffect(a.path) { bmp = SupportChat.loadImage(a) }
+                                        val b = bmp
+                                        if (b != null) androidx.compose.foundation.Image(b.asImageBitmap(), a.name, Modifier.fillMaxWidth().heightIn(max = 240.dp).clip(RoundedCornerShape(8.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+                                        else Text("🖼 ${a.name}", color = fg.copy(alpha = 0.7f), fontSize = 12.sp)
+                                    } else Text((if (a.mime.startsWith("video/")) "🎬 " else "📎 ") + a.name + " (" + (a.size / 1024) + " KB)", fontSize = 12.sp, color = fg.copy(alpha = 0.8f))
+                                    Spacer(Modifier.height(4.dp))
+                                }
+                                m.card?.let { cd -> MatchCard(cd, confirmed = l.any { x -> x.confirm.startsWith((cd["cid"] as? String).orEmpty() + "|") }, onPick = { tid, typ, ttl ->
+                                    scope.launch {
+                                        try {
+                                            val cid = (cd["cid"] as? String).orEmpty()
+                                            val id = SupportChat.sendFs("✓ تأكيد: $ttl", false, emptyList(), "admin", cid + "|" + tid + "|" + typ)
+                                            if (!SupportChat.push("confirm", id)) ctx.toast("تعذر التشغيل الفوري، هيبدأ خلال دقايق")
+                                        } catch (_: Exception) { ctx.toast("تعذر التأكيد") }
+                                    }
+                                })}
+                                if (m.text.isNotBlank()) Text(m.text, fontSize = 14.sp, color = fg)
+                                Text((if (m.diag) "مع تشخيص • " else "") + ChatUi.hm(m.at), color = fg.copy(alpha = 0.55f), fontSize = 10.sp, modifier = Modifier.align(Alignment.End))
                             }
-                        })}
-                        if (m.text.isNotBlank()) Text(m.text, fontSize = 14.sp)
-                        Text((if (m.diag) "مع تشخيص • " else "") + fmtDate(m.at), color = C.Muted, fontSize = 10.sp)
+                        }
                     }
                 }
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("إرفاق التشخيص (إصدار، آخر عطل، حالة المهام، آخر البلاغات)", Modifier.weight(1f), fontSize = 12.sp, color = C.Muted)
-            Switch(checked = withDiag, onCheckedChange = { withDiag = it })
-        }
-        if (picked.isNotEmpty()) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (picked.isNotEmpty()) androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             picked.forEachIndexed { i, p ->
                 androidx.compose.material3.AssistChip(onClick = { picked.removeAt(i) }, label = { Text(p.first.take(18) + " ✕", fontSize = 11.sp) })
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!emergency) androidx.compose.material3.OutlinedButton(onClick = { picker.launch("*/*") }) { Text("📎 إرفاق") }
-            Box(Modifier.weight(1f)) { Field("اكتب رسالتك", text, { text = it }, lines = 2) }
+        Row(Modifier.fillMaxWidth().background(C.Card).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("إرفاق التشخيص (إصدار، آخر عطل، حالة المهام، آخر البلاغات)", Modifier.weight(1f), fontSize = 11.sp, color = C.Muted, maxLines = 1)
+            Switch(checked = withDiag, onCheckedChange = { withDiag = it }, modifier = Modifier.scale(0.8f))
         }
-        BrandButton(if (busy) "جاري الإرسال…" else "إرسال", {
-            if (busy || (text.isBlank() && picked.isEmpty())) return@BrandButton
-            if (SupportChat.looksSecret(text)) { ctx.toast("الرسالة شكلها فيها مفتاح أو كلمة سر. شيلها وابعتها بالطريقة الآمنة"); return@BrandButton }
+        ChatInputBar(text, { text = it }, canSend = text.isNotBlank() || picked.isNotEmpty(), busy = busy, onAttach = if (emergency) null else ({ picker.launch("*/*") }), onSend = {
+            if (busy || (text.isBlank() && picked.isEmpty())) return@ChatInputBar
+            if (SupportChat.looksSecret(text)) { ctx.toast("الرسالة شكلها فيها مفتاح أو كلمة سر. شيلها وابعتها بالطريقة الآمنة"); return@ChatInputBar }
             busy = true
             val shown = text.trim().ifBlank { "📎 ${picked.size} مرفق" }; val dg = withDiag
             val files = picked.toList(); val body = text.trim()
@@ -516,7 +542,7 @@ fun SupportChatScreen(emergency: Boolean = false) {
                 if (!ok) { text = body; picked.addAll(files); ctx.toast("تعذر الإرسال، اتحفظت رسالتك") }
                 busy = false
             }
-        }, Modifier.fillMaxWidth())
+        })
     }
 }
 

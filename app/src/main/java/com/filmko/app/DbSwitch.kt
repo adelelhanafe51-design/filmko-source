@@ -424,7 +424,8 @@ fun EmergencyDialog(pre: Boolean = false, onDismiss: () -> Unit) {
     ) {
         androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = C.BG) {
             Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                val chatFull = unlocked && tab == 2
+                if (!chatFull) Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Text("وضع الطوارئ (بدون Firebase)", Modifier.weight(1f), fontWeight = FontWeight.Bold)
                     TextButton(onClick = onDismiss) { Text("إغلاق") }
                 }
@@ -436,12 +437,12 @@ fun EmergencyDialog(pre: Boolean = false, onDismiss: () -> Unit) {
                         BrandButton("دخول", { val e = DbSwitch.emergencyOk(ctx, pass); if (e == null) { SupportChat.Rest.pass = pass.trim(); unlocked = true } else err = e }, Modifier.fillMaxWidth())
                     }
                 } else {
-                    Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!chatFull) Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("قاعدة البيانات") })
                         FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("النسخ الاحتياطي والاستعادة") })
                         FilterChip(selected = tab == 2, onClick = { tab = 2 }, label = { Text("دعم الادمن") })
                     }
-                    if (tab == 0) DbSwitchPanel() else if (tab == 1) BackupTab() else SupportChatScreen(true)
+                    if (tab == 0) DbSwitchPanel() else if (tab == 1) BackupTab() else SupportChatScreen(true, onBack = { tab = 0 })
                 }
             }
         }
