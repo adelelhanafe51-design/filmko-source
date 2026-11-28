@@ -541,7 +541,7 @@ private fun TmdbQuickKey() {
 // ---------------------------------------------------------------- قائمة المهام
 @Composable
 fun TasksTab() {
-    LaunchedEffect(Unit) { Integ.loadAll(); AutoPilot.start(); AutoPilot.watchStatus() }
+    LaunchedEffect(Unit) { Integ.loadAll(); AutoPilot.start(); AutoPilot.watchStatus(); AutoPilot.watchQueue() }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -566,6 +566,29 @@ private fun JobsCard() {
     val pst by AutoPilot.pjStatus.collectAsState()
     var addTo by remember { mutableStateOf<PJob?>(null) }
     var del by remember { mutableStateOf<PJob?>(null) }
+
+    val sq by AutoPilot.pq.collectAsState()
+    if (sq.isNotEmpty()) Box2 {
+        Text("مهام السيرفر (${sq.size})", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        sq.forEach { q ->
+            val st = (q["state"] as? String).orEmpty()
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Card2).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text((q["title"] as? String).orEmpty().ifBlank { q["id"].toString() }, Modifier.weight(1f), fontWeight = FontWeight.Bold, maxLines = 1)
+                    Pill(if (q["type"] == "series") "مسلسل" else "فيلم")
+                }
+                Text(when (st) { "queued" -> "في الانتظار"; "running" -> "شغال على السيرفر"; "done" -> "تم ✓"; "failed" -> "فشل"; else -> st },
+                    color = if (st == "failed") C.Red else C.Muted, fontSize = 12.sp)
+                @Suppress("UNCHECKED_CAST")
+                ((q["items"] as? List<Map<String, Any?>>).orEmpty()).forEach { it ->
+                    val m = pst[it["id"] as? String ?: ""]
+                    if (m?.get("state") == "failed") Text("توقف عند: ${AutoPilot.stageAr(m["stage"] as? String ?: "")} — ${(m["reasonAr"] as? String).orEmpty()}", fontSize = 12.sp, color = C.Red)
+                    else if (m?.get("state") == "running") Text("شغال: ${AutoPilot.stageAr(m["stage"] as? String ?: "")}", fontSize = 12.sp, color = C.Muted)
+                }
+                TextButton(onClick = { AutoPilot.purgeQueue(q) { ok -> android.os.Handler(android.os.Looper.getMainLooper()).post { ctx.toast(if (ok) "جاري المسح الكامل" else "تعذر تشغيل المسح") } } }) { Text("حذف مع كل الأثر", color = C.Red) }
+            }
+        }
+    }
 
     Box2 {
         Text("المهام (${jobs0.size})", fontWeight = FontWeight.Bold, fontSize = 16.sp)

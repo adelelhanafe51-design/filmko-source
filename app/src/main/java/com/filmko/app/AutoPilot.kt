@@ -236,6 +236,38 @@ object AutoPilot {
             if (qs != null) pjStatus.value = qs.documents.associate { it.id to (it.data ?: emptyMap()) }
         }
     }
+    // طابور السيرفر: pqueue/<id> (بيتكتب من السيرفر، والتطبيق بيعرضه بس)
+    val pq = MutableStateFlow<List<Map<String, Any?>>>(emptyList())
+    private var pqReg: com.google.firebase.firestore.ListenerRegistration? = null
+    fun watchQueue() {
+        if (pqReg != null || !Repo.isAdmin.value) return
+        pqReg = Repo.db.collection("pqueue").addSnapshotListener { qs, _ ->
+            if (qs != null) pq.value = qs.documents.map { (it.data ?: emptyMap()) + ("id" to it.id) }.sortedByDescending { (it["createdAt"] as? Number)?.toLong() ?: 0L }
+        }
+    }
+    /** حذف عنصر من طابور السيرفر + تنظيف كل أثره (purge.yml لكل عنصر) */
+    fun purgeQueue(q: Map<String, Any?>, done: (Boolean) -> Unit) {
+        val repo = VidLink.repo(); val tok = VidLink.cfg().key.trim()
+        if (repo.isBlank() || tok.isBlank()) { done(false); return }
+        scope.launch {
+            var ok = true
+            @Suppress("UNCHECKED_CAST")
+            val items = (q["items"] as? List<Map<String, Any?>>).orEmpty()
+            val ids = items.mapNotNull { it["id"] as? String }.ifEmpty { listOf(q["id"] as String) }
+            for (id in ids) {
+                val inp = JSONObject().put("id", id)
+                if (q["type"] == "series") {
+                    val it = items.firstOrNull { x -> x["id"] == id }
+                    inp.put("doc_path", "titles/${q["titleId"] ?: q["id"]}/episodes/" + String.format(Locale.US, "s%02de%03d", ((it?.get("season") as? Number)?.toInt() ?: 1), ((it?.get("number") as? Number)?.toInt() ?: 1)))
+                } else inp.put("title_id", q["titleId"] as? String ?: q["id"] as String)
+                val r = Http.call("POST", "https://api.github.com/repos/$repo/actions/workflows/purge.yml/dispatches", ghHdr(tok),
+                    JSONObject().put("ref", "main").put("inputs", inp).toString())
+                if (r.code !in 200..299) ok = false
+            }
+            if (ok) try { Repo.db.collection("pqueue").document(q["id"] as String).delete() } catch (_: Throwable) {}
+            done(ok)
+        }
+    }
     fun stageAr(st: String) = when (st) {
         "fetch" -> "جلب الفيديو"; "enc" -> "التشفير"; "publish_ext" -> "الرفع والنشر"; "done" -> "تم"; else -> st
     }

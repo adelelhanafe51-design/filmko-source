@@ -32,7 +32,7 @@ private fun JSONObject.toMap(): Map<String, Any?> = keys().asSequence().associat
  */
 object SupportChat {
     class Att(val name: String, val mime: String, val size: Long, val path: String)
-    class Msg(val id: String, val from: String, val text: String, val at: Long, val diag: Boolean, val atts: List<Att> = emptyList())
+    class Msg(val id: String, val from: String, val text: String, val at: Long, val diag: Boolean, val atts: List<Att> = emptyList(), val card: Map<String, Any?>? = null, val confirm: String = "")
 
     const val MAX_IMG = 450_000          // صورة بعد الضغط
     const val MAX_FILE = 5L * 1024 * 1024 // ملف عادي
@@ -218,7 +218,7 @@ object SupportChat {
                 if (e != null) { err.value = "تعذر قراءة المحادثة"; return@addSnapshotListener }
                 val l = qs?.documents?.map { d ->
                     val m = Seal.open(d.id, d.data ?: emptyMap())
-                    Msg(d.id, (m["from"] as? String).orEmpty(), (m["text"] as? String).orEmpty(), (m["at"] as? Number)?.toLong() ?: 0L, m["diag"] == true, attsOf(m))
+                    Msg(d.id, (m["from"] as? String).orEmpty(), (m["text"] as? String).orEmpty(), (m["at"] as? Number)?.toLong() ?: 0L, m["diag"] == true, attsOf(m), m["card"] as? Map<String, Any?>, (m["confirm"] as? String).orEmpty())
                 }.orEmpty()
                 msgs.value = l
                 prune(l)
@@ -231,13 +231,30 @@ object SupportChat {
             it.atts.forEach { a -> kotlinx.coroutines.GlobalScope.launch { deleteAtt(a.path) } }
         }
     }
-    suspend fun sendFs(text: String, diag: Boolean, atts: List<Att> = emptyList(), from: String = "admin") {
+    suspend fun sendFs(text: String, diag: Boolean, atts: List<Att> = emptyList(), from: String = "admin", confirm: String = ""): String {
         val col = Repo.db.collection("adminsupport").document("main")
         val now = System.currentTimeMillis()
         val ref = col.collection("msgs").document()
-        val sealed = Seal.seal(ref.id, mapOf("from" to from, "text" to text, "diag" to diag, "att" to atts.map { attMap(it) })) ?: throw IllegalStateException("no key")
+        val sealed = Seal.seal(ref.id, mapOf("from" to from, "text" to text, "diag" to diag, "att" to atts.map { attMap(it) }, "confirm" to confirm)) ?: throw IllegalStateException("no key")
         ref.set(mapOf("from" to from, "at" to now, "_c" to sealed)).await()
         col.set(mapOf("status" to "new", "updated" to now), com.google.firebase.firestore.SetOptions.merge()).await()
+        return ref.id
+    }
+
+    // ---------------- الدفع الفوري: طلب صغير واحد يشغّل workflow المطابقة/التأكيد (من غير ما نستنى فحص كل 5 دقايق)
+    // التوكن الحالي (secrets/vidlink، للمدير فقط). لو اتبدّل بتوكن ضيق بعدين يتغيّر هنا بس.
+    private const val INTAKE_WF = "support_intake.yml"
+    private fun dispatchToken(): String = try { VidLink.cfg().key.trim() } catch (_: Throwable) { "" }
+    private fun dispatchRepo(): String = try { VidLink.repo() } catch (_: Throwable) { "" }
+    val link = Regex("(https?://|magnet:\\?|flk://)\\S+")
+    /** kind = match | confirm. بيتبعت معرّف الرسالة بس (مفيش أي محتوى). فشله مش مشكلة: فحصي الدوري بيلتقطها */
+    suspend fun push(kind: String, msgId: String): Boolean {
+        val t = dispatchToken(); val r = dispatchRepo()
+        if (t.isBlank() || r.isBlank() || msgId.isBlank()) return false
+        val body = JSONObject().put("ref", "main").put("inputs", JSONObject().put("kind", kind).put("msg_id", msgId))
+        val res = Http.call("POST", "https://api.github.com/repos/$r/actions/workflows/$INTAKE_WF/dispatches",
+            mapOf("Authorization" to "Bearer $t", "Accept" to "application/vnd.github+json"), body.toString())
+        return res.code in 200..299
     }
 
     // ---------------- GitHub (الطوارئ)
@@ -392,6 +409,15 @@ fun SupportChatScreen(emergency: Boolean = false) {
                             } else Text((if (a.mime.startsWith("video/")) "🎬 " else "📎 ") + a.name + " (" + (a.size / 1024) + " KB)", fontSize = 12.sp, color = C.Silver)
                             Spacer(Modifier.height(4.dp))
                         }
+                        m.card?.let { cd -> MatchCard(cd, confirmed = l.any { x -> x.confirm.startsWith((cd["cid"] as? String).orEmpty() + "|") }, onPick = { tid, typ, ttl ->
+                            scope.launch {
+                                try {
+                                    val cid = (cd["cid"] as? String).orEmpty()
+                                    val id = SupportChat.sendFs("✓ تأكيد: $ttl", false, emptyList(), "admin", cid + "|" + tid + "|" + typ)
+                                    if (!SupportChat.push("confirm", id)) ctx.toast("تعذر التشغيل الفوري، هيبدأ خلال دقايق")
+                                } catch (_: Exception) { ctx.toast("تعذر التأكيد") }
+                            }
+                        })}
                         if (m.text.isNotBlank()) Text(m.text, fontSize = 14.sp)
                         Text((if (m.diag) "مع تشخيص • " else "") + fmtDate(m.at), color = C.Muted, fontSize = 10.sp)
                     }
@@ -423,12 +449,45 @@ fun SupportChatScreen(emergency: Boolean = false) {
                 try {
                     val full = if (dg) body + "\n\n--- تشخيص ---\n" + SupportChat.diagnostics(ctx, emergency) else body
                     val ups = files.map { f -> SupportChat.upload(f.first, f.second, f.third) ?: throw IllegalStateException("upload") }
-                    ok = if (emergency) SupportChat.sendGh(full, dg, ups) else { SupportChat.sendFs(full, dg, ups); true }
+                    ok = if (emergency) SupportChat.sendGh(full, dg, ups) else {
+                        val id = SupportChat.sendFs(full, dg, ups)
+                        if (SupportChat.link.containsMatchIn(body)) { if (!SupportChat.push("match", id)) ctx.toast("تعذر التشغيل الفوري، هيتعالج خلال دقايق") }
+                        true
+                    }
                 } catch (e: Exception) { }
                 pending.remove(shown)
                 if (!ok) { text = body; picked.addAll(files); ctx.toast("تعذر الإرسال، اتحفظت رسالتك") }
                 busy = false
             }
         }, Modifier.fillMaxWidth())
+    }
+}
+
+
+@Composable
+private fun MatchCard(cd: Map<String, Any?>, confirmed: Boolean, onPick: (Long, String, String) -> Unit) {
+    fun s(m: Map<String, Any?>, k: String) = (m[k] as? String).orEmpty()
+    fun n(m: Map<String, Any?>, k: String) = (m[k] as? Number)?.toLong() ?: 0L
+    @Suppress("UNCHECKED_CAST")
+    val alts = (cd["alts"] as? List<Map<String, Any?>>).orEmpty()
+    val all = listOf(cd) + alts
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        all.take(3).forEachIndexed { i, m ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (s(m, "poster").isNotBlank()) coil.compose.AsyncImage(
+                    model = s(m, "poster"), contentDescription = null,
+                    modifier = Modifier.width(64.dp).height(96.dp).clip(RoundedCornerShape(8.dp)),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(s(m, "title"), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 14.sp)
+                    Text((if (s(m, "type") == "tv" || s(m, "type") == "series") "مسلسل" else "فيلم") + " • " + s(m, "year"), color = C.Muted, fontSize = 12.sp)
+                    if (!confirmed) androidx.compose.material3.TextButton(onClick = { onPick(n(m, "tmdbId"), s(m, "type"), s(m, "title")) }) {
+                        Text(if (i == 0) "تأكيد" else "ده هو", color = C.Green)
+                    }
+                }
+            }
+        }
+        if (confirmed) Text("تم التأكيد، جاري التنفيذ", color = C.Green, fontSize = 12.sp)
     }
 }

@@ -166,7 +166,7 @@ fun AdminScreen(nav: Nav) {
     val chips = listOf(
         "المحتوى" to listOf("المحتوى", "QR"),
         "المهام" to listOf("المهام"),
-        "الإعلانات" to listOf("إعلان المشغل"),
+        "الإعلانات" to listOf("زر ادعمنا"),
         "البلاغات" to listOf("البلاغات", "الدعم", "الأجهزة", "دعم الادمن")
     )
 

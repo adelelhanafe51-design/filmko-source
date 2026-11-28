@@ -101,7 +101,7 @@ fun ControlTab(nav: Nav) {
             Button(onClick = { save("maintenanceMsg" to msg.trim()) }) { Text("حفظ الرسالة") }
             SwRow("إيقاف التشغيل", "يمنع تشغيل أي فيديو", Ctl.playOff) { save("playOff" to it) }
             SwRow("إيقاف التحميل", "يمنع زر التحميل في كل المنشورات", Ctl.dlOff) { save("dlOff" to it) }
-            SwRow("إيقاف كل الإعلانات", "إعلان المشغل", Ctl.adsOff) { save("adsOff" to it) }
+            SwRow("إيقاف كل الإعلانات", "زر ادعمنا", Ctl.adsOff) { save("adsOff" to it) }
             HorizontalDivider(color = C.Border)
 
             Text("التشغيل في الخلفية (المهام التلقائية)", fontWeight = FontWeight.Bold, fontSize = 17.sp)
