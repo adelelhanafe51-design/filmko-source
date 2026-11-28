@@ -284,9 +284,9 @@ object SupportChat {
         }
         private fun h() = mapOf("Authorization" to "Bearer $idTok")
         suspend fun load(): Boolean {
-            if (!ready() && !signIn(pass)) return false
+            if (!ready() && !signIn(pass)) return Cf.load(pass)   // Firebase مش متاح: القناة الثالثة (Cloudflare)
             val r = Http.call("GET", base() + "adminsupport/main/msgs?pageSize=200&orderBy=at%20desc", h())
-            if (r.code !in 200..299) { err.value = "تعذر قراءة المحادثة (${r.code})"; if (r.code == 401 || r.code == 403) exp = 0L; return false }
+            if (r.code !in 200..299) { if (r.code == 401 || r.code == 403) exp = 0L; return Cf.load(pass) }
             val docs = JSONObject(r.body).optJSONArray("documents") ?: JSONArray()
             val out = (0 until docs.length()).map { i ->
                 val d = docs.getJSONObject(i); val f = d.optJSONObject("fields") ?: JSONObject()
@@ -299,13 +299,13 @@ object SupportChat {
             msgs.value = out; err.value = ""; return true
         }
         suspend fun send(text: String, diag: Boolean): Boolean {
-            if (!ready() && !signIn(pass)) return false
+            if (!ready() && !signIn(pass)) return Cf.send(pass, text, diag)
             val id = "m" + java.lang.Long.toString(System.currentTimeMillis(), 36) + java.lang.Long.toString(java.util.concurrent.ThreadLocalRandom.current().nextLong() ushr 30, 36)
             val now = System.currentTimeMillis()
             val sealed = Seal.seal(id, mapOf("from" to "admin", "text" to text, "diag" to diag, "att" to emptyList<Any>(), "confirm" to "")) ?: run { err.value = "مفتاح التشفير غير متاح"; return false }
             val doc = JSONObject().put("fields", JSONObject().put("from", JSONObject().put("stringValue", "admin")).put("at", JSONObject().put("integerValue", now.toString())).put("_c", JSONObject().put("stringValue", sealed)))
             val r = Http.call("POST", base() + "adminsupport/main/msgs?documentId=$id", h(), doc.toString())
-            if (r.code !in 200..299) { err.value = "تعذر الإرسال (${r.code})"; return false }
+            if (r.code !in 200..299) return Cf.send(pass, text, diag)
             val st = JSONObject().put("fields", JSONObject().put("status", JSONObject().put("stringValue", "new")).put("updated", JSONObject().put("integerValue", now.toString())))
             Http.call("PATCH", base() + "adminsupport/main?updateMask.fieldPaths=status&updateMask.fieldPaths=updated", h(), st.toString())
             load(); return true
@@ -379,7 +379,7 @@ fun SupportChatScreen(emergency: Boolean = false) {
     LaunchedEffect(emergency, hasTok) {
         if (!emergency) { SupportChat.listen() }
         else {
-            if (!hasTok && SupportChat.Rest.pass.isNotBlank() && SupportChat.Rest.signIn(SupportChat.Rest.pass)) hasTok = true
+            if (!hasTok && SupportChat.Rest.pass.isNotBlank() && (SupportChat.Rest.signIn(SupportChat.Rest.pass) || Cf.unlock(SupportChat.Rest.pass))) hasTok = true
             if (hasTok) { while (true) { SupportChat.Rest.load(); kotlinx.coroutines.delay(10_000L) } }
         }
     }
@@ -436,7 +436,7 @@ fun SupportChatScreen(emergency: Boolean = false) {
         if (emergency && !hasTok) {
             Text("ادخل رقم الإدارة السري (مش توكن). مش بيتخزن، وبيفضل في الذاكرة أثناء الجلسة بس.", color = C.Muted, fontSize = 12.sp)
             Field("رقم الإدارة السري", tokIn, { tokIn = it }, secret = true)
-            BrandButton("دخول", { scope.launch { if (SupportChat.Rest.signIn(tokIn)) { tokIn = ""; hasTok = true } } }, Modifier.fillMaxWidth())
+            BrandButton("دخول", { scope.launch { if (SupportChat.Rest.signIn(tokIn) || Cf.unlock(tokIn)) { SupportChat.Rest.pass = tokIn.trim(); SupportChat.err.value = ""; tokIn = ""; hasTok = true } } }, Modifier.fillMaxWidth())
             if (err.isNotBlank()) Text(err, color = C.Red, fontSize = 12.sp)
             return@Column
         }
