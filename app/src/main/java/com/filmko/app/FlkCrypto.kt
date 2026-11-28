@@ -31,7 +31,14 @@ object Flk {
     private val RX = Regex("""/releases/download/v-([a-z0-9]+)/([A-Za-z0-9._-]+)\.flk$""")
     private val keys = ConcurrentHashMap<String, ByteArray>()
 
+    // رابط محايد: flk://<id>/<name>.flk (من غير أي شكل GitHub). بنقبله جنب الشكل القديم.
+    private val RXN = Regex("""^flk://([a-z0-9]+)/([A-Za-z0-9._-]+)\.flk$""")
+
+    /** المصادر الفعلية للتشغيل/التحميل: الرابط نفسه لو http، وإلا (رابط محايد) المرايا بس. */
+    fun srcs(url: String): List<String> = if (url.startsWith("http", true)) listOf(url) else emptyList()
+
     fun ref(url: String): Ref? {
+        RXN.find(url)?.let { return Ref(it.groupValues[1], it.groupValues[2]) }
         val p = try { Uri.parse(url).path } catch (e: Exception) { null } ?: return null
         val m = RX.find(p) ?: return null
         return Ref(m.groupValues[1], m.groupValues[2])
@@ -161,7 +168,7 @@ class FlkDataSource(private val upstream: DataSource) : DataSource {
         }
         val master = Flk.keySync(r.id) ?: throw IOException("flk: no key")
         spec = dataSpec; fref = r; fmaster = master; consumed = 0L; curIdx = 0; switches = 0; slowHits = 0
-        cands = Storage.order(listOf(dataSpec.uri.toString()) + Flk.mirrorsSync(r.id, r.name))
+        cands = Storage.order(Flk.srcs(dataSpec.uri.toString()) + Flk.mirrorsSync(r.id, r.name))
         val len = try {
             upstream.open(if (cands.first() == dataSpec.uri.toString()) dataSpec else dataSpec.buildUpon().setUri(Uri.parse(cands.first())).setKey(dataSpec.key ?: dataSpec.uri.toString()).build())
         } catch (e: IOException) {

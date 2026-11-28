@@ -372,7 +372,7 @@ object AutoPilot {
         val pilot = Integ.get(Integ.PILOT)
         if (!pilot.flag("autoext", true)) return
         // المسلسل: يشتغل بس لما publish_ext يقبل doc_path (الأدمن يشغّل extseries بعد ما خط الأنابيب يتحدّث)
-        if (job.type == "series" && !pilot.flag("extseries", false)) return
+        if (job.type == "series" && !pilot.flag("extseries", true)) return
         if (job.type != "movie" && job.type != "series") return
         val repo = VidLink.repo(); val tok = VidLink.cfg().key.trim()
         if (repo.isBlank() || tok.isBlank()) return
