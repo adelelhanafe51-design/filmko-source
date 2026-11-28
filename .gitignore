@@ -1,0 +1,14 @@
+*.jks
+*.keystore
+local.properties
+build/
+.gradle/
+.idea/
+*.apk
+node_modules/
+build/
+.gradle/
+local.properties
+*.jks
+*.keystore
+*.p12

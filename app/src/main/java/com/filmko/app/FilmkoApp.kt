@@ -1,0 +1,46 @@
+package com.filmko.app
+
+import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
+import com.google.firebase.messaging.FirebaseMessaging
+
+class FilmkoApp : Application(), ImageLoaderFactory {
+    override fun onCreate() {
+        super.onCreate()
+        CrashLog.install(this)
+        if (Build.VERSION.SDK_INT >= 26) {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(
+                NotificationChannel("filmko", "Filmko", NotificationManager.IMPORTANCE_DEFAULT)
+            )
+        }
+        try {
+            FirebaseMessaging.getInstance().subscribeToTopic("all")
+        } catch (_: Exception) {
+        }
+        Repo.init(this)
+        BgSchedule.ensure(this)
+    }
+
+    // كاش الصور مضبوط حسب قوة الجهاز. RGB_565 على الأجهزة الضعيفة بيقلل نص الذاكرة المستخدمة للصور
+    override fun newImageLoader(): ImageLoader {
+        val low = Perf.isLowEnd(this)
+        return ImageLoader.Builder(this)
+            .memoryCache { MemoryCache.Builder(this).maxSizePercent(if (low) 0.08 else 0.15).build() }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(cacheDir.resolve("posters"))
+                    .maxSizeBytes(if (low) 40L shl 20 else 80L shl 20)
+                    .build()
+            }
+            .allowRgb565(low)
+            .crossfade(false)
+            .build()
+    }
+}

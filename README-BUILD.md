@@ -1,0 +1,3 @@
+Filmko 2.5.4-fb. Build: set sdk.dir in local.properties, run gradle assembleRelease.
+Signing: set env KEYSTORE_PATH, KEYSTORE_PASSWORD, KEY_ALIAS(filmko), KEY_PASSWORD. Keystore is NOT in this repo (kept in the owner's vault).
+app/google-services.json = filmko-main (client config, included). filmko-alt is a built-in alternate in DbSwitch.kt.

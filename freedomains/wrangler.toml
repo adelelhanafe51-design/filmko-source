@@ -1,0 +1,17 @@
+name = "filmko-free-domains"
+main = "worker.js"
+compatibility_date = "2024-09-01"
+
+# أنشئ KV: wrangler kv namespace create DOMAINS  ثم حط الـ id هنا
+[[kv_namespaces]]
+binding = "DOMAINS"
+id = "ضع_معرف_KV_هنا"
+
+[vars]
+BASE_DOMAIN = "example.com"        # الدومين الأساسي عندك على Cloudflare (النتيجة: name.example.com)
+MAX_PER_TARGET = "3"               # أقصى عدد دومينات لكل حساب GitHub
+RESERVED = "www,mail,api,admin,ftp,ns1,ns2,root,support,billing"
+
+# الأسرار (بالأمر wrangler secret put):
+#   CF_API_TOKEN  توكن Cloudflare بصلاحية Zone:DNS:Edit على الدومين ده بس
+#   CF_ZONE_ID    معرّف الـ Zone
