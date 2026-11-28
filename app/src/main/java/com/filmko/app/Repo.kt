@@ -9,6 +9,7 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,7 +66,7 @@ object Repo {
     fun startTitles() {
         reg?.remove()
         reg = db.collection("titles").orderBy("createdAt", Query.Direction.DESCENDING).limit(limit)
-            .addSnapshotListener { s, e ->
+            .addSnapshotListener(kotlinx.coroutines.Dispatchers.IO.asExecutor()) { s, e ->
                 if (s != null) {
                     retryN = 0
                     fromCache.value = s.metadata.isFromCache

@@ -19,6 +19,7 @@ import com.google.firebase.firestore.Query
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.asExecutor
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.GlobalScope
@@ -201,7 +202,7 @@ object SupportChat {
     fun listenMem() {
         if (memReg != null) return
         memReg = Repo.db.collection("adminsupport").document("main").collection("mem").orderBy("at", Query.Direction.DESCENDING).limit(500)
-            .addSnapshotListener { qs, _ ->
+            .addSnapshotListener(kotlinx.coroutines.Dispatchers.IO.asExecutor()) { qs, _ ->
                 mem.value = qs?.documents?.map { d ->
                     val m = Seal.open(d.id, d.data ?: emptyMap())
                     Mem(d.id, (d.get("at") as? Number)?.toLong() ?: 0L, (m["tag"] as? String).orEmpty(), (m["title"] as? String).orEmpty(), (m["text"] as? String).orEmpty(), (m["key"] as? String).orEmpty())
@@ -220,7 +221,7 @@ object SupportChat {
     fun listen() {
         if (reg != null) return
         reg = Repo.db.collection("adminsupport").document("main").collection("msgs").orderBy("at").limitToLast(200)
-            .addSnapshotListener { qs, e ->
+            .addSnapshotListener(kotlinx.coroutines.Dispatchers.IO.asExecutor()) { qs, e ->
                 if (e != null) { err.value = "تعذر قراءة المحادثة"; return@addSnapshotListener }
                 val l = qs?.documents?.map { d ->
                     val m = Seal.open(d.id, d.data ?: emptyMap())

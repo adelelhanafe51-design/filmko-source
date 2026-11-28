@@ -444,9 +444,9 @@ fun AdsTab() {
                 Text("مفعّل", Modifier.weight(1f)); Switch(checked = en, onCheckedChange = { en = it })
             }
             Field("الرابط الأول", u1, { u1 = it.trim() })
-            Field("دول الرابط الأول (اختياري، مثال: EG,SA)", c1, { c1 = it.trim() })
+            Field("دول الرابط الأول (اختياري، مثال: EG,SA)", c1, { c1 = it.trim().uppercase() })
             Field("الرابط الثاني (اختياري)", u2, { u2 = it.trim() })
-            Field("دول الرابط الثاني (اختياري)", c2, { c2 = it.trim() })
+            Field("دول الرابط الثاني (اختياري)", c2, { c2 = it.trim().uppercase() })
             Text(
                 "لو الجهاز في دولة من القايمة بيتفتح الرابط بتاعها، وإلا أول رابط من غير دول. الدولة من شريحة الاتصال أو لغة الجهاز، بدون موقع.",
                 color = C.Muted, fontSize = 12.sp
@@ -454,6 +454,10 @@ fun AdsTab() {
             BrandButton("حفظ", {
                 scope.launch {
                     try {
+                        fun okUrl(x: String): Boolean = try { val u = java.net.URI(x); (u.scheme == "https" || u.scheme == "http") && !u.host.isNullOrBlank() && !x.contains(' ') } catch (_: Exception) { false }
+                        if (u1.isBlank() && en) { ctx.toast("اكتب الرابط الأول (https://...)"); return@launch }
+                        if (u1.isNotBlank() && !okUrl(u1)) { ctx.toast("الرابط الأول مش صحيح: لازم يبدأ بـ https:// وبدون مسافات"); return@launch }
+                        if (u2.isNotBlank() && !okUrl(u2)) { ctx.toast("الرابط الثاني مش صحيح: لازم يبدأ بـ https:// وبدون مسافات"); return@launch }
                         val l = mutableListOf<Map<String, Any?>>()
                         if (u1.isNotBlank()) l.add(mapOf("url" to u1, "countries" to c1))
                         if (u2.isNotBlank()) l.add(mapOf("url" to u2, "countries" to c2))
