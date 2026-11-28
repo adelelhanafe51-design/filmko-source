@@ -231,8 +231,21 @@ footer{text-align:center;color:var(--mut);font-size:.82rem;padding:22px 0 8px}
   }
 
   // أول رابط APK شغال: الأساسي ثم نفس الموقع ثم المرايا
+  // أحدث رابط من الإعدادات (config/app.apkUrl): بيتحدّث تلقائيًا مع كل إصدار، ولو القراءة فشلت بنكمل بالقايمة الثابتة
+  async function cfgApk() {
+    try {
+      const c = new AbortController(); const t = setTimeout(() => c.abort(), 3500);
+      const r = await fetch("https://firestore.googleapis.com/v1/projects/filmko-main/databases/(default)/documents/config/app", { signal: c.signal, cache: "no-store" });
+      clearTimeout(t);
+      const j = await r.json(); const f = j && j.fields && j.fields.apkUrl;
+      const u = f && f.stringValue || "";
+      return u.startsWith("https://") ? u : "";
+    } catch (e) { return ""; }
+  }
   async function pickApk() {
-    for (const u of APK_LIST) {
+    const first = await cfgApk();
+    const LIST = [...new Set([first, ...APK_LIST].filter(Boolean))];
+    for (const u of LIST) {
       const c = new AbortController(); const t = setTimeout(() => c.abort(), 4000);
       try {
         const r = await fetch(u, { method: "HEAD", cache: "no-store", signal: c.signal });
@@ -243,7 +256,7 @@ footer{text-align:center;color:var(--mut);font-size:.82rem;padding:22px 0 8px}
       }
       finally { clearTimeout(t); }
     }
-    return APK_LIST[0] || (HERE + "filmko.apk");
+    return LIST[0] || (HERE + "filmko.apk");
   }
 
   async function install() {

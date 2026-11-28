@@ -189,6 +189,7 @@ fun App(startId: String?) {
         ChatOverlay(nav, s, Modifier.align(Alignment.TopCenter))
         }
         SupportHost()
+        UpdateHost(stack.last() is Screen.Home)
         }
     }
     val rescueOn by Rescue.show.collectAsState()
