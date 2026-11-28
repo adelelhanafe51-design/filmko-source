@@ -122,6 +122,9 @@ object Updater {
     fun check(ctx: Context, cfg: Map<String, Any?>, allowData: Boolean = false) {
         val code = num(cfg, "latestCode").toInt()
         val cur = installedCode(ctx)
+        // إشارة تنظيف عن بُعد: config/app.cleanupJobsAt (وقت بالمللي ثانية). بتتطبق مرة لكل قيمة جديدة
+        val cu = num(cfg, "cleanupJobsAt")
+        if (cu > p().getLong("cleanup_done", 0L)) { try { AutoPilot.pruneDead() } catch (_: Throwable) {}; p().edit().putLong("cleanup_done", cu).apply() }
         if (cfg["important"] != true || code <= cur) {
             if (ready.value != null || needData.value != null) { ready.value = null; needData.value = null }
             if (code <= cur) clean(ctx, null)

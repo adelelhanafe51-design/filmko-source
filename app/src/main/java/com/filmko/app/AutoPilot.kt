@@ -291,6 +291,18 @@ object AutoPilot {
         }
     }
 
+    /** بيشيل المهام الفاشلة اللي مفيهاش عنصر منشور أو مربوط. بيرجع عددها. */
+    fun pruneDead(): Int {
+        synchronized(this) {
+            val dead = jobs.value.filter { j -> j.items.any { it.state == "error" } && j.items.none { it.state == "published" || it.state == "linked" } }
+            if (dead.isEmpty()) return 0
+            val ids = dead.map { it.id }.toSet()
+            jobs.value = jobs.value.filter { it.id !in ids }
+            save()
+            return dead.size
+        }
+    }
+
     fun remove(id: String) {
         synchronized(this) {
             jobs.value = jobs.value.filter { it.id != id }

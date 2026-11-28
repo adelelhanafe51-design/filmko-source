@@ -202,7 +202,7 @@ object SupportChat {
         if (Repo.prefs.getString("sp_notice", "") == h) return   // اتنشر بالفعل النهارده
         val text = "⚠️ تنبيه تلقائي:\n" + list.joinToString("\n") { "• $it" }
         val ok = try { if (emergency) sendGh(text, false, emptyList(), "system") else { sendFs(text, false, emptyList(), "system"); true } } catch (_: Exception) { false }
-        if (ok) Repo.prefs.edit().putString("sp_notice", h).apply()
+        if (ok) { Repo.prefs.edit().putString("sp_notice", h).apply(); AutoPilot.pruneDead() }   // بعد ما التنبيه اتنشر مرة، المهام الميتة بتتشال لوحدها
     }
 
     // ---------------- الذاكرة الدائمة (مشفّرة، منفصلة عن الرسائل ولا بتتمسح بعد 14 يوم)
@@ -228,11 +228,25 @@ object SupportChat {
 
     // ---------------- Firestore (العادي)
     private var reg: com.google.firebase.firestore.ListenerRegistration? = null
+    val offline = MutableStateFlow(false)
+    /** قراءة مباشرة من السيرفر (مش الكاش) عشان نتأكد إن اللي على الشاشة هو اللي على السيرفر */
+    suspend fun refreshFromServer() {
+        try {
+            val qs = Repo.db.collection("adminsupport").document("main").collection("msgs").orderBy("at").limitToLast(200)
+                .get(com.google.firebase.firestore.Source.SERVER).await()
+            val l = qs.documents.map { d ->
+                val m = Seal.open(d.id, d.data ?: emptyMap())
+                Msg(d.id, (m["from"] as? String).orEmpty(), (m["text"] as? String).orEmpty(), (m["at"] as? Number)?.toLong() ?: 0L, m["diag"] == true, attsOf(m), m["card"] as? Map<String, Any?>, (m["confirm"] as? String).orEmpty())
+            }
+            msgs.value = l; offline.value = false
+        } catch (_: Throwable) { offline.value = true }
+    }
     fun listen() {
         if (reg != null) return
         reg = Repo.db.collection("adminsupport").document("main").collection("msgs").orderBy("at").limitToLast(200)
-            .addSnapshotListener(kotlinx.coroutines.Dispatchers.IO.asExecutor()) { qs, e ->
+            .addSnapshotListener(kotlinx.coroutines.Dispatchers.IO.asExecutor(), com.google.firebase.firestore.MetadataChanges.INCLUDE) { qs, e ->
                 if (e != null) { err.value = "تعذر قراءة المحادثة"; return@addSnapshotListener }
+                offline.value = qs?.metadata?.isFromCache == true
                 val l = qs?.documents?.map { d ->
                     val m = Seal.open(d.id, d.data ?: emptyMap())
                     Msg(d.id, (m["from"] as? String).orEmpty(), (m["text"] as? String).orEmpty(), (m["at"] as? Number)?.toLong() ?: 0L, m["diag"] == true, attsOf(m), m["card"] as? Map<String, Any?>, (m["confirm"] as? String).orEmpty())
@@ -403,6 +417,8 @@ fun SupportChatScreen(emergency: Boolean = false, onBack: (() -> Unit)? = null) 
         if (!emergency) SupportChat.postNotice(ctx, emergency, notice)
     }
     LaunchedEffect(emergency) { if (!emergency) SupportChat.listenMem() }
+    val offline by SupportChat.offline.collectAsState()
+    LaunchedEffect(emergency) { if (!emergency) { while (true) { SupportChat.refreshFromServer(); kotlinx.coroutines.delay(20_000) } } }
     if (view == 1 && !emergency) {
         val ml by SupportChat.mem.collectAsState()
         var q by remember { mutableStateOf("") }
@@ -466,6 +482,7 @@ fun SupportChatScreen(emergency: Boolean = false, onBack: (() -> Unit)? = null) 
             }
         }
         if (err.isNotBlank()) Text(err, color = C.Red, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp))
+        if (offline && !emergency) Text("مش متصل بالسيرفر دلوقتي: اللي ظاهر محفوظ على الموبايل وممكن يكون قديم", color = C.Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp))
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), reverseLayout = true) {
             items(pending.reversed(), key = { "p" + it.hashCode() + pending.indexOf(it) }) { p ->
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
@@ -538,6 +555,9 @@ fun SupportChatScreen(emergency: Boolean = false, onBack: (() -> Unit)? = null) 
                     val ups = files.map { f -> SupportChat.upload(f.first, f.second, f.third) ?: throw IllegalStateException("upload") }
                     ok = if (emergency) SupportChat.Rest.send(full, dg) else {
                         val id = SupportChat.sendFs(full, dg, ups)
+                        // تأكيد استلام فوري (مرة كل 3 دقايق على الأكتر)، الرد الكامل بييجي بعد كده
+                        val nowMs = System.currentTimeMillis()
+                        if (nowMs - Repo.prefs.getLong("sp_ack", 0L) > 180_000L) { Repo.prefs.edit().putLong("sp_ack", nowMs).apply(); try { SupportChat.sendFs("✓ وصلت رسالتك. هرد عليك خلال دقايق.", false, emptyList(), "system") } catch (_: Exception) {} }
                         if (SupportChat.link.containsMatchIn(body)) { if (!SupportChat.push("match", id)) ctx.toast("تعذر التشغيل الفوري، هيتعالج خلال دقايق") }
                         true
                     }
