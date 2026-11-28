@@ -137,13 +137,13 @@ fun DetailsBody(t: Title, all: List<Title>, nav: Nav) {
                             BrandBar((t.rating / 10.0).toFloat(), Modifier.fillMaxWidth())
                         }
                         if (!t.isSeries) {
-                            BrandButton("تشغيل", { TapAds.gate { nav.push(Screen.Play(t.id, null)) } }, icon = FIcons.Play, h = 46.dp)
+                            BrandButton("تشغيل", { run { nav.push(Screen.Play(t.id, null)) } }, icon = FIcons.Play, h = 46.dp)
                         } else if (lastId != null && eps.any { it.id == lastId }) {
                             // كمّل من آخر حلقة وصل لها
-                            BrandButton("متابعة المشاهدة", { TapAds.gate { nav.push(Screen.Play(t.id, lastId)) } }, icon = FIcons.Play, h = 46.dp)
+                            BrandButton("متابعة المشاهدة", { run { nav.push(Screen.Play(t.id, lastId)) } }, icon = FIcons.Play, h = 46.dp)
                         } else if (eps.isNotEmpty()) {
                             // أول مرة: تشغيل أول حلقة من أول موسم مباشرة من فوق (eps مرتبة بالموسم ثم الحلقة)
-                            BrandButton("تشغيل", { TapAds.gate { nav.push(Screen.Play(t.id, eps.first().id)) } }, icon = FIcons.Play, h = 46.dp)
+                            BrandButton("تشغيل", { run { nav.push(Screen.Play(t.id, eps.first().id)) } }, icon = FIcons.Play, h = 46.dp)
                         }
                     }
                 }
@@ -190,7 +190,7 @@ fun DetailsBody(t: Title, all: List<Title>, nav: Nav) {
                 items(eps.filter { it.season == season }, key = { it.id }) { e ->
                     Row(
                         Modifier.fillMaxWidth().tvFocus(RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)).background(C.Card)
-                            .clickable { TapAds.gate { nav.push(Screen.Play(t.id, e.id)) } }.padding(8.dp),
+                            .clickable { run { nav.push(Screen.Play(t.id, e.id)) } }.padding(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val ectx = LocalContext.current

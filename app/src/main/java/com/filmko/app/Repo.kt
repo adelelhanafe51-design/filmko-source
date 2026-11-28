@@ -60,6 +60,8 @@ object Repo {
         db.collection("config").document("popupAd").addSnapshotListener { s, _ -> popupAd.value = s?.data ?: emptyMap() }
         db.collection("config").document("dbptr").addSnapshotListener { s, _ -> DbSwitch.cachePointer(appCtx, s?.getString("url"), s?.getString("pub")) }
         kotlinx.coroutines.GlobalScope.launch { kotlinx.coroutines.delay(20_000L); DbSwitch.checkPointer(appCtx); DbSwitch.autoFailover(appCtx) }
+        Storage.watch()
+        DlAd.watch()
         db.collection("config").document("tapAd").addSnapshotListener { s, _ -> TapAds.cfg.value = s?.data ?: emptyMap() }
         db.collection("vkeys").document("tapad").addSnapshotListener { s, _ ->
             val k = s?.getString("k")?.let { try { android.util.Base64.decode(it, android.util.Base64.NO_WRAP) } catch (_: Exception) { null } }

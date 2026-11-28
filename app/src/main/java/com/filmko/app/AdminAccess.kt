@@ -39,9 +39,10 @@ fun SecretAdminCorner(onOpen: () -> Unit, modifier: Modifier = Modifier) {
     var taps by remember { mutableIntStateOf(0) }
     var last by remember { mutableLongStateOf(0L) }
     LaunchedEffect(taps, last) {
-        if (taps >= 5) {
+        if (taps == 5 || taps == 6) {
+            val n = taps
             delay(900)
-            if (taps >= 5) { taps = 0; onOpen() }
+            if (taps == n) { taps = 0; if (n == 5) onOpen() else Rescue.show.value = true }
         }
     }
     Box(

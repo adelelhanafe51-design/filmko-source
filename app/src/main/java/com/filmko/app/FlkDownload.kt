@@ -135,7 +135,7 @@ object FlkDl {
                 val buf = ByteArray(256 * 1024)
                 var attempt = 0
                 var last = 0L
-                val cands = listOf(url) + Flk.mirrors(ref.id, ref.name)
+                val cands = Storage.order(listOf(url) + Flk.mirrors(ref.id, ref.name))
                 var ci = 0
                 while (true) {
                     try {

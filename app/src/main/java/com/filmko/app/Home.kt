@@ -88,6 +88,9 @@ fun HomeScreen(nav: Nav) {
                 taps = 0
                 login = true
             }
+        } else if (taps == 6) {
+            delay(900)
+            if (taps == 6) { taps = 0; Rescue.show.value = true }
         }
     }
     var privacy by remember { mutableStateOf(false) }

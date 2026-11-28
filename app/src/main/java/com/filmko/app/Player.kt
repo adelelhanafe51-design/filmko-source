@@ -604,7 +604,7 @@ fun PlayerBody(t: Title, ep: Episode?, eps: List<Episode>, nav: Nav) {
 }
 
 @Composable
-private fun PlayerAdOverlay(
+fun PlayerAdOverlay(
     label: String, left: Int, total: Int, skipAfter: Int,
     url: String, onSkip: () -> Unit, modifier: Modifier = Modifier
 ) {
@@ -804,7 +804,7 @@ fun DownloadItem(t: Title, ep: Episode?, q: Quality, rawUrl: String) {
         onStart = {
             val needPerm = Build.VERSION.SDK_INT <= 28 &&
                 ContextCompat.checkSelfPermission(ctx, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
-            TapAds.gate { if (needPerm) permLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) else doStart() }
+            DlAd.gate { if (needPerm) permLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) else doStart() }
         },
         onOpen = {
             try {

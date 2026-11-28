@@ -148,13 +148,14 @@ class FlkDataSource(private val upstream: DataSource) : DataSource {
         }
         val master = Flk.keySync(r.id) ?: throw IOException("flk: no key")
         spec = dataSpec; fref = r; fmaster = master; consumed = 0L; curIdx = 0; switches = 0; slowHits = 0
-        cands = listOf(dataSpec.uri.toString()) + Flk.mirrors(r.id, r.name)
+        cands = Storage.order(listOf(dataSpec.uri.toString()) + Flk.mirrors(r.id, r.name))
         val len = try {
-            upstream.open(dataSpec)
+            upstream.open(if (cands.first() == dataSpec.uri.toString()) dataSpec else dataSpec.buildUpon().setUri(Uri.parse(cands.first())).setKey(dataSpec.key ?: dataSpec.uri.toString()).build())
         } catch (e: IOException) {
-            // المصدر الأساسي وقع أو بطيء: جرّب المرايا بالترتيب (نفس المفتاح)
+            // المصدر الأول وقع أو بطيء: جرّب باقي الروابط بالترتيب (نفس المفتاح)
             var opened = -1L
-            for (m in Flk.mirrors(r.id, r.name)) {
+            curIdx = 0
+            for (m in cands.drop(1)) {
                 try {
                     try { upstream.close() } catch (_: Exception) {}
                     opened = upstream.open(dataSpec.buildUpon().setUri(Uri.parse(m)).setKey(dataSpec.key ?: dataSpec.uri.toString()).build())

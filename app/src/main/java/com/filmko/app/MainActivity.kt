@@ -193,9 +193,12 @@ fun App(startId: String?) {
         }
         ChatOverlay(nav, s, Modifier.align(Alignment.TopCenter))
         }
+        DlAdHost()
         TapAdHost(suppress = (s is Screen.Play && !TapAds.inPlayer()) || s is Screen.Admin || s is Screen.Chat, modifier = Modifier.fillMaxWidth())
         }
     }
+    val rescueOn by Rescue.show.collectAsState()
+    if (rescueOn) RescueDialog { Rescue.show.value = false }
     if (adminDlg) AdminLoginDialog(
         onDismiss = { adminDlg = false },
         onDone = { adminDlg = false; if (stack.last() != Screen.Admin) stack.add(Screen.Admin) }

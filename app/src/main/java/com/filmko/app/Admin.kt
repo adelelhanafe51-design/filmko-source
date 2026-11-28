@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -139,7 +141,6 @@ fun AdminLoginDialog(onDismiss: () -> Unit, onDone: () -> Unit) {
         },
         dismissButton = {
             if (stage == 0) Row {
-                TextButton(onClick = { emergency = true }) { Text("طوارئ") }
                 TextButton(onClick = onDismiss) { Text("إلغاء") }
             }
             else TextButton(onClick = { Repo.adminLogout(); onDismiss() }) { Text("خروج") }
@@ -151,34 +152,38 @@ fun AdminLoginDialog(onDismiss: () -> Unit, onDone: () -> Unit) {
 @Composable
 fun AdminScreen(nav: Nav) {
     val isAdmin by Repo.isAdmin.collectAsState()
-    var sel by remember { mutableIntStateOf(-1) }   // -1 = صفحة الإعداد الرئيسية
+    var sel by remember { mutableIntStateOf(0) }   // يفتح على المحتوى
     var sub by remember { mutableIntStateOf(0) }
     LaunchedEffect(isAdmin) { if (!isAdmin) nav.pop() else AutoPilot.start() }
+    // بعد دخول الأدمن: حمّل كل حاجة وافحص الصحة لوحدك (من غير شاشات)، وكرّر كل 3 ساعات طول ما الشاشة مفتوحة
+    LaunchedEffect(isAdmin) {
+        if (isAdmin) {
+            try { Integ.loadAll() } catch (_: Exception) {}
+            while (true) { Storage.check(); kotlinx.coroutines.delay(3 * 3600_000L) }
+        }
+    }
 
-    // أزرار الصفحة الرئيسية للأدمن (بدل زر "متقدم")
     val chips = listOf(
-        "المحتوى" to listOf("المحتوى"),
-        "الصفحة الرئيسية" to listOf("الصفحة الرئيسية"),
-        "البلاغات والدعم والأجهزة" to listOf("سجل الأجهزة", "البلاغات", "الدعم"),
-        "QR" to listOf("QR"),
-        "الإعلانات" to listOf("إعلان المشغل"),
+        "المحتوى" to listOf("المحتوى", "QR"),
         "المهام" to listOf("المهام"),
-        "النسخ الاحتياطي والاستعادة" to listOf("النسخ الاحتياطي")
+        "الإعلانات" to listOf("إعلان المشغل"),
+        "البلاغات" to listOf("البلاغات", "الدعم", "الأجهزة")
     )
 
     Column(Modifier.fillMaxSize()) {
         TopBar("لوحة الإدارة", nav.pop) {
             TextButton(onClick = { Repo.adminLogout() }) { Text("خروج") }
         }
+        ProblemBanner()
         Row(
             Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             chips.forEachIndexed { i, g ->
-                FilterChip(selected = sel == i, onClick = { if (sel == i) sel = -1 else { sel = i; sub = 0 } }, label = { Text(g.first) })
+                FilterChip(selected = sel == i, onClick = { sel = i; sub = 0 }, label = { Text(g.first) })
             }
         }
-        if (sel >= 0 && chips[sel].second.size > 1) {
+        if (chips[sel].second.size > 1) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -190,15 +195,13 @@ fun AdminScreen(nav: Nav) {
         }
         when (sel * 10 + sub) {
             0 -> ContentTab(nav)
-            10 -> HomeCtlTab()
-            20 -> UsersTab { id -> ChatAdmin.target.value = id; sel = 2; sub = 2 }
-            21 -> ReportsTab(nav)
-            22 -> ChatAdminTab()
-            30 -> QrTab(nav)
-            40 -> AdsTab()
-            50 -> TasksTab()
-            60 -> BackupTab()
-            else -> UnifiedTab()
+            1 -> QrTab(nav)
+            10 -> TasksTab()
+            20 -> AdsTab()
+            30 -> ReportsTab(nav)
+            31 -> ChatAdminTab()
+            32 -> UsersTab { id -> ChatAdmin.target.value = id; sel = 3; sub = 1 }
+            else -> ContentTab(nav)
         }
     }
 }
@@ -416,126 +419,76 @@ fun AdsTab() {
     var paSecs by remember(pad) { mutableStateOf(((pad["seconds"] as? Number)?.toInt() ?: 10).toString()) }
     var paSkip by remember(pad) { mutableStateOf(((pad["skipAfter"] as? Number)?.toInt() ?: 5).toString()) }
     var paMax by remember(pad) { mutableStateOf(((pad["maxPerDay"] as? Number)?.toInt() ?: 10).toString()) }
-    val tap by TapAds.cfg.collectAsState()
-    var tEn by remember(tap) { mutableStateOf(tap["enabled"] == true) }
-    var tLabel by remember(tap) { mutableStateOf((tap["label"] as? String).orEmpty()) }
-    val tKey by TapAds.key.collectAsState()
-    var tUrls by remember(tap, tKey) { mutableStateOf(TapAds.rawUrls()) }
-    var tTaps by remember(tap) { mutableStateOf(((tap["everyTaps"] as? Number)?.toInt() ?: 20).toString()) }
-    var tCool by remember(tap) { mutableStateOf(((tap["cooldownSecs"] as? Number)?.toInt() ?: (((tap["cooldownMin"] as? Number)?.toInt() ?: 1) * 60)).toString()) }
-    var tAuto by remember(tap) { mutableStateOf(tap["mode"] == "auto") }
-    var tBack by remember(tap) { mutableStateOf(tap["returnToApp"] != false) }
-    var tClose by remember(tap) { mutableStateOf(((tap["closeSecs"] as? Number)?.toInt() ?: 5).toString()) }
-    var tGate by remember(tap) { mutableStateOf(tap["gate"] == true) }
-    var tGateCool by remember(tap) { mutableStateOf(((tap["gateCoolSecs"] as? Number)?.toInt() ?: 60).toString()) }
-    var tPlayer by remember(tap) { mutableStateOf(tap["inPlayer"] == true) }
-    var tDay by remember(tap) { mutableStateOf(((tap["maxPerDay"] as? Number)?.toInt() ?: 6).toString()) }
-    var tSes by remember(tap) { mutableStateOf(((tap["maxPerSession"] as? Number)?.toInt() ?: 3).toString()) }
-    var tSecs by remember(tap) { mutableStateOf(((tap["showSecs"] as? Number)?.toInt() ?: 8).toString()) }
-    var tStart by remember(tap) { mutableStateOf(dateStr((tap["startAt"] as? Number)?.toLong())) }
-    var tEnd by remember(tap) { mutableStateOf(dateStr((tap["endAt"] as? Number)?.toLong())) }
+    val dl by DlAd.cfg.collectAsState()
+    var dEn by remember(dl) { mutableStateOf(dl["enabled"] == true) }
+    var dLabel by remember(dl) { mutableStateOf((dl["label"] as? String).orEmpty()) }
+    var dUrl by remember(dl) { mutableStateOf((dl["url"] as? String).orEmpty()) }
+    var dSecs by remember(dl) { mutableStateOf(((dl["seconds"] as? Number)?.toInt() ?: 8).toString()) }
+    var dSkip by remember(dl) { mutableStateOf(((dl["skipAfter"] as? Number)?.toInt() ?: 4).toString()) }
+    var dMax by remember(dl) { mutableStateOf(((dl["maxPerDay"] as? Number)?.toInt() ?: 10).toString()) }
+    val card = Modifier.fillMaxWidth().background(C.Card, androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).padding(12.dp)
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("الإعلانات", fontWeight = FontWeight.Bold, fontSize = 19.sp)
-        Text("الإعلانات بتظهر داخل المشغّل بس، ومفيش إعلانات في الصفحة الرئيسية. الفيديو بيقف أثناء الإعلان ويكمل بعد العدّاد أو التخطي.", color = C.Muted, fontSize = 12.sp)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("تفعيل إعلان المشغل", Modifier.weight(1f))
-            Switch(checked = paEn, onCheckedChange = { paEn = it })
-        }
-        Field("نص التنبيه للمستخدم (مثال: إعلان — سيبدأ الفيديو بعد قليل)", paLabel, { paLabel = it })
-        Field("رابط الإعلان", paUrl, { paUrl = it }, keyboard = KeyboardType.Uri)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("يظهر قبل بدء الفيديو", Modifier.weight(1f))
-            Switch(checked = paPre, onCheckedChange = { paPre = it })
-        }
-        Field("يظهر أثناء المشاهدة كل (دقائق) — 0 لإيقافه", paEvery, { paEvery = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-        Field("مدة الإعلان (ثوانٍ)", paSecs, { paSecs = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-        Field("يمكن التخطي بعد (ثوانٍ)", paSkip, { paSkip = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-        Field("أقصى عدد مرات يوميًا لكل مستخدم", paMax, { paMax = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-        BrandButton("حفظ الإعلانات", {
-            scope.launch {
-                try {
-                    Repo.db.collection("config").document("playerAd").set(
-                        mapOf(
-                            "enabled" to paEn, "label" to paLabel.trim(), "url" to paUrl.trim(),
-                            "preroll" to paPre, "everyMinutes" to (paEvery.toIntOrNull() ?: 0),
-                            "seconds" to (paSecs.toIntOrNull() ?: 10), "skipAfter" to (paSkip.toIntOrNull() ?: 5),
-                            "maxPerDay" to (paMax.toIntOrNull() ?: 10)
-                        )
-                    ).await()
-                    ctx.toast("تم حفظ الإعلانات")
-                } catch (e: Exception) { ctx.toast("تعذر الحفظ") }
+        Text("نظامين بس: إعلان جوه المشغّل، وإعلان صغير وقت التحميل.", color = C.Muted, fontSize = 12.sp)
+
+        Column(card, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("إعلان المشغّل", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("مفعّل", Modifier.weight(1f)); Switch(checked = paEn, onCheckedChange = { paEn = it })
             }
-        }, Modifier.fillMaxWidth())
-        HorizontalDivider(color = C.Border)
-        Text("نظام الإعلانات Direct Link (بالضغطات)", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-        Text("الوضع التلقائي: أي ضغطة في التطبيق تفتح رابط الإعلان في المتصفح في لوحة من تحت التطبيق جوه متصفح التطبيق نفسه (مفيش خروج لأي تطبيق تاني) وتتقفل تلقائي بعد الثواني اللي تحددها، بفاصل ثواني تحدده. الوضع العادي: شريط إعلان ظاهر بزر فتح وإغلاق. الاتنين ما بيشتغلوش داخل المشغّل ولا لوحة الإدارة، وما فيهمش WebView فمفيش تأثير على الأداء. ملاحظة: غلق صفحة الإعلان القديمة مش متاح من التطبيق لأنها في المتصفح.", color = C.Muted, fontSize = 12.sp)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("فتح تلقائي مع أي ضغطة (Direct Link)", Modifier.weight(1f))
-            Switch(checked = tAuto, onCheckedChange = { tAuto = it })
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("إغلاق نافذة الإعلان تلقائيًا", Modifier.weight(1f))
-            Switch(checked = tBack, onCheckedChange = { tBack = it })
-        }
-        Field("إغلاق النافذة تلقائيًا بعد (ثوانٍ، 2 إلى 30)", tClose, { tClose = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("تفعيل إعلان اللمس", Modifier.weight(1f))
-            Switch(checked = tEn, onCheckedChange = { tEn = it })
-        }
-        Field("نص الإعلان", tLabel, { tLabel = it })
-        Field("روابط الإعلانات (رابط في كل سطر — بالتناوب)", tUrls, { tUrls = it }, lines = 4, keyboard = KeyboardType.Uri)
-        Field("الوضع العادي فقط: يظهر بعد كم ضغطة (أقل قيمة 5)", tTaps, { tTaps = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("يعمل داخل المشغّل (أثناء مشاهدة الفيديو) كمان", Modifier.weight(1f))
-            Switch(checked = tPlayer, onCheckedChange = { tPlayer = it })
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("بوابة إعلان قبل التشغيل والتحميل (شاشة ظاهرة يقفلها المستخدم بنفسه)", Modifier.weight(1f))
-            Switch(checked = tGate, onCheckedChange = { tGate = it })
-        }
-        Field("الفاصل بين بوابتين (ثوانٍ — 0 = كل مرة)", tGateCool, { tGateCool = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-        BrandButton("ضبط سريع: إعلان مع كل ضغطة", {
-            tAuto = true; tEn = true; tCool = "0"; tDay = "0"; tSes = "0"
-            ctx.toast("تم الضبط. اضغط حفظ إعلان اللمس")
-        }, Modifier.fillMaxWidth())
-        Field("الفاصل بين إعلان وإعلان (ثوانٍ — 0 = مع كل ضغطة)", tCool, { tCool = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-        Field("أقصى عدد يوميًا لكل مستخدم (0 = بلا حد)", tDay, { tDay = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-        Field("أقصى عدد في الجلسة الواحدة (0 = بلا حد)", tSes, { tSes = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-        Field("مدة بقاء الشريط (ثوانٍ، 4 إلى 30)", tSecs, { tSecs = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
-        Field("يبدأ من (yyyy-MM-dd) — اختياري", tStart, { tStart = it })
-        Field("ينتهي في (yyyy-MM-dd) — اختياري", tEnd, { tEnd = it })
-        Text(TapAds.statsText(), color = C.Muted, fontSize = 12.sp)
-        BrandButton("حفظ إعلان اللمس", {
-            scope.launch {
-                try {
-                    // مفتاح التشفير: موجود في vkeys/tapad أو بيتولّد أول مرة
-                    val kk = TapAds.key.value ?: TapAds.newKey().also {
-                        Repo.db.collection("vkeys").document("tapad")
-                            .set(mapOf("k" to android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP))).await()
-                        TapAds.key.value = it
-                    }
-                    val urlsEnc = TapAds.encrypt(tUrls.trim(), kk)
-                    Repo.db.collection("config").document("tapAd").set(
-                        mapOf(
-                            "enabled" to tEn, "label" to tLabel.trim(), "urls" to "", "urlsEnc" to urlsEnc,
-                            "everyTaps" to (tTaps.toIntOrNull() ?: 20).coerceAtLeast(5),
-                            "cooldownSecs" to (tCool.toIntOrNull() ?: 60).coerceAtLeast(0),
-                            "inPlayer" to tPlayer, "gate" to tGate, "gateCoolSecs" to (tGateCool.toIntOrNull() ?: 60).coerceAtLeast(0),
-                            "mode" to (if (tAuto) "auto" else "bar"), "returnToApp" to tBack, "closeSecs" to (tClose.toIntOrNull() ?: 5).coerceIn(2, 30),
-                            "maxPerDay" to (tDay.toIntOrNull() ?: 6),
-                            "maxPerSession" to (tSes.toIntOrNull() ?: 3),
-                            "showSecs" to (tSecs.toIntOrNull() ?: 8).coerceIn(4, 30),
-                            "startAt" to parseDate(tStart, false), "endAt" to parseDate(tEnd, true)
-                        )
-                    ).await()
-                    ctx.toast("تم حفظ إعلان اللمس")
-                } catch (e: Exception) { ctx.toast("تعذر الحفظ") }
+            Field("رابط الإعلان", paUrl, { paUrl = it }, keyboard = KeyboardType.Uri)
+            Field("نص التنبيه (اختياري)", paLabel, { paLabel = it })
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("قبل بدء الفيديو", Modifier.weight(1f)); Switch(checked = paPre, onCheckedChange = { paPre = it })
             }
-        }, Modifier.fillMaxWidth())
+            Field("أثناء المشاهدة كل (دقائق، 0 = بلا)", paEvery, { paEvery = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
+            Field("مدة الإعلان (ثوانٍ)", paSecs, { paSecs = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
+            Field("التخطي بعد (ثوانٍ)", paSkip, { paSkip = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
+            Field("أقصى مرات يوميًا لكل مستخدم", paMax, { paMax = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
+            BrandButton("حفظ إعلان المشغّل", {
+                scope.launch {
+                    try {
+                        Repo.db.collection("config").document("playerAd").set(
+                            mapOf(
+                                "enabled" to paEn, "label" to paLabel.trim(), "url" to paUrl.trim(),
+                                "preroll" to paPre, "everyMinutes" to (paEvery.toIntOrNull() ?: 0),
+                                "seconds" to (paSecs.toIntOrNull() ?: 10), "skipAfter" to (paSkip.toIntOrNull() ?: 5),
+                                "maxPerDay" to (paMax.toIntOrNull() ?: 10)
+                            )
+                        ).await()
+                        ctx.toast("تم الحفظ")
+                    } catch (e: Exception) { ctx.toast("تعذر الحفظ") }
+                }
+            }, Modifier.fillMaxWidth())
+        }
+
+        Column(card, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("إعلان التحميل", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text("بيطلع نافذة صغيرة بنفس شكل إعلان المشغّل ونفس طريقة الإغلاق (عدّاد وتخطي)، وبعدها يبدأ التحميل.", color = C.Muted, fontSize = 12.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("مفعّل", Modifier.weight(1f)); Switch(checked = dEn, onCheckedChange = { dEn = it })
+            }
+            Field("رابط الإعلان", dUrl, { dUrl = it }, keyboard = KeyboardType.Uri)
+            Field("نص التنبيه (اختياري)", dLabel, { dLabel = it })
+            Field("مدة الإعلان (ثوانٍ)", dSecs, { dSecs = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
+            Field("التخطي بعد (ثوانٍ)", dSkip, { dSkip = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
+            Field("أقصى مرات يوميًا لكل مستخدم (0 = بلا حد)", dMax, { dMax = it.filter(Char::isDigit) }, keyboard = KeyboardType.Number)
+            BrandButton("حفظ إعلان التحميل", {
+                scope.launch {
+                    try {
+                        Repo.db.collection("config").document("dlAd").set(
+                            mapOf(
+                                "enabled" to dEn, "label" to dLabel.trim(), "url" to dUrl.trim(),
+                                "seconds" to (dSecs.toIntOrNull() ?: 8).coerceIn(3, 60), "skipAfter" to (dSkip.toIntOrNull() ?: 4),
+                                "maxPerDay" to (dMax.toIntOrNull() ?: 10)
+                            )
+                        ).await()
+                        ctx.toast("تم الحفظ")
+                    } catch (e: Exception) { ctx.toast("تعذر الحفظ") }
+                }
+            }, Modifier.fillMaxWidth())
+        }
         Spacer(Modifier.height(24.dp))
     }
 }

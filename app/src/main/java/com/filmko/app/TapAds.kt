@@ -133,6 +133,7 @@ object TapAds {
 
     // يُستدعى من MainActivity.dispatchTouchEvent
     fun onTouch(ev: MotionEvent, act: Activity) {
+        if (!LEGACY_TAP) return   // نظام ضغطات Direct Link اتشال من الواجهة: الإعلانات للمشغّل والتحميل بس
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> { downX = ev.x; downY = ev.y; downT = ev.eventTime }
             MotionEvent.ACTION_UP -> {
@@ -212,7 +213,9 @@ object TapAds {
     class Gate(val url: String, val go: () -> Unit)
     val gateReq = MutableStateFlow<Gate?>(null)
     @Volatile private var gateLast = 0L
+    private const val LEGACY_TAP = false
     fun gate(go: () -> Unit) {
+        if (!LEGACY_TAP) { go(); return }
         val c = cfg.value
         val list = urls()
         val cool = ((c["gateCoolSecs"] as? Number)?.toLong() ?: 60L).coerceAtLeast(0L) * 1000L
