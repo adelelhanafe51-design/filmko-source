@@ -1,4 +1,4 @@
-Filmko 2.5.7-fb build
+Filmko 2.5.8 build
 =====================
 Toolchain: JDK 17, Android SDK 34 (build-tools 34.0.0), Gradle 8.9. Needs about 2 GB free RAM (stop any leftover Kotlin daemon first).
 
