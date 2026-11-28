@@ -98,6 +98,7 @@ object Sources {
         // مصادر النسخ الاحتياطي ليها نسخة على الجهاز: لو القاعدة ضاعت أو اتبدّلت، الاستعادة تفضل شغالة
         if (m[BACKUP] == null || m[BACKUP]!!.items.isEmpty()) loadLocalBackup()?.let { m[BACKUP] = it }
         chains.value = chains.value + m
+        try { Vault.pullPass() } catch (_: Exception) {}
         seedVideo()
     }
 

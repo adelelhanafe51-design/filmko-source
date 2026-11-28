@@ -18,8 +18,8 @@ android {
         applicationId = "com.filmko.app"
         minSdk = 23
         targetSdk = 34
-        versionCode = 57
-        versionName = "2.5.4-fb"
+        versionCode = 58
+        versionName = "2.5.5-fb"
     }
 
     signingConfigs {

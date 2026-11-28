@@ -67,6 +67,21 @@ object Vault {
 
     fun setPass(p: String) {
         Repo.prefs.edit().putString("cloud_pass", p).apply()
+        // نسخة في secrets/bkpass (للأدمن بس) عشان إعادة التثبيت ما تطلبهاش تاني
+        if (Repo.isAdmin.value) kotlinx.coroutines.GlobalScope.launch(Dispatchers.IO) {
+            try { Repo.db.collection("secrets").document("bkpass").set(mapOf("p" to p)).await() } catch (_: Exception) {}
+        }
+    }
+
+    /** بعد دخول الأدمن: لو مفيش كلمة سر على الجهاز، هاتها من السحابة (secrets/bkpass، قراءة الأدمن بس) */
+    suspend fun pullPass(): Boolean {
+        if (savedPass() != null) return true
+        if (!Repo.isAdmin.value) return false
+        return try {
+            val d = kotlinx.coroutines.withTimeoutOrNull(15_000L) { Repo.db.collection("secrets").document("bkpass").get().await() }
+            val p = d?.getString("p").orEmpty()
+            if (p.isNotBlank()) { Repo.prefs.edit().putString("cloud_pass", p).apply(); true } else false
+        } catch (_: Exception) { false }
     }
 }
 

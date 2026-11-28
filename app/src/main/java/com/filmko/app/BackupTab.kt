@@ -49,21 +49,22 @@ fun BackupTab() {
     var dName by remember { mutableStateOf("") }
     var dTok by remember { mutableStateOf("") }
     var dRepo by remember { mutableStateOf("") }
+    var passTick by remember { mutableStateOf(0) }
     val dests = chains[Sources.BACKUP]?.items.orEmpty()
     val gap = remember(tick) { CloudBackup.gapHours() }
-    androidx.compose.runtime.LaunchedEffect(Unit) { Sources.loadAll() }
+    androidx.compose.runtime.LaunchedEffect(Unit) { Sources.loadAll(); passTick++ }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("النسخ الاحتياطي", fontWeight = FontWeight.Bold, fontSize = 19.sp)
         Text("آخر نسخة ناجحة: " + (CloudBackup.lastOk().takeIf { it > 0 }?.let { fmtDate(it) } ?: "لسه مفيش") + "\nآخر محاولة: " + CloudBackup.lastStatus().ifBlank { "—" },
             color = C.Muted, fontSize = 13.sp)
 
-        Text("1) كلمة سر التشفير (على الجهاز بس)", fontWeight = FontWeight.Bold)
-        Field("كلمة السر (ماتتبعتش لأي مكان)", pw, { pw = it }, secret = true)
+        Text("1) كلمة سر التشفير", fontWeight = FontWeight.Bold)
+        Field("كلمة السر (بتتحفظ في قاعدتك للأدمن بس)", pw, { pw = it }, secret = true)
         OutlinedButton(onClick = {
             if (pw.length < 8) msg = "✗ كلمة السر لازم 8 حروف على الأقل" else { Vault.setPass(pw); msg = "✓ اتحفظت على الجهاز. اكتبها في ورقة عندك: من غيرها النسخ مش بتتفتح" }
         }) { Text("حفظ كلمة السر") }
-        Text(if (Vault.savedPass() != null) "✓ كلمة السر محفوظة على الجهاز" else "⚠ لسه ما حطيتش كلمة سر", fontSize = 12.sp, color = C.Muted)
+        Text(if (passTick >= 0 && Vault.savedPass() != null) "✓ كلمة السر محفوظة (على الجهاز ونسخة في السحابة للأدمن بس)" else "⚠ لسه ما حطيتش كلمة سر", fontSize = 12.sp, color = C.Muted)
 
         Text("2) أماكن الحفظ (حسابات GitHub بتاعتك)", fontWeight = FontWeight.Bold)
         Text("كل مكان = توكن GitHub (صلاحية repo) + اسم مستودع خاص (user/اسم) أو سيبه فاضي ويتعمل تلقائي باسم filmko-backup. فيه نسخة من الأماكن دي على الجهاز، فالاستعادة تشتغل حتى لو قاعدة البيانات ضاعت.", color = C.Muted, fontSize = 12.sp)

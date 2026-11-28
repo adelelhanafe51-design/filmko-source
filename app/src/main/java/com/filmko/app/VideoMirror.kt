@@ -85,6 +85,20 @@ object VideoMirror {
     /** نظرة موحدة على كل المرايا والبدائل */
     suspend fun overview(): String {
         val sb = StringBuilder()
+        // بعد إعادة التثبيت: حمّل المصادر من السحابة الأول، واقرأ حالة المرآة من السيرفر مش من علامة محلية
+        try { Sources.loadAll() } catch (_: Exception) {}
+        try {
+            val prim = VidLink.repo(); val pt = VidLink.cfg().key.trim()
+            if (prim.isNotBlank() && pt.isNotBlank()) {
+                val r = Http.call("GET", "https://api.github.com/repos/$prim/actions/secrets?per_page=100", hdr(pt))
+                if (r.code == 200) {
+                    val names = org.json.JSONObject(r.body).optJSONArray("secrets")
+                    val have = HashSet<String>()
+                    if (names != null) for (i in 0 until names.length()) have.add(names.getJSONObject(i).optString("name"))
+                    flag("vm_repo", have.contains("MIRROR_REPOS"))
+                }
+            }
+        } catch (_: Exception) {}
         val vm = Repo.prefs.getBoolean("vm_repo", false)
         sb.append(if (vm) "✓ مرآة الفيديو (حساب GitHub تاني): مضبوطة\n" else "• مرآة الفيديو (حساب GitHub تاني): غير مضبوطة\n")
         sb.append(if (Repo.prefs.getBoolean("vm_obj", false)) "✓ مخزن الكائنات للفيديو: مضبوط\n" else "• مخزن الكائنات للفيديو: غير مضبوط\n")
