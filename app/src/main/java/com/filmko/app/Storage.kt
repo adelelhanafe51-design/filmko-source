@@ -36,6 +36,8 @@ object Storage {
     val minCopies = MutableStateFlow(2)
     val updatedAt = MutableStateFlow(0L)
     val alerts = MutableStateFlow<List<Line>>(emptyList())
+    /** تنبيهات محلية (نقل تلقائي فشل): بتظهر في الشريط مع تنبيهات السيرفر */
+    val localAlerts = MutableStateFlow<List<Line>>(emptyList())
     val lines = MutableStateFlow<List<Line>>(emptyList())
     val checking = MutableStateFlow(false)
     val dismissed = MutableStateFlow("")
@@ -169,6 +171,7 @@ object Storage {
             }
             if (summary.value.isNotBlank()) out.add(Line(0, "خط التخزين: " + summary.value))
             out.addAll(alerts.value.map { Line(it.level, "تنبيه: " + it.text) })
+            out.addAll(localAlerts.value)
 
             // 4) إصلاح ذاتي: شغّل health_check.yml على السيرفر (مرة كل 6 ساعات كحد أقصى). مفيش نشر.
             val need = low > 0 || dead > 0 || alerts.value.any { it.level == 2 }

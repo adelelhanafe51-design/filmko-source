@@ -37,7 +37,9 @@ data class PItem(
     val err: String = "",
     val qs: List<Int> = emptyList(),
     val legacy: Boolean = false,
-    val enc: Boolean = false        // الملفات مشفّرة (.flk) والمفتاح بيتنشر قبل كتابة الروابط
+    val enc: Boolean = false,       // الملفات مشفّرة (.flk) والمفتاح بيتنشر قبل كتابة الروابط
+    val ext: String = "",           // النقل للتخزين الخارجي: "" | sent | done | error
+    val extAt: Long = 0L
 )
 
 data class PJob(
@@ -72,7 +74,7 @@ object AutoPilot {
     // ------------------------------------------------ حفظ/قراءة
     private fun itemJson(i: PItem) = JSONObject()
         .put("id", i.id).put("season", i.season).put("number", i.number).put("name", i.name).put("src", i.src)
-        .put("state", i.state).put("err", i.err).put("qs", JSONArray(i.qs)).put("legacy", i.legacy).put("enc", i.enc)
+        .put("state", i.state).put("err", i.err).put("qs", JSONArray(i.qs)).put("legacy", i.legacy).put("enc", i.enc).put("ext", i.ext).put("extAt", i.extAt)
 
     private fun jobJson(j: PJob) = JSONObject()
         .put("id", j.id).put("type", j.type).put("query", j.query).put("tmdbId", j.tmdbId).put("section", j.section)
@@ -90,7 +92,7 @@ object AutoPilot {
             items.add(
                 PItem(
                     x.optString("id"), x.optInt("season", 1), x.optInt("number", 1), x.optString("name"), x.optString("src"),
-                    x.optString("state", "new"), x.optString("err"), qs, x.optBoolean("legacy"), x.optBoolean("enc")
+                    x.optString("state", "new"), x.optString("err"), qs, x.optBoolean("legacy"), x.optBoolean("enc"), x.optString("ext"), x.optLong("extAt")
                 )
             )
         }
@@ -246,7 +248,11 @@ object AutoPilot {
         mutate(jid) { j ->
             j.copy(
                 metaState = if (j.metaState == "error") "new" else j.metaState, metaTries = 0, note = "",
-                items = j.items.map { if (it.state == "error") { VidLink.allowEncRetry(it.id); it.copy(state = "new", err = "") } else it }
+                items = j.items.map {
+                    if (it.state == "error") { VidLink.allowEncRetry(it.id); it.copy(state = "new", err = "") }
+                    else if (it.ext == "error") it.copy(ext = "", err = "")
+                    else it
+                }
             )
         }
         kick()
@@ -343,6 +349,77 @@ object AutoPilot {
         if (j2.metaState == "new") metaStep(jid)
         // 3) النشر
         writeItems(jid)
+        // 4) النقل للتخزين الخارجي (3 نسخ) ومسح الفيديو ده بس من GitHub
+        extStep(jid)
+    }
+
+    // ------------------------------------------------ النقل التلقائي للتخزين الخارجي (أفلام بس)
+    // بيشتغل على الفيديو اللي المستخدم دخله في المهام بس: publish_ext.yml بيرفع 3 نسخ، بيتحقق من الهاش بإعادة التنزيل،
+    // وبعدين فقط بيمسح release الفيديو ده من GitHub. المسلسلات: غير مدعومة هنا (الحلقات بتفضل على GitHub زي ما هي).
+    private const val EXT_MIN = 3
+    private const val EXT_TIMEOUT_MS = 4 * 3600_000L
+
+    private fun ghHdr(tok: String) = mapOf("Authorization" to "Bearer $tok", "Accept" to "application/vnd.github+json")
+
+    private fun publishAlerts() {
+        val bad = jobs.value.flatMap { j -> j.items.filter { it.ext == "error" }.map { "نقل ${j.title.ifBlank { j.query }}: ${it.err}" } }
+        Storage.localAlerts.value = bad.map { Storage.Line(2, it) }
+    }
+
+    private suspend fun extStep(jid: String) {
+        val job = find(jid) ?: return
+        if (job.type != "movie" || job.titleId.isBlank()) return
+        val pilot = Integ.get(Integ.PILOT)
+        if (!pilot.flag("autoext", true)) return
+        val repo = VidLink.repo(); val tok = VidLink.cfg().key.trim()
+        if (repo.isBlank() || tok.isBlank()) return
+        for (it in job.items) {
+            val cur = find(jid)?.items?.firstOrNull { x -> x.id == it.id } ?: continue
+            if (!cur.enc || cur.state != "published") continue
+            if (cur.ext == "done" || cur.ext == "error") continue
+            if (cur.ext == "") {
+                val body = JSONObject().put("ref", "main").put("inputs", JSONObject()
+                    .put("id", cur.id).put("title_id", job.titleId).put("dry_run", "false").put("min_copies", EXT_MIN.toString()))
+                val r = Http.call("POST", "https://api.github.com/repos/$repo/actions/workflows/publish_ext.yml/dispatches", ghHdr(tok), body.toString())
+                if (r.code in 200..299) mutItem(jid, cur.id) { x -> x.copy(ext = "sent", extAt = System.currentTimeMillis(), err = "") }
+                else if (r.code != -1) mutItem(jid, cur.id) { x -> x.copy(ext = "error", err = "تعذر تشغيل النقل (${r.code}). تأكد إن التوكن عليه workflow") }
+                continue
+            }
+            // ext == "sent": تابع
+            val rel = Http.call("GET", "https://api.github.com/repos/$repo/releases/tags/v-${cur.id}", ghHdr(tok))
+            if (rel.code == 404) {
+                val vm = withTimeoutOrNull(15_000L) { Repo.db.collection("vmirrors").document(cur.id).get(Source.SERVER).await() }
+                val vk = withTimeoutOrNull(15_000L) { Repo.db.collection("vkeys").document(cur.id).get(Source.SERVER).await() }
+                if (vm == null || vk == null) continue
+                val data = vm.data.orEmpty()
+                val short = data.filterValues { v -> (v as? List<*>).orEmpty().count { u -> (u as? String)?.startsWith("http") == true } < EXT_MIN }
+                val kLen = try { android.util.Base64.decode(vk.getString("k").orEmpty(), android.util.Base64.NO_WRAP).size } catch (_: Exception) { -1 }
+                when {
+                    data.isEmpty() || short.isNotEmpty() ->
+                        mutItem(jid, cur.id) { x -> x.copy(ext = "error", err = "النسخ الخارجية أقل من $EXT_MIN (${data.size} ملف، ${short.size} ناقص). الفيديو اتشال من GitHub، شغّل health_check") }
+                    kLen != 32 ->
+                        mutItem(jid, cur.id) { x -> x.copy(ext = "error", err = "مفتاح الفيديو في vkeys مش 32 بايت: الفيلم مش هيشتغل لحد ما يتصلح") }
+                    else -> mutItem(jid, cur.id) { x -> x.copy(ext = "done", err = "") }
+                }
+                continue
+            }
+            val runs = Http.call("GET", "https://api.github.com/repos/$repo/actions/workflows/publish_ext.yml/runs?per_page=20", ghHdr(tok))
+            if (runs.code == 200) {
+                val a = try { JSONObject(runs.body).optJSONArray("workflow_runs") } catch (_: Exception) { null }
+                if (a != null) for (i in 0 until a.length()) {
+                    val o = a.getJSONObject(i)
+                    if (!o.optString("display_title").contains(cur.id)) continue
+                    val c = o.optString("conclusion")
+                    if (c == "failure" || c == "cancelled" || c == "timed_out") {
+                        mutItem(jid, cur.id) { x -> x.copy(ext = "error", err = "النقل فشل ($c). الفيديو لسه على GitHub ومفيش حاجة اتمسحت. افتح Actions > publish-ext") }
+                    }
+                    break
+                }
+            }
+            if (System.currentTimeMillis() - cur.extAt > EXT_TIMEOUT_MS)
+                mutItem(jid, cur.id) { x -> x.copy(ext = "error", err = "النقل أخد أكتر من 4 ساعات من غير نتيجة") }
+        }
+        publishAlerts()
     }
 
     private suspend fun sendItem(jid: String, it: PItem) {
