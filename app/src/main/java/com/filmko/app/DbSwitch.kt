@@ -433,7 +433,7 @@ fun EmergencyDialog(pre: Boolean = false, onDismiss: () -> Unit) {
                         Text("ادخل كلمة سر الطوارئ أو رقم الإدارة السري. الدخول هنا مش بيعتمد على قاعدة البيانات.", color = C.Muted, fontSize = 13.sp)
                         Field("كلمة السر", pass, { pass = it }, secret = true)
                         if (err.isNotBlank()) Text(err, color = C.Red, fontSize = 13.sp)
-                        BrandButton("دخول", { val e = DbSwitch.emergencyOk(ctx, pass); if (e == null) unlocked = true else err = e }, Modifier.fillMaxWidth())
+                        BrandButton("دخول", { val e = DbSwitch.emergencyOk(ctx, pass); if (e == null) { SupportChat.Rest.pass = pass.trim(); unlocked = true } else err = e }, Modifier.fillMaxWidth())
                     }
                 } else {
                     Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

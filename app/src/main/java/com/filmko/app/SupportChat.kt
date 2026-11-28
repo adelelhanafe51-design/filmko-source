@@ -166,6 +166,12 @@ object SupportChat {
     suspend fun problems(ctx: android.content.Context, emergency: Boolean): List<String> {
         val out = ArrayList<String>()
         try {
+            // عناصر قديمة: مهمة ليها فيلم اتمسح خلاص (مفيش عنوان بنفس المعرّف) بتتشال من القايمة بدل ما تفضل بتنبّه
+            if (Repo.loaded.value && Repo.titles.value.isNotEmpty()) {
+                val ids = Repo.titles.value.map { it.id }.toSet()
+                AutoPilot.jobs.value.filter { j -> j.titleId.isNotBlank() && j.titleId !in ids && j.items.none { it.state == "published" || it.state == "linked" } }
+                    .forEach { AutoPilot.remove(it.id) }
+            }
             val st = AutoPilot.pjStatus.value
             val failed = st.values.count { it["state"] == "failed" }
             val errJobs = AutoPilot.jobs.value.sumOf { j -> j.items.count { it.state == "error" } }
@@ -257,7 +263,55 @@ object SupportChat {
         return res.code in 200..299
     }
 
-    // ---------------- GitHub (الطوارئ)
+    // ---------------- الطوارئ بدون توكن: دخول Firebase Auth بالرقم السري عبر REST، وقراءة/كتابة نفس مستندات المحادثة المختومة
+    object Rest {
+        @Volatile var pass: String = ""            // في الذاكرة بس، مش بيتخزن
+        @Volatile private var idTok = ""
+        @Volatile private var exp = 0L
+        private fun opts() = DbSwitch.app(Repo.appCtx).options
+        private fun base() = "https://firestore.googleapis.com/v1/projects/${opts().projectId}/databases/(default)/documents/"
+        fun ready() = idTok.isNotBlank() && System.currentTimeMillis() < exp
+        suspend fun signIn(pin: String): Boolean {
+            if (pin.isBlank()) return false
+            val body = JSONObject().put("email", Repo.ADMIN_EMAIL).put("password", Repo.PREFIX + pin.trim()).put("returnSecureToken", true).toString()
+            val r = Http.call("POST", "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + opts().apiKey, emptyMap(), body)
+            if (r.code !in 200..299) { err.value = if (r.code == -1) "مفيش اتصال بالإنترنت" else "الرقم السري غلط أو الدخول مش متاح (${r.code})"; return false }
+            val o = JSONObject(r.body)
+            idTok = o.optString("idToken"); exp = System.currentTimeMillis() + (o.optString("expiresIn", "3600").toLongOrNull() ?: 3600L) * 1000L - 120_000L
+            pass = pin.trim(); err.value = ""
+            return idTok.isNotBlank()
+        }
+        private fun h() = mapOf("Authorization" to "Bearer $idTok")
+        suspend fun load(): Boolean {
+            if (!ready() && !signIn(pass)) return false
+            val r = Http.call("GET", base() + "adminsupport/main/msgs?pageSize=200&orderBy=at%20desc", h())
+            if (r.code !in 200..299) { err.value = "تعذر قراءة المحادثة (${r.code})"; if (r.code == 401 || r.code == 403) exp = 0L; return false }
+            val docs = JSONObject(r.body).optJSONArray("documents") ?: JSONArray()
+            val out = (0 until docs.length()).map { i ->
+                val d = docs.getJSONObject(i); val f = d.optJSONObject("fields") ?: JSONObject()
+                val id = d.optString("name").substringAfterLast('/')
+                val data = hashMapOf<String, Any?>("_c" to f.optJSONObject("_c")?.optString("stringValue").orEmpty())
+                val m = Seal.open(id, data)
+                Msg(id, (m["from"] as? String).orEmpty(), (m["text"] as? String).orEmpty(), f.optJSONObject("at")?.optString("integerValue")?.toLongOrNull() ?: 0L,
+                    m["diag"] == true, attsOf(m), m["card"] as? Map<String, Any?>, (m["confirm"] as? String).orEmpty())
+            }.sortedBy { it.at }
+            msgs.value = out; err.value = ""; return true
+        }
+        suspend fun send(text: String, diag: Boolean): Boolean {
+            if (!ready() && !signIn(pass)) return false
+            val id = "m" + java.lang.Long.toString(System.currentTimeMillis(), 36) + java.lang.Long.toString(java.util.concurrent.ThreadLocalRandom.current().nextLong() ushr 30, 36)
+            val now = System.currentTimeMillis()
+            val sealed = Seal.seal(id, mapOf("from" to "admin", "text" to text, "diag" to diag, "att" to emptyList<Any>(), "confirm" to "")) ?: run { err.value = "مفتاح التشفير غير متاح"; return false }
+            val doc = JSONObject().put("fields", JSONObject().put("from", JSONObject().put("stringValue", "admin")).put("at", JSONObject().put("integerValue", now.toString())).put("_c", JSONObject().put("stringValue", sealed)))
+            val r = Http.call("POST", base() + "adminsupport/main/msgs?documentId=$id", h(), doc.toString())
+            if (r.code !in 200..299) { err.value = "تعذر الإرسال (${r.code})"; return false }
+            val st = JSONObject().put("fields", JSONObject().put("status", JSONObject().put("stringValue", "new")).put("updated", JSONObject().put("integerValue", now.toString())))
+            Http.call("PATCH", base() + "adminsupport/main?updateMask.fieldPaths=status&updateMask.fieldPaths=updated", h(), st.toString())
+            load(); return true
+        }
+    }
+
+    // ---------------- GitHub (الطوارئ، قديم: بيحتاج توكن، مش مستخدم في الشاشة)
     private fun hdr() = mapOf("Authorization" to "Bearer ${tok()}", "Accept" to "application/vnd.github+json")
     private var sha = ""
     suspend fun loadGh(): Boolean {
@@ -308,7 +362,7 @@ fun SupportChatScreen(emergency: Boolean = false) {
     var text by remember { mutableStateOf("") }
     var withDiag by remember { mutableStateOf(false) }
     var tokIn by remember { mutableStateOf("") }
-    var hasTok by remember { mutableStateOf(!emergency || SupportChat.hasTok()) }
+    var hasTok by remember { mutableStateOf(!emergency || SupportChat.Rest.ready()) }
     var busy by remember { mutableStateOf(false) }
     val pending = remember { androidx.compose.runtime.mutableStateListOf<String>() }
     val picked = remember { androidx.compose.runtime.mutableStateListOf<Triple<String, String, ByteArray>>() }
@@ -323,14 +377,19 @@ fun SupportChatScreen(emergency: Boolean = false) {
     }
     LaunchedEffect(emergency, hasTok) {
         if (!emergency) { SupportChat.listen() }
-        else if (hasTok) { while (true) { SupportChat.loadGh(); kotlinx.coroutines.delay(10_000L) } }
+        else {
+            if (!hasTok && SupportChat.Rest.pass.isNotBlank() && SupportChat.Rest.signIn(SupportChat.Rest.pass)) hasTok = true
+            if (hasTok) { while (true) { SupportChat.Rest.load(); kotlinx.coroutines.delay(10_000L) } }
+        }
     }
     var view by remember { mutableIntStateOf(0) }
     var notice by remember { mutableStateOf<List<String>>(emptyList()) }
-    LaunchedEffect(emergency, hasTok) {
+    val jobsNow by AutoPilot.jobs.collectAsState()
+    val pjNow by AutoPilot.pjStatus.collectAsState()
+    LaunchedEffect(emergency, hasTok, jobsNow, pjNow) {
         if (!hasTok) return@LaunchedEffect
         notice = SupportChat.problems(ctx, emergency)
-        SupportChat.postNotice(ctx, emergency, notice)
+        if (!emergency) SupportChat.postNotice(ctx, emergency, notice)
     }
     LaunchedEffect(emergency) { if (!emergency) SupportChat.listenMem() }
     if (view == 1 && !emergency) {
@@ -371,22 +430,19 @@ fun SupportChatScreen(emergency: Boolean = false) {
             androidx.compose.material3.FilterChip(selected = true, onClick = {}, label = { Text("المحادثة") })
             androidx.compose.material3.FilterChip(selected = false, onClick = { view = 1 }, label = { Text("الذاكرة") })
         }
-        Text(if (emergency) "دعم الادمن (طوارئ: عبر GitHub بدون Firebase)" else "دعم الادمن", fontSize = 17.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-        Text(
-            "اكتب المشكلة وهيتم الرد عليها هنا (الرد بياخد عادةً من 5 إلى 10 دقايق). متكتبش هنا كلمات سر أو مفاتيح. الرسائل بتتمسح بعد 14 يوم. أي نشر أو حذف بيحتاج موافقتك الصريحة.",
-            color = C.Muted, fontSize = 12.sp
-        )
+        Text(if (emergency) "دعم الادمن (طوارئ)" else "دعم الادمن", fontSize = 17.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        Text("الرد عادةً خلال 5 إلى 10 دقايق. متكتبش كلمات سر أو مفاتيح. الرسائل بتتمسح بعد 14 يوم.", color = C.Muted, fontSize = 11.sp, maxLines = 1)
         if (emergency && !hasTok) {
-            Field("توكن GitHub (بيتحفظ على الجهاز بس)", tokIn, { tokIn = it }, secret = true)
-            BrandButton("حفظ", { if (tokIn.isNotBlank()) { SupportChat.setTok(tokIn); tokIn = ""; hasTok = true } }, Modifier.fillMaxWidth())
+            Text("ادخل رقم الإدارة السري (مش توكن). مش بيتخزن، وبيفضل في الذاكرة أثناء الجلسة بس.", color = C.Muted, fontSize = 12.sp)
+            Field("رقم الإدارة السري", tokIn, { tokIn = it }, secret = true)
+            BrandButton("دخول", { scope.launch { if (SupportChat.Rest.signIn(tokIn)) { tokIn = ""; hasTok = true } } }, Modifier.fillMaxWidth())
+            if (err.isNotBlank()) Text(err, color = C.Red, fontSize = 12.sp)
             return@Column
         }
-        if (notice.isNotEmpty()) Column(Modifier.fillMaxWidth().background(C.Card2, RoundedCornerShape(10.dp)).padding(8.dp)) {
-            Text("مشاكل حالية", color = C.Red, fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-            notice.forEach { Text("• $it", fontSize = 12.sp) }
-        }
+        if (notice.isNotEmpty()) Text("⚠ " + notice.joinToString(" • "), color = C.Red, fontSize = 12.sp, maxLines = 2,
+            modifier = Modifier.fillMaxWidth().background(C.Card2, RoundedCornerShape(10.dp)).padding(8.dp))
         if (err.isNotBlank()) Text(err, color = C.Red, fontSize = 12.sp)
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp), reverseLayout = true) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp), reverseLayout = true) {
             items(pending.reversed(), key = { "p" + it.hashCode() + pending.indexOf(it) }) { p ->
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                     Column(Modifier.widthIn(max = 300.dp).background(C.Card2, RoundedCornerShape(12.dp)).padding(10.dp)) {
@@ -434,8 +490,8 @@ fun SupportChatScreen(emergency: Boolean = false) {
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            androidx.compose.material3.OutlinedButton(onClick = { picker.launch("*/*") }) { Text("📎 إرفاق") }
-            Box(Modifier.weight(1f)) { Field("اكتب رسالتك", text, { text = it }, lines = 3) }
+            if (!emergency) androidx.compose.material3.OutlinedButton(onClick = { picker.launch("*/*") }) { Text("📎 إرفاق") }
+            Box(Modifier.weight(1f)) { Field("اكتب رسالتك", text, { text = it }, lines = 2) }
         }
         BrandButton(if (busy) "جاري الإرسال…" else "إرسال", {
             if (busy || (text.isBlank() && picked.isEmpty())) return@BrandButton
@@ -449,7 +505,7 @@ fun SupportChatScreen(emergency: Boolean = false) {
                 try {
                     val full = if (dg) body + "\n\n--- تشخيص ---\n" + SupportChat.diagnostics(ctx, emergency) else body
                     val ups = files.map { f -> SupportChat.upload(f.first, f.second, f.third) ?: throw IllegalStateException("upload") }
-                    ok = if (emergency) SupportChat.sendGh(full, dg, ups) else {
+                    ok = if (emergency) SupportChat.Rest.send(full, dg) else {
                         val id = SupportChat.sendFs(full, dg, ups)
                         if (SupportChat.link.containsMatchIn(body)) { if (!SupportChat.push("match", id)) ctx.toast("تعذر التشغيل الفوري، هيتعالج خلال دقايق") }
                         true
