@@ -1,11 +1,11 @@
-# Filmko (نسخة Firebase)
+# Filmko 2.5.7-fb (source)
 
-تطبيق أندرويد (Kotlin / Compose) على قاعدة Firebase (Firestore + Auth + FCM).
+Android app (Kotlin / Jetpack Compose) on Firebase (Firestore + Auth + FCM).
 
-- `app/google-services.json`: إعداد Firebase الأصلي. القاعدة تتغير من جوه التطبيق (الإدارة > قاعدة البيانات) من غير إعادة تثبيت.
-- `firestore.rules`: انشرها من Firebase Console أو `firebase deploy --only firestore:rules`.
-- `cloud-backup/`: نسخ احتياطي مشفر سحابة لسحابة عبر GitHub Actions (انظر README-ar.md هناك). التطبيق بيظبطه ويراقبه ويرجّع منه.
-- `termux/`: سكربتات التشغيل من الموبايل.
-- `functions/`: Cloud Functions.
-- المفاتيح والأسرار (TMDB، توكنات GitHub، كلمة تشفير النسخ) بتتخزن في Firestore (secrets) أو في إعدادات GitHub، ومش في الكود.
-- البناء: `gradle :app:assembleRelease`.
+- applicationId com.filmko.app, versionCode 60, versionName 2.5.7.
+- app/google-services.json = filmko-main (client config only). filmko-alt is the built-in fallback in DbSwitch.kt (client keys only).
+- app/src/main/assets/*.yml are the GitHub Actions workflows the app installs into the owner's repos (fetch, enc, mirror_sync, publish_apk, storage_usage, bk_backup). firestore.rules is the Firestore rules file.
+- No secrets in this repo: no keystore, no passwords, no GitHub/GitLab/HF/pCloud tokens, no service-account JSON. They live in the owner's vault and in Firestore secrets/* (admin-only by rules).
+- Detailed guide (Arabic): the PDF delivered next to this zip.
+
+Build: see README-BUILD.md.
