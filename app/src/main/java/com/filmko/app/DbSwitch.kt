@@ -412,11 +412,11 @@ const val DB_GUIDE = """أولًا: جهّز قاعدة جديدة على Fireba
 fun DbSwitchTab() { DbSwitchPanel() }
 
 @Composable
-fun EmergencyDialog(onDismiss: () -> Unit) {
+fun EmergencyDialog(pre: Boolean = false, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     var pass by remember { mutableStateOf("") }
     var err by remember { mutableStateOf("") }
-    var unlocked by remember { mutableStateOf(false) }
+    var unlocked by remember { mutableStateOf(pre) }
     var tab by remember { mutableIntStateOf(0) }
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,

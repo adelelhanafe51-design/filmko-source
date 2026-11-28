@@ -175,9 +175,6 @@ fun HomeScreen(nav: Nav) {
                     }
                 }
             }
-            if (offline && all.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-                Text("بتشوف آخر نسخة محفوظة على الجهاز (مفيش اتصال أو بيتحدّث)", color = C.Muted, fontSize = 12.sp)
-            }
             if (loaded && (if (showRows) (if (o.rows) rows.isEmpty() else slides.isEmpty()) else list.isEmpty())) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Text("لا يوجد محتوى هنا بعد", color = C.Muted, modifier = Modifier.padding(24.dp))
