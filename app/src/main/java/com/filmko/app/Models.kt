@@ -81,7 +81,7 @@ internal fun Map<String, Any?>.toLinks(): Links {
 }
 
 fun DocumentSnapshot.toTitle(): Title? {
-    val m: Map<String, Any?> = data ?: return null
+    val m: Map<String, Any?> = Seal.open(id, data ?: return null)
     return Title(
         id = id,
         type = m.s("type").ifEmpty { "movie" },
@@ -107,7 +107,7 @@ fun DocumentSnapshot.toTitle(): Title? {
 }
 
 fun DocumentSnapshot.toEpisode(): Episode? {
-    val m: Map<String, Any?> = data ?: return null
+    val m: Map<String, Any?> = Seal.open(id, data ?: return null)
     return Episode(
         id = id,
         season = m.n("season").toInt(),

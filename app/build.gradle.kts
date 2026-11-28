@@ -18,8 +18,12 @@ android {
         applicationId = "com.filmko.app"
         minSdk = 23
         targetSdk = 34
-        versionCode = 62
-        versionName = "2.5.9"
+        versionCode = 63
+        versionName = "2.6.0"
+        // مفتاح الختم من ملف خارج الريبو (غير موجود = فاضي، والقراءة العادية تفضل شغالة)
+        val sealFile = System.getenv("SEAL_KEY_FILE")?.let { File(it) }
+        val sealKey = if (sealFile != null && sealFile.exists()) sealFile.readText().trim() else ""
+        buildConfigField("String", "SEAL_KEY", "\"" + sealKey + "\"")
     }
 
     signingConfigs {
@@ -45,7 +49,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     lint { checkReleaseBuilds = false; abortOnError = false }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
 }

@@ -368,9 +368,12 @@ object AutoPilot {
 
     private suspend fun extStep(jid: String) {
         val job = find(jid) ?: return
-        if (job.type != "movie" || job.titleId.isBlank()) return
+        if (job.titleId.isBlank()) return
         val pilot = Integ.get(Integ.PILOT)
         if (!pilot.flag("autoext", true)) return
+        // المسلسل: يشتغل بس لما publish_ext يقبل doc_path (الأدمن يشغّل extseries بعد ما خط الأنابيب يتحدّث)
+        if (job.type == "series" && !pilot.flag("extseries", false)) return
+        if (job.type != "movie" && job.type != "series") return
         val repo = VidLink.repo(); val tok = VidLink.cfg().key.trim()
         if (repo.isBlank() || tok.isBlank()) return
         for (it in job.items) {
@@ -380,6 +383,8 @@ object AutoPilot {
             if (cur.ext == "") {
                 val body = JSONObject().put("ref", "main").put("inputs", JSONObject()
                     .put("id", cur.id).put("title_id", job.titleId).put("dry_run", "false").put("min_copies", EXT_MIN.toString()))
+                if (job.type == "series")
+                    body.getJSONObject("inputs").put("doc_path", "titles/${job.titleId}/episodes/" + String.format(Locale.US, "s%02de%03d", cur.season, cur.number))
                 val r = Http.call("POST", "https://api.github.com/repos/$repo/actions/workflows/publish_ext.yml/dispatches", ghHdr(tok), body.toString())
                 if (r.code in 200..299) mutItem(jid, cur.id) { x -> x.copy(ext = "sent", extAt = System.currentTimeMillis(), err = "") }
                 else if (r.code != -1) mutItem(jid, cur.id) { x -> x.copy(ext = "error", err = "تعذر تشغيل النقل (${r.code}). تأكد إن التوكن عليه workflow") }
