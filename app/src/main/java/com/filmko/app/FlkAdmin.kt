@@ -229,7 +229,17 @@ object FlkAdmin {
                 val a = o.optJSONArray(k) ?: return@forEach
                 m[k.replace(Regex("[^A-Za-z0-9]"), "_")] = (0 until a.length()).map { a.optString(it) }.filter { it.startsWith("http") }
             }
-            if (m.isNotEmpty()) Repo.db.collection("vmirrors").document(id).set(m).await()
+            if (m.isNotEmpty()) {
+                // دمج بس: الروابط الموجودة (خصوصًا الخارجية اللي خط الأنابيب كتبها) مش بتتمسح ولا بتتبدّل. الجديد بيتضاف في الآخر.
+                val ref = Repo.db.collection("vmirrors").document(id)
+                val old = try { ref.get().await().data.orEmpty() } catch (_: Exception) { return }
+                val merged = HashMap<String, Any?>()
+                for ((k, v) in m) {
+                    val cur = (old[k] as? List<*>).orEmpty().mapNotNull { it as? String }
+                    merged[k] = (cur + (v as List<*>).mapNotNull { it as? String }).distinct()
+                }
+                ref.set(merged, com.google.firebase.firestore.SetOptions.merge()).await()
+            }
         } catch (e: Exception) {
         }
     }
