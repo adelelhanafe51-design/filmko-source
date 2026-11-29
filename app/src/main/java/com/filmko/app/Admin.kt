@@ -431,6 +431,9 @@ fun AdsTab() {
     var c1 by remember(sc) { mutableStateOf((links.getOrNull(0)?.get("countries") as? String).orEmpty()) }
     var u2 by remember(sc) { mutableStateOf((links.getOrNull(1)?.get("url") as? String).orEmpty()) }
     var c2 by remember(sc) { mutableStateOf((links.getOrNull(1)?.get("countries") as? String).orEmpty()) }
+    var gapMin by remember(sc) { mutableStateOf(((sc["gapMin"] as? Number)?.toInt() ?: 30).toString()) }
+    var titleHrs by remember(sc) { mutableStateOf(((sc["titleHrs"] as? Number)?.toInt() ?: 12).toString()) }
+    var adSecs by remember(sc) { mutableStateOf(((sc["adSecs"] as? Number)?.toInt() ?: 5).toString()) }
     val card = Modifier.fillMaxWidth().background(C.Card, androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).padding(12.dp)
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
@@ -438,12 +441,8 @@ fun AdsTab() {
     ) {
         Text("زر «ادعمنا»", fontWeight = FontWeight.Bold, fontSize = 19.sp)
         Text(
-            "ضيف رابط (أو رابطين) وفعّله. الباقي تلقائي: الزر بيظهر للمستخدم عند ضغط التحميل مرة كل 4 ساعات، مش في أول يوم، ومش وسط المشاهدة. بيفتح الرابط لما المستخدم يضغط بنفسه بس.",
+            "ضيف رابط (أو رابطين) وفعّله، والتغيير بيسري فورًا من غير تحديث. بيظهر كارت «متابعة» قبل التشغيل وفي منتصف الفيلم وقبل التحميل، وبعدها الإعلان بيتفتح جوه التطبيق ويقفل لوحده، والمشاهد بيكمل. مفيش ضغط إجباري.",
             color = C.Muted, fontSize = 13.sp
-        )
-        Text(
-            "تنبيه: بنعتبر الدعم تم بمجرد الضغط على الزر ونوقف الطلب 3 ساعات. مفيش طريقة نعرف بيها إن الإعلان اتشاف لحد آخره.",
-            color = C.Muted, fontSize = 12.sp
         )
         Column(card, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -453,6 +452,9 @@ fun AdsTab() {
             Field("دول الرابط الأول (اختياري، مثال: EG,SA)", c1, { c1 = it.trim().uppercase() })
             Field("الرابط الثاني (اختياري)", u2, { u2 = it.trim() })
             Field("دول الرابط الثاني (اختياري)", c2, { c2 = it.trim().uppercase() })
+            Field("أقل فاصل بين إعلانين لنفس المستخدم (بالدقايق، للتجربة اكتب 1)", gapMin, { gapMin = it.filter { c -> c.isDigit() }.take(4) })
+            Field("فاصل نفس العنوان (بالساعات، للتجربة اكتب 0)", titleHrs, { titleHrs = it.filter { c -> c.isDigit() }.take(3) })
+            Field("ثواني الإعلان قبل زر الإغلاق (2 إلى 15)", adSecs, { adSecs = it.filter { c -> c.isDigit() }.take(2) })
             Text(
                 "لو الجهاز في دولة من القايمة بيتفتح الرابط بتاعها، وإلا أول رابط من غير دول. الدولة من شريحة الاتصال أو لغة الجهاز، بدون موقع.",
                 color = C.Muted, fontSize = 12.sp
@@ -467,7 +469,7 @@ fun AdsTab() {
                         val l = mutableListOf<Map<String, Any?>>()
                         if (u1.isNotBlank()) l.add(mapOf("url" to u1, "countries" to c1))
                         if (u2.isNotBlank()) l.add(mapOf("url" to u2, "countries" to c2))
-                        val sealed = Seal.seal("support", mapOf("enabled" to en, "links" to l)) ?: throw IllegalStateException("no key")
+                        val sealed = Seal.seal("support", mapOf("enabled" to en, "links" to l, "gapMin" to (gapMin.toIntOrNull() ?: 30).coerceIn(0, 1440), "titleHrs" to (titleHrs.toIntOrNull() ?: 12).coerceIn(0, 168), "adSecs" to (adSecs.toIntOrNull() ?: 5).coerceIn(2, 15))) ?: throw IllegalStateException("no key")
                         Repo.db.collection("config").document("support").set(mapOf("_c" to sealed)).await()
                         ctx.toast("تم الحفظ")
                     } catch (e: Exception) { ctx.toast("تعذر الحفظ") }

@@ -48,7 +48,9 @@ object Support {
     val req = MutableStateFlow<Req?>(null)
     @Volatile private var watching = false
 
-    const val GAP_MS = 30 * 60_000L           // أقل فاصل بين طلبين
+    private fun gapMs(): Long = ((cfg.value["gapMin"] as? Number)?.toLong() ?: 30L).coerceIn(0L, 1440L) * 60_000L
+    private fun titleGapMs(): Long = ((cfg.value["titleHrs"] as? Number)?.toLong() ?: 12L).coerceIn(0L, 168L) * 3600_000L
+    @Suppress("unused") const val GAP_MS = 30 * 60_000L           // أقل فاصل بين طلبين
     const val REWARD_MS = 3 * 3600_000L     // مدة «بدون طلب دعم» بعد الضغط
 
     fun watch() {
@@ -86,14 +88,13 @@ object Support {
     fun due(ctx: Context): Boolean {
         if (cfg.value["enabled"] != true || link(ctx).isBlank() || Ctl.adsOff || Repo.isAdmin.value) return false
         val now = System.currentTimeMillis()
-        if (now < p().getLong("sup_until", 0L)) return false
-        return now - p().getLong("sup_last", 0L) >= GAP_MS
+        return now - p().getLong("sup_last", 0L) >= gapMs()
     }
 
     /** يشتغل عند ضغط التحميل أو التشغيل. لو مش وقته بيكمل علطول من غير أي نافذة. */
     const val TITLE_GAP_MS = 12 * 3600_000L  // نفس العنوان: مرة لكل مرحلة كل 12 ساعة
     private fun titleOk(kind: String, titleId: String): Boolean =
-        System.currentTimeMillis() - p().getLong("sup_${kind}_$titleId", 0L) >= TITLE_GAP_MS
+        System.currentTimeMillis() - p().getLong("sup_${kind}_$titleId", 0L) >= titleGapMs()
 
     /** عند فتح العنوان (تشغيل أو تحميل). مرة لكل عنوان كل 12 ساعة. المتابعة تشتغل دايمًا. */
     fun gate(ctx: Context, titleId: String = "", dl: Boolean = false, go: () -> Unit) {
@@ -133,11 +134,12 @@ fun SupportHost() {
     var phase by androidx.compose.runtime.remember(cur) { androidx.compose.runtime.mutableStateOf(0) } // 0 بطاقة، 1 إعلان
     val adSecs = Support.secs("adSecs", 5)
     var left by androidx.compose.runtime.remember(cur) { androidx.compose.runtime.mutableStateOf(adSecs) }
+    var shown by androidx.compose.runtime.remember(cur) { androidx.compose.runtime.mutableStateOf(false) }
     val url = remember(cur) { Support.link(ctx) }
     fun done() { if (Support.req.value === cur) { Support.req.value = null; cur.go() } }
     androidx.compose.runtime.LaunchedEffect(phase) {
         if (phase == 0) { kotlinx.coroutines.delay(Support.secs("cardSecs", 3) * 1000L); if (url.isBlank()) done() else phase = 1 }   // البطاقة تكمل لوحدها
-        else { while (left > -3) { kotlinx.coroutines.delay(1000); left -= 1 }; Support.noteShown(); done() }   // الإعلان يقفل لوحده بعد 8 ث (زر ✕ من الخامسة)
+        else { var w = 0; while (!shown && w < 4) { kotlinx.coroutines.delay(1000); w++ }; while (left > -3) { kotlinx.coroutines.delay(1000); left -= 1 }; Support.noteShown(); done() }   // الإعلان يقفل لوحده بعد 8 ث (زر ✕ من الخامسة)
     }
     val noBack = androidx.compose.ui.window.DialogProperties(
         dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
@@ -172,6 +174,7 @@ fun SupportHost() {
                             settings.domStorageEnabled = true
                             webViewClient = object : android.webkit.WebViewClient() {
                                 // داخل الإطار بس: ما نسيبش الصفحة تفتح تطبيقات أو روابط خارجية
+                                override fun onPageFinished(v: android.webkit.WebView?, u: String?) { shown = true }
                                 override fun shouldOverrideUrlLoading(v: android.webkit.WebView?, rq: android.webkit.WebResourceRequest?): Boolean =
                                     rq?.url?.scheme?.startsWith("http") != true
                             }

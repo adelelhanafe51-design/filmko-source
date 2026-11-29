@@ -115,7 +115,7 @@ object Storage {
 
             // 2) أماكن النسخ الاحتياطي
             val dests = Sources.items(Sources.BACKUP).filter { it.enabled && it.key.isNotBlank() }
-            if (dests.isEmpty()) out.add(Line(2, "مفيش أماكن نسخ احتياطي متحمّلة"))
+            if (dests.isEmpty()) out.add(Line(0, "نسخ البيانات الاحتياطي بيتم من السيرفر (مشفّر خارج الجهاز)، ومفيش أماكن نسخ مضافة على الجهاز"))
             var okPlaces = 0
             for (s in dests) {
                 val repo = CloudBackup.resolveRepo(s)
