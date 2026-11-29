@@ -238,7 +238,7 @@ object SupportChat {
                 val m = Seal.open(d.id, d.data ?: emptyMap())
                 Msg(d.id, (m["from"] as? String).orEmpty(), (m["text"] as? String).orEmpty(), (m["at"] as? Number)?.toLong() ?: 0L, m["diag"] == true, attsOf(m), m["card"] as? Map<String, Any?>, (m["confirm"] as? String).orEmpty())
             }
-            msgs.value = l; offline.value = false
+            msgs.value = l; offline.value = false; err.value = ""
         } catch (_: Throwable) { offline.value = true }
     }
     fun listen() {
@@ -271,6 +271,7 @@ object SupportChat {
         a.put(JSONObject().put("t", text).put("d", diag).put("at", System.currentTimeMillis()))
         Repo.prefs.edit().putString(QK, a.toString()).apply()
     }
+    fun queueTexts(): List<String> = synchronized(qLock) { try { val a = JSONArray(Repo.prefs.getString(QK, "[]")); (0 until a.length()).map { a.getJSONObject(it).optString("t") } } catch (_: Exception) { emptyList() } }
     fun queueSize(): Int = synchronized(qLock) { try { JSONArray(Repo.prefs.getString(QK, "[]")).length() } catch (_: Exception) { 0 } }
     /** يبعت الطابور بالترتيب. بيرجّع النصوص اللي اتبعتت. بيقف عند أول فشل. */
     suspend fun flushQueue(emergency: Boolean): List<String> {
@@ -435,14 +436,14 @@ fun SupportChatScreen(emergency: Boolean = false, onBack: (() -> Unit)? = null) 
     var tokIn by remember { mutableStateOf("") }
     var hasTok by remember { mutableStateOf(!emergency || SupportChat.Rest.ready()) }
     var busy by remember { mutableStateOf(false) }
-    val pending = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    val pending = remember { androidx.compose.runtime.mutableStateListOf<String>().also { it.addAll(SupportChat.queueTexts()) } }
     // إعادة إرسال الطابور تلقائيًا كل 15 ثانية طول ما الشاشة مفتوحة
     androidx.compose.runtime.LaunchedEffect(emergency) {
         while (true) {
             if (SupportChat.offline.value && !emergency) { try { if (SupportChat.Rest.useAuthToken() && SupportChat.Rest.load()) SupportChat.offline.value = false } catch (_: Throwable) {} }
             if (SupportChat.queueSize() > 0) {
                 val sent = try { SupportChat.flushQueue(emergency) } catch (_: Throwable) { emptyList() }
-                if (sent.isNotEmpty()) { pending.clear(); ctx.toast("اتبعتت الرسائل المحفوظة") }
+                if (sent.isNotEmpty()) { pending.clear(); pending.addAll(SupportChat.queueTexts()); SupportChat.err.value = ""; ctx.toast("اتبعتت الرسائل المحفوظة") }
             }
             kotlinx.coroutines.delay(15_000L)
         }
@@ -539,7 +540,7 @@ fun SupportChatScreen(emergency: Boolean = false, onBack: (() -> Unit)? = null) 
                 }) { Text("حذف المهام الفاشلة", fontSize = 12.sp) }
             }
         }
-        if (err.isNotBlank()) Text(err, color = C.Red, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp))
+        if (err.isNotBlank() && emergency) Text(err, color = C.Red, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp))
         // لا بانرات اتصال: الشات يشتغل بصمت
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), reverseLayout = true) {
             items(pending.reversed(), key = { "p" + it.hashCode() + pending.indexOf(it) }) { p ->

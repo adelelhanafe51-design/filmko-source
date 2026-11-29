@@ -43,7 +43,7 @@ object Cf {
     }
 
     suspend fun load(pin: String): Boolean {
-        if (!unlock(pin)) { SupportChat.err.value = "الرقم السري غلط"; return false }
+        if (!unlock(pin)) { if (pin.isNotBlank()) SupportChat.err.value = "الرقم السري غلط"; return false }
         val r = call("GET", "/list")
         if (r.code !in 200..299) { SupportChat.err.value = if (r.code == -1) "مفيش اتصال بالإنترنت" else "قناة الطوارئ مش متاحة (${r.code})"; return false }
         val a = try { JSONArray(r.body) } catch (_: Throwable) { return false }
@@ -59,7 +59,7 @@ object Cf {
     }
 
     suspend fun send(pin: String, text: String, diag: Boolean): Boolean {
-        if (!unlock(pin)) { SupportChat.err.value = "الرقم السري غلط"; return false }
+        if (!unlock(pin)) { if (pin.isNotBlank()) SupportChat.err.value = "الرقم السري غلط"; return false }
         val pl = JSONObject().put("from", "admin").put("text", text).put("diag", diag).put("at", System.currentTimeMillis()).toString()
         val sealed = Seal.sealBytes("cfmsg", pl.toByteArray(Charsets.UTF_8)) ?: run { SupportChat.err.value = "مفتاح التشفير غير متاح"; return false }
         val r = call("POST", "/put?f=u", Base64.encodeToString(sealed, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
