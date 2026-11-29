@@ -449,9 +449,7 @@ fun AdsTab() {
                 Text("مفعّل", Modifier.weight(1f)); Switch(checked = en, onCheckedChange = { en = it })
             }
             Field("الرابط الأول", u1, { u1 = it.trim() })
-            Field("دول الرابط الأول (اختياري، مثال: EG,SA)", c1, { c1 = it.trim().uppercase() })
             Field("الرابط الثاني (اختياري)", u2, { u2 = it.trim() })
-            Field("دول الرابط الثاني (اختياري)", c2, { c2 = it.trim().uppercase() })
             Field("أقل فاصل بين إعلانين لنفس المستخدم (بالدقايق، للتجربة اكتب 1)", gapMin, { gapMin = it.filter { c -> c.isDigit() }.take(4) })
             Field("فاصل نفس العنوان (بالساعات، للتجربة اكتب 0)", titleHrs, { titleHrs = it.filter { c -> c.isDigit() }.take(3) })
             Field("ثواني الإعلان قبل زر الإغلاق (2 إلى 15)", adSecs, { adSecs = it.filter { c -> c.isDigit() }.take(2) })
@@ -467,8 +465,8 @@ fun AdsTab() {
                         if (u1.isNotBlank() && !okUrl(u1)) { ctx.toast("الرابط الأول مش صحيح: لازم يبدأ بـ https:// وبدون مسافات"); return@launch }
                         if (u2.isNotBlank() && !okUrl(u2)) { ctx.toast("الرابط الثاني مش صحيح: لازم يبدأ بـ https:// وبدون مسافات"); return@launch }
                         val l = mutableListOf<Map<String, Any?>>()
-                        if (u1.isNotBlank()) l.add(mapOf("url" to u1, "countries" to c1))
-                        if (u2.isNotBlank()) l.add(mapOf("url" to u2, "countries" to c2))
+                        if (u1.isNotBlank()) l.add(mapOf("url" to u1, "countries" to ""))
+                        if (u2.isNotBlank()) l.add(mapOf("url" to u2, "countries" to ""))
                         val sealed = Seal.seal("support", mapOf("enabled" to en, "links" to l, "gapMin" to (gapMin.toIntOrNull() ?: 30).coerceIn(0, 1440), "titleHrs" to (titleHrs.toIntOrNull() ?: 12).coerceIn(0, 168), "adSecs" to (adSecs.toIntOrNull() ?: 5).coerceIn(2, 15))) ?: throw IllegalStateException("no key")
                         Repo.db.collection("config").document("support").set(mapOf("_c" to sealed)).await()
                         ctx.toast("تم الحفظ")

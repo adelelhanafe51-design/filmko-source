@@ -197,7 +197,7 @@ fun SupportHost() {
             androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().graphicsLayer { alpha = clAlpha }.background(androidx.compose.ui.graphics.Color(0xE6000000)), contentAlignment = androidx.compose.ui.Alignment.Center) {
               androidx.compose.foundation.layout.Box(
                 Modifier.widthIn(max = 340.dp).fillMaxWidth(0.68f).fillMaxHeight(0.55f).graphicsLayer { scaleX = clScale; scaleY = clScale }
-                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).background(androidx.compose.ui.graphics.Color(0xFF15151C)).border(1.5.dp, androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.Color(0xFF8E7CFF), androidx.compose.ui.graphics.Color(0xFF3DDCFF), androidx.compose.ui.graphics.Color(0xFFFF7AC6))), androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).background(C.Card).border(1.5.dp, C.BrandBrush, androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
               ) {
                 androidx.compose.ui.viewinterop.AndroidView(
                     modifier = Modifier.fillMaxSize(),
@@ -208,7 +208,7 @@ fun SupportHost() {
                             settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                             settings.loadWithOverviewMode = true; settings.useWideViewPort = true
                             settings.javaScriptCanOpenWindowsAutomatically = false
-                            setBackgroundColor(android.graphics.Color.parseColor("#15151C"))
+                            setBackgroundColor(android.graphics.Color.parseColor("#161616"))
                             webViewClient = object : android.webkit.WebViewClient() {
                                 // داخل الإطار بس: ما نسيبش الصفحة تفتح تطبيقات أو روابط خارجية
                                 override fun onPageFinished(v: android.webkit.WebView?, u: String?) { if (!failed) shown = true }
@@ -222,7 +222,7 @@ fun SupportHost() {
                     },
                     onRelease = { w -> w.stopLoading(); w.postDelayed({ w.destroy() }, 600L) }
                 )
-                if (shown && total > 0) androidx.compose.material3.LinearProgressIndicator(progress = { (1f - (left.coerceAtLeast(0).toFloat() / total)).coerceIn(0f, 1f) }, modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter).fillMaxWidth().height(4.dp), color = androidx.compose.ui.graphics.Color(0xFF3DDCFF), trackColor = androidx.compose.ui.graphics.Color(0x33FFFFFF))
+                if (shown && total > 0) androidx.compose.material3.LinearProgressIndicator(progress = { (1f - (left.coerceAtLeast(0).toFloat() / total)).coerceIn(0f, 1f) }, modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter).fillMaxWidth().height(4.dp), color = C.Green, trackColor = C.Border)
                 if (!shown) androidx.compose.material3.CircularProgressIndicator(Modifier.align(androidx.compose.ui.Alignment.Center).size(34.dp), color = androidx.compose.ui.graphics.Color.White, strokeWidth = 3.dp)
                 androidx.compose.foundation.layout.Box(Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(10.dp)) {
                     if (left > 0) Text("$left", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp,
