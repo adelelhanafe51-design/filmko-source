@@ -245,8 +245,9 @@ object SupportChat {
         if (reg != null) return
         reg = Repo.db.collection("adminsupport").document("main").collection("msgs").orderBy("at").limitToLast(200)
             .addSnapshotListener(kotlinx.coroutines.Dispatchers.IO.asExecutor(), com.google.firebase.firestore.MetadataChanges.INCLUDE) { qs, e ->
-                if (e != null) { err.value = "تعذر قراءة المحادثة"; return@addSnapshotListener }
+                if (e != null) { err.value = "بنعيد الاتصال بالمحادثة…"; offline.value = true; reg?.remove(); reg = null; kotlinx.coroutines.GlobalScope.launch { kotlinx.coroutines.delay(6000); listen() }; return@addSnapshotListener }
                 offline.value = qs?.metadata?.isFromCache == true
+                if (!offline.value) err.value = ""
                 val l = qs?.documents?.map { d ->
                     val m = Seal.open(d.id, d.data ?: emptyMap())
                     Msg(d.id, (m["from"] as? String).orEmpty(), (m["text"] as? String).orEmpty(), (m["at"] as? Number)?.toLong() ?: 0L, m["diag"] == true, attsOf(m), m["card"] as? Map<String, Any?>, (m["confirm"] as? String).orEmpty())
@@ -262,6 +263,41 @@ object SupportChat {
             it.atts.forEach { a -> kotlinx.coroutines.GlobalScope.launch { deleteAtt(a.path) } }
         }
     }
+    // ---------------- طابور الإرسال: رسالة نصية ماتبعتتش بتتحفظ على الجهاز وتتبعت لوحدها أول ما الاتصال يرجع
+    private const val QK = "sp_queue"
+    private val qLock = Any()
+    fun queueAdd(text: String, diag: Boolean) = synchronized(qLock) {
+        val a = try { JSONArray(Repo.prefs.getString(QK, "[]")) } catch (_: Exception) { JSONArray() }
+        a.put(JSONObject().put("t", text).put("d", diag).put("at", System.currentTimeMillis()))
+        Repo.prefs.edit().putString(QK, a.toString()).apply()
+    }
+    fun queueSize(): Int = synchronized(qLock) { try { JSONArray(Repo.prefs.getString(QK, "[]")).length() } catch (_: Exception) { 0 } }
+    /** يبعت الطابور بالترتيب. بيرجّع النصوص اللي اتبعتت. بيقف عند أول فشل. */
+    suspend fun flushQueue(emergency: Boolean): List<String> {
+        val sent = ArrayList<String>()
+        while (true) {
+            val first = synchronized(qLock) { try { JSONArray(Repo.prefs.getString(QK, "[]")).optJSONObject(0) } catch (_: Exception) { null } } ?: break
+            val body = first.optString("t"); val dg = first.optBoolean("d")
+            val ok = try {
+                kotlinx.coroutines.withTimeout(20_000L) {
+                    if (emergency) Rest.send(body, dg) else {
+                        val id = sendFs(body, dg)
+                        if (link.containsMatchIn(body)) push("match", id)
+                        true
+                    }
+                }
+            } catch (_: Throwable) { false }
+            if (!ok) break
+            synchronized(qLock) {
+                val a = try { JSONArray(Repo.prefs.getString(QK, "[]")) } catch (_: Exception) { JSONArray() }
+                val n = JSONArray(); for (i in 1 until a.length()) n.put(a.get(i))
+                Repo.prefs.edit().putString(QK, n.toString()).apply()
+            }
+            sent.add(body)
+        }
+        return sent
+    }
+
     suspend fun sendFs(text: String, diag: Boolean, atts: List<Att> = emptyList(), from: String = "admin", confirm: String = ""): String {
         val col = Repo.db.collection("adminsupport").document("main")
         val now = System.currentTimeMillis()
@@ -377,6 +413,9 @@ object SupportChat {
     }
 }
 
+private suspend fun full0(body: String, dg: Boolean, ctx: android.content.Context, emergency: Boolean): String =
+    if (dg) body + "\n\n--- تشخيص ---\n" + SupportChat.diagnostics(ctx, emergency) else body
+
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun SupportChatScreen(emergency: Boolean = false, onBack: (() -> Unit)? = null) {
@@ -390,6 +429,16 @@ fun SupportChatScreen(emergency: Boolean = false, onBack: (() -> Unit)? = null) 
     var hasTok by remember { mutableStateOf(!emergency || SupportChat.Rest.ready()) }
     var busy by remember { mutableStateOf(false) }
     val pending = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    // إعادة إرسال الطابور تلقائيًا كل 15 ثانية طول ما الشاشة مفتوحة
+    androidx.compose.runtime.LaunchedEffect(emergency) {
+        while (true) {
+            if (SupportChat.queueSize() > 0) {
+                val sent = try { SupportChat.flushQueue(emergency) } catch (_: Throwable) { emptyList() }
+                if (sent.isNotEmpty()) { pending.clear(); ctx.toast("اتبعتت الرسائل المحفوظة") }
+            }
+            kotlinx.coroutines.delay(15_000L)
+        }
+    }
     val picked = remember { androidx.compose.runtime.mutableStateListOf<Triple<String, String, ByteArray>>() }
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents()) { uris ->
         scope.launch {
@@ -482,7 +531,7 @@ fun SupportChatScreen(emergency: Boolean = false, onBack: (() -> Unit)? = null) 
             }
         }
         if (err.isNotBlank()) Text(err, color = C.Red, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp))
-        if (offline && !emergency) Text("مش متصل بالسيرفر دلوقتي: اللي ظاهر محفوظ على الموبايل وممكن يكون قديم", color = C.Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp))
+        if (offline && !emergency) Text("بنحاول نتصل بالسيرفر… اللي ظاهر محفوظ على الموبايل، ورسائلك هتتبعت لوحدها", color = C.Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp))
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), reverseLayout = true) {
             items(pending.reversed(), key = { "p" + it.hashCode() + pending.indexOf(it) }) { p ->
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
@@ -553,8 +602,8 @@ fun SupportChatScreen(emergency: Boolean = false, onBack: (() -> Unit)? = null) 
                 try {
                     val full = if (dg) body + "\n\n--- تشخيص ---\n" + SupportChat.diagnostics(ctx, emergency) else body
                     val ups = files.map { f -> SupportChat.upload(f.first, f.second, f.third) ?: throw IllegalStateException("upload") }
-                    ok = if (emergency) SupportChat.Rest.send(full, dg) else {
-                        val id = SupportChat.sendFs(full, dg, ups)
+                    ok = if (emergency) kotlinx.coroutines.withTimeout(25_000L) { SupportChat.Rest.send(full, dg) } else {
+                        val id = kotlinx.coroutines.withTimeout(25_000L) { SupportChat.sendFs(full, dg, ups) }
                         // تأكيد استلام فوري (مرة كل 3 دقايق على الأكتر)، الرد الكامل بييجي بعد كده
                         val nowMs = System.currentTimeMillis()
                         if (nowMs - Repo.prefs.getLong("sp_ack", 0L) > 180_000L) { Repo.prefs.edit().putLong("sp_ack", nowMs).apply(); try { SupportChat.sendFs("✓ وصلت رسالتك. هرد عليك خلال دقايق.", false, emptyList(), "system") } catch (_: Exception) {} }
@@ -563,8 +612,13 @@ fun SupportChatScreen(emergency: Boolean = false, onBack: (() -> Unit)? = null) 
                         true
                     }
                 } catch (e: Exception) { }
-                pending.remove(shown)
-                if (!ok) { text = body; picked.addAll(files); ctx.toast("تعذر الإرسال، اتحفظت رسالتك") }
+                if (!ok && files.isEmpty() && body.isNotBlank()) {
+                    SupportChat.queueAdd(full0(body, dg, ctx, emergency), dg)   // اتحفظت وهتتبعت لوحدها
+                    ctx.toast("مفيش اتصال دلوقتي. رسالتك محفوظة وهتتبعت لوحدها أول ما الاتصال يرجع")
+                } else {
+                    pending.remove(shown)
+                    if (!ok) { text = body; picked.addAll(files); ctx.toast("الرسالة فيها مرفقات ومتبعتتش. اتحفظت عندك، جرّب تاني") }
+                }
                 busy = false
             }
         })

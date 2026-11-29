@@ -5,9 +5,11 @@ import android.content.Intent
 import android.net.Uri
 import android.telephony.TelephonyManager
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Arrangement
@@ -115,6 +117,7 @@ object Support {
         return true
     }
 
+    fun noteFail() { DevLog.bump("adFail") }
     fun noteShown() { DevLog.bump("adInterstitial") }
 
     fun open(ctx: Context) {
@@ -131,15 +134,28 @@ fun SupportHost() {
     val r by Support.req.collectAsState()
     val cur = r ?: return
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    var phase by androidx.compose.runtime.remember(cur) { androidx.compose.runtime.mutableStateOf(0) } // 0 بطاقة، 1 إعلان
+    var phase by androidx.compose.runtime.remember(cur) { androidx.compose.runtime.mutableStateOf(1) } // الإعلان فورًا جوه التطبيق
     val adSecs = Support.secs("adSecs", 5)
     var left by androidx.compose.runtime.remember(cur) { androidx.compose.runtime.mutableStateOf(adSecs) }
     var shown by androidx.compose.runtime.remember(cur) { androidx.compose.runtime.mutableStateOf(false) }
     val url = remember(cur) { Support.link(ctx) }
     fun done() { if (Support.req.value === cur) { Support.req.value = null; cur.go() } }
-    androidx.compose.runtime.LaunchedEffect(phase) {
-        if (phase == 0) { kotlinx.coroutines.delay(Support.secs("cardSecs", 3) * 1000L); if (url.isBlank()) done() else phase = 1 }   // البطاقة تكمل لوحدها
-        else { var w = 0; while (!shown && w < 4) { kotlinx.coroutines.delay(1000); w++ }; while (left > -3) { kotlinx.coroutines.delay(1000); left -= 1 }; Support.noteShown(); done() }   // الإعلان يقفل لوحده بعد 8 ث (زر ✕ من الخامسة)
+    var tries by androidx.compose.runtime.remember(cur) { androidx.compose.runtime.mutableStateOf(0) }
+    var failed by androidx.compose.runtime.remember(cur) { androidx.compose.runtime.mutableStateOf(false) }
+    val wv = androidx.compose.runtime.remember(cur) { arrayOfNulls<android.webkit.WebView>(1) }
+    // الإعلان لازم يتحمّل ويظهر فعلًا، وبعدها العد الكامل. لو فشل: محاولة تانية، ولو فشل برضه (رابط ميت / مفيش نت) نعدّي المشاهد بعد مهلة أطول.
+    androidx.compose.runtime.LaunchedEffect(cur) {
+        if (url.isBlank()) { done(); return@LaunchedEffect }
+        var w = 0
+        while (!shown) {
+            kotlinx.coroutines.delay(1000); w++
+            if (failed || w >= 12) {
+                if (tries == 0) { tries = 1; failed = false; w = 0; wv[0]?.loadUrl(url) }
+                else { kotlinx.coroutines.delay(5000); Support.noteFail(); done(); return@LaunchedEffect }
+            }
+        }
+        while (left > -3) { kotlinx.coroutines.delay(1000); left -= 1 }
+        Support.noteShown(); done()
     }
     val noBack = androidx.compose.ui.window.DialogProperties(
         dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
@@ -165,7 +181,11 @@ fun SupportHost() {
                 }
             }
         } else {
-            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xE6000000)), contentAlignment = androidx.compose.ui.Alignment.Center) {
+              androidx.compose.foundation.layout.Box(
+                Modifier.widthIn(max = 560.dp).fillMaxWidth(0.94f).fillMaxHeight(0.9f)
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp)).background(androidx.compose.ui.graphics.Color.Black)
+              ) {
                 androidx.compose.ui.viewinterop.AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { c ->
@@ -174,10 +194,12 @@ fun SupportHost() {
                             settings.domStorageEnabled = true
                             webViewClient = object : android.webkit.WebViewClient() {
                                 // داخل الإطار بس: ما نسيبش الصفحة تفتح تطبيقات أو روابط خارجية
-                                override fun onPageFinished(v: android.webkit.WebView?, u: String?) { shown = true }
+                                override fun onPageFinished(v: android.webkit.WebView?, u: String?) { if (!failed) shown = true }
+                                override fun onReceivedError(v: android.webkit.WebView?, rq: android.webkit.WebResourceRequest?, e: android.webkit.WebResourceError?) { if (rq?.isForMainFrame == true) failed = true }
                                 override fun shouldOverrideUrlLoading(v: android.webkit.WebView?, rq: android.webkit.WebResourceRequest?): Boolean =
                                     rq?.url?.scheme?.startsWith("http") != true
                             }
+                            wv[0] = this
                             loadUrl(url)
                         }
                     },
@@ -190,6 +212,7 @@ fun SupportHost() {
                         modifier = Modifier.background(androidx.compose.ui.graphics.Color(0x99000000), androidx.compose.foundation.shape.CircleShape)
                             .androidx_click { Support.noteShown(); done() }.padding(horizontal = 14.dp, vertical = 8.dp))
                 }
+              }
             }
         }
     }
