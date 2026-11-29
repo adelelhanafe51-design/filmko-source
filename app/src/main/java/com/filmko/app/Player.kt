@@ -165,6 +165,7 @@ fun PlayerBody(t: Title, ep: Episode?, eps: List<Episode>, nav: Nav) {
     val ui = remember { PlayerUi() }
     val autoRetries = remember { intArrayOf(0) }
     val prefetchedNext = remember { booleanArrayOf(false) }
+    val midShown = remember(key) { booleanArrayOf(false) }
 
     var webReady by remember { mutableStateOf(false) }
     val coverImg = (ep?.thumb?.takeIf { it.isNotBlank() } ?: t.poster)
@@ -252,6 +253,11 @@ fun PlayerBody(t: Title, ep: Episode?, eps: List<Episode>, nav: Nav) {
             ui.pos = p
             ui.dur = if (d > 0) d else 0L
             ui.buffered = exo.bufferedPosition
+            if (d > 0 && p > d * 0.5 && !midShown[0] && exo.isPlaying) {
+                midShown[0] = true
+                exo.pause()
+                if (!Support.midGate(ctx, t.id) { exo.play() }) exo.play()
+            }
             val n = nextState.value
             if (n != null && !prefetchedNext[0] && d > 0 && p > d * 0.6) {
                 prefetchedNext[0] = true
@@ -726,7 +732,7 @@ fun DownloadItem(t: Title, ep: Episode?, q: Quality, rawUrl: String) {
         onStart = {
             val needPerm = Build.VERSION.SDK_INT <= 28 &&
                 ContextCompat.checkSelfPermission(ctx, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
-            Support.gate(ctx) { if (needPerm) permLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) else doStart() }
+            Support.gate(ctx, t.id, dl = true) { if (needPerm) permLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) else doStart() }
         },
         onOpen = {
             try {

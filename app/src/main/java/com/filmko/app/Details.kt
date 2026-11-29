@@ -139,13 +139,13 @@ fun DetailsBody(t: Title, all: List<Title>, nav: Nav) {
                             BrandBar((t.rating / 10.0).toFloat(), Modifier.fillMaxWidth())
                         }
                         if (!t.isSeries) {
-                            BrandButton("تشغيل", { run { nav.push(Screen.Play(t.id, null)) } }, icon = FIcons.Play, h = 46.dp)
+                            BrandButton("تشغيل", { run { Support.gate(ctx, t.id) { nav.push(Screen.Play(t.id, null)) } } }, icon = FIcons.Play, h = 46.dp)
                         } else if (lastId != null && eps.any { it.id == lastId }) {
                             // كمّل من آخر حلقة وصل لها
-                            BrandButton("متابعة المشاهدة", { run { nav.push(Screen.Play(t.id, lastId)) } }, icon = FIcons.Play, h = 46.dp)
+                            BrandButton("متابعة المشاهدة", { run { Support.gate(ctx, t.id) { nav.push(Screen.Play(t.id, lastId)) } } }, icon = FIcons.Play, h = 46.dp)
                         } else if (eps.isNotEmpty()) {
                             // أول مرة: تشغيل أول حلقة من أول موسم مباشرة من فوق (eps مرتبة بالموسم ثم الحلقة)
-                            BrandButton("تشغيل", { run { nav.push(Screen.Play(t.id, eps.first().id)) } }, icon = FIcons.Play, h = 46.dp)
+                            BrandButton("تشغيل", { run { Support.gate(ctx, t.id) { nav.push(Screen.Play(t.id, eps.first().id)) } } }, icon = FIcons.Play, h = 46.dp)
                         }
                     }
                 }
@@ -171,7 +171,7 @@ fun DetailsBody(t: Title, all: List<Title>, nav: Nav) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("الممثلون", fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        t.cast.forEachIndexed { i, n -> TagChip(n) { nav.push(Screen.Actor(n, t.castIds.getOrNull(i) ?: 0L)) } }
+                        t.cast.forEachIndexed { i, n -> CastChip(n, t.castIds.getOrNull(i) ?: 0L) { nav.push(Screen.Actor(n, t.castIds.getOrNull(i) ?: 0L)) } }
                     }
                 }
             }
@@ -192,7 +192,7 @@ fun DetailsBody(t: Title, all: List<Title>, nav: Nav) {
                 items(eps.filter { it.season == season }, key = { it.id }) { e ->
                     Row(
                         Modifier.fillMaxWidth().tvFocus(RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)).background(C.Card)
-                            .clickable { run { nav.push(Screen.Play(t.id, e.id)) } }.padding(8.dp),
+                            .clickable { run { Support.gate(ctx, t.id) { nav.push(Screen.Play(t.id, e.id)) } } }.padding(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val ectx = LocalContext.current
@@ -249,7 +249,11 @@ fun ActorScreen(name: String, id: Long, nav: Nav) {
     }
     Column(Modifier.fillMaxSize()) {
         TopBar(info?.name ?: name, nav.pop)
+        // الكارت بيتحط فوق العناصر بعد التحميل، فنرجّع الصفحة لأولها كل ما يظهر
+        val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+        LaunchedEffect(info != null) { gridState.scrollToItem(0) }
         LazyVerticalGrid(
+            state = gridState,
             columns = GridCells.Adaptive(si.cell), contentPadding = PaddingValues(si.pad),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -310,5 +314,38 @@ fun WebScreen(url: String, nav: Nav) {
             },
             modifier = Modifier.weight(1f).fillMaxWidth()
         )
+    }
+}
+
+
+private object ActorPhotos {
+    private val cache = java.util.concurrent.ConcurrentHashMap<Long, String>()
+    suspend fun get(id: Long): String {
+        if (id <= 0) return ""
+        cache[id]?.let { return it }
+        val u = try { Repo.db.collection("actors").document(id.toString()).get().await().getString("photo") ?: "" } catch (_: Throwable) { "" }
+        cache[id] = u
+        return u
+    }
+}
+
+/** شريحة ممثل: صورة دائرية صغيرة (تتحمل كسول ومتخزنة) قبل الاسم، وبديلها الحرف الأول. */
+@Composable
+private fun CastChip(name: String, id: Long, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    val photo by androidx.compose.runtime.produceState("", id) { value = ActorPhotos.get(id) }
+    Row(
+        Modifier.clip(shape).background(C.Card2).border(1.dp, C.Border, shape)
+            .clickable(onClick = onClick).padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(28.dp).clip(androidx.compose.foundation.shape.CircleShape).background(C.Card), contentAlignment = Alignment.Center) {
+            Text(name.trim().take(1), fontSize = 13.sp, color = C.Muted)
+            if (photo.isNotBlank()) AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current).data(photo).size(84, 84).crossfade(true).build(),
+                contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
+            )
+        }
+        Text(name, fontSize = 13.sp)
     }
 }

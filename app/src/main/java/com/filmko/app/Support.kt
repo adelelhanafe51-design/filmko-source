@@ -5,11 +5,19 @@ import android.content.Intent
 import android.net.Uri
 import android.telephony.TelephonyManager
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
@@ -36,11 +44,11 @@ import java.util.Locale
  */
 object Support {
     val cfg = MutableStateFlow<Map<String, Any?>>(emptyMap())
-    class Req(val go: () -> Unit)
+    class Req(val go: () -> Unit, val mid: Boolean = false, val dl: Boolean = false)
     val req = MutableStateFlow<Req?>(null)
     @Volatile private var watching = false
 
-    const val GAP_MS = 4 * 3600_000L        // أقل فاصل بين طلبين
+    const val GAP_MS = 30 * 60_000L           // أقل فاصل بين طلبين
     const val REWARD_MS = 3 * 3600_000L     // مدة «بدون طلب دعم» بعد الضغط
 
     fun watch() {
@@ -77,19 +85,36 @@ object Support {
 
     fun due(ctx: Context): Boolean {
         if (cfg.value["enabled"] != true || link(ctx).isBlank() || Ctl.adsOff || Repo.isAdmin.value) return false
-        if (!firstRunOk()) return false
         val now = System.currentTimeMillis()
         if (now < p().getLong("sup_until", 0L)) return false
         return now - p().getLong("sup_last", 0L) >= GAP_MS
     }
 
     /** يشتغل عند ضغط التحميل أو التشغيل. لو مش وقته بيكمل علطول من غير أي نافذة. */
-    fun gate(ctx: Context, go: () -> Unit) {
-        if (!due(ctx) || req.value != null) { go(); return }
-        p().edit().putLong("sup_last", System.currentTimeMillis()).apply()
+    const val TITLE_GAP_MS = 12 * 3600_000L  // نفس العنوان: مرة لكل مرحلة كل 12 ساعة
+    private fun titleOk(kind: String, titleId: String): Boolean =
+        System.currentTimeMillis() - p().getLong("sup_${kind}_$titleId", 0L) >= TITLE_GAP_MS
+
+    /** عند فتح العنوان (تشغيل أو تحميل). مرة لكل عنوان كل 12 ساعة. المتابعة تشتغل دايمًا. */
+    fun gate(ctx: Context, titleId: String = "", dl: Boolean = false, go: () -> Unit) {
+        if (!due(ctx) || req.value != null || (titleId.isNotEmpty() && !titleOk("s", titleId))) { go(); return }
+        p().edit().putLong("sup_last", System.currentTimeMillis()).putLong("sup_s_$titleId", System.currentTimeMillis()).apply()
         DevLog.bump("supportShown")
-        req.value = Req(go)
+        req.value = Req(go, dl = dl)
     }
+
+    fun secs(key: String, def: Int): Int = ((cfg.value[key] as? Number)?.toInt() ?: def).coerceIn(2, 15)
+
+    /** منتصف الفيلم: يرجّع true لو عرض البطاقة (المشغل يكون وقف، و go بتكمّله). مرة لكل عنوان كل 12 ساعة. */
+    fun midGate(ctx: Context, titleId: String, go: () -> Unit): Boolean {
+        if (!due(ctx) || req.value != null || !titleOk("m", titleId)) return false
+        p().edit().putLong("sup_last", System.currentTimeMillis()).putLong("sup_m_$titleId", System.currentTimeMillis()).apply()
+        DevLog.bump("supportShownMid")
+        req.value = Req(go, mid = true)
+        return true
+    }
+
+    fun noteShown() { DevLog.bump("adInterstitial") }
 
     fun open(ctx: Context) {
         val u = link(ctx)
@@ -105,22 +130,66 @@ fun SupportHost() {
     val r by Support.req.collectAsState()
     val cur = r ?: return
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    var phase by androidx.compose.runtime.remember(cur) { androidx.compose.runtime.mutableStateOf(0) } // 0 بطاقة، 1 إعلان
+    val adSecs = Support.secs("adSecs", 5)
+    var left by androidx.compose.runtime.remember(cur) { androidx.compose.runtime.mutableStateOf(adSecs) }
+    val url = remember(cur) { Support.link(ctx) }
     fun done() { if (Support.req.value === cur) { Support.req.value = null; cur.go() } }
-    androidx.compose.ui.window.Dialog(onDismissRequest = { done() }) {
-        Column(
-            Modifier.fillMaxWidth()
-                .background(C.Card, androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text("ادعمنا ❤", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            Text("لو الخدمة عجبتك، افتح رابط الدعم (اختياري). مش هنطلب منك تاني قبل 3 ساعات.", color = C.Muted, fontSize = 13.sp)
-            Button(
-                onClick = { Support.open(ctx); done() },
-                modifier = Modifier.fillMaxWidth().height(46.dp),
-                colors = ButtonDefaults.buttonColors()
-            ) { Text("ادعمنا") }
-            TextButton(onClick = { done() }, modifier = Modifier.fillMaxWidth()) { Text("متابعة", color = C.Muted) }
+    androidx.compose.runtime.LaunchedEffect(phase) {
+        if (phase == 0) { kotlinx.coroutines.delay(Support.secs("cardSecs", 3) * 1000L); if (url.isBlank()) done() else phase = 1 }   // البطاقة تكمل لوحدها
+        else { while (left > -3) { kotlinx.coroutines.delay(1000); left -= 1 }; Support.noteShown(); done() }   // الإعلان يقفل لوحده بعد 8 ث (زر ✕ من الخامسة)
+    }
+    val noBack = androidx.compose.ui.window.DialogProperties(
+        dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    androidx.compose.ui.window.Dialog(onDismissRequest = { }, properties = noBack) {
+        if (phase == 0) {
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xCC000000)), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                Column(
+                    Modifier.widthIn(max = 400.dp).fillMaxWidth(0.88f)
+                        .heightIn(max = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp * 0.92f)
+                        .background(C.Card, androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+                        .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                        .padding(if (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 420) 14.dp else 22.dp),
+                    horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(if (cur.mid) "استراحة قصيرة" else "قبل ما نبدأ", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                    Text("Filmko مجاني بفضل دعمكم. إعلان قصير وبعدها تكمّل.", color = C.Muted, fontSize = 13.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Button(
+                        onClick = { if (url.isBlank()) done() else phase = 1 },
+                        modifier = Modifier.fillMaxWidth().height(50.dp), colors = ButtonDefaults.buttonColors()
+                    ) { Text(if (cur.dl) "متابعة التحميل" else if (cur.mid) "متابعة المشاهدة" else "كمّل", fontWeight = FontWeight.Bold) }
+                }
+            }
+        } else {
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
+                androidx.compose.ui.viewinterop.AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { c ->
+                        android.webkit.WebView(c).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            webViewClient = object : android.webkit.WebViewClient() {
+                                // داخل الإطار بس: ما نسيبش الصفحة تفتح تطبيقات أو روابط خارجية
+                                override fun shouldOverrideUrlLoading(v: android.webkit.WebView?, rq: android.webkit.WebResourceRequest?): Boolean =
+                                    rq?.url?.scheme?.startsWith("http") != true
+                            }
+                            loadUrl(url)
+                        }
+                    },
+                    onRelease = { it.destroy() }
+                )
+                androidx.compose.foundation.layout.Box(Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(16.dp)) {
+                    if (left > 0) Text("$left", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp,
+                        modifier = Modifier.background(androidx.compose.ui.graphics.Color(0x99000000), androidx.compose.foundation.shape.CircleShape).padding(horizontal = 14.dp, vertical = 8.dp))
+                    else Text("✕", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp,
+                        modifier = Modifier.background(androidx.compose.ui.graphics.Color(0x99000000), androidx.compose.foundation.shape.CircleShape)
+                            .androidx_click { Support.noteShown(); done() }.padding(horizontal = 14.dp, vertical = 8.dp))
+                }
+            }
         }
     }
 }
+
+private fun Modifier.androidx_click(f: () -> Unit): Modifier = this.clickable(onClick = f)
