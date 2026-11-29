@@ -60,8 +60,8 @@ class HomeOpts(private val c: Map<String, Any?>) {
     val slider = b("hmSlider", true)
     val auto = b("hmAuto", true)
     val secs = i("hmSecs", 5, 2, 20)
-    val perSec = i("hmPer", 1, 1, 4)
-    val max = i("hmMax", 8, 1, 16)
+    val perSec = i("hmPer", 2, 1, 2)
+    val max = i("hmMax", 6, 1, 8)
     val badges = b("hmBadges", true)
     val tint = b("hmTint", true)
     val story = b("hmStory", true)
@@ -83,7 +83,16 @@ class HomeOpts(private val c: Map<String, Any?>) {
         val rr = ArrayList<Title>()
         for (n in 0 until perSec) per.forEach { lst -> lst.getOrNull(n)?.let { rr.add(it) } }
         val pins = pinned.mapNotNull { id -> sorted.firstOrNull { it.id == id } }.filter { it.id !in excluded }
-        return (pins + rr).distinctBy { it.id }.take(max)
+        // لو الأقسام مش مليانة (مثلًا الأفلام العربي بس منشورة) نكمّل بأحدث الأعمال من كله لحد العدد الأقصى، فالسلايدر يفضل بيلف
+        val first = (pins + rr).distinctBy { it.id }
+        val cnt = HashMap<String, Int>(); first.forEach { cnt[it.section] = (cnt[it.section] ?: 0) + 1 }
+        val fill = ArrayList<Title>()
+        for (t in pool) {
+            if (t.section in hidden || t.section in sliderHide || first.any { it.id == t.id }) continue
+            if ((cnt[t.section] ?: 0) >= perSec) continue
+            cnt[t.section] = (cnt[t.section] ?: 0) + 1; fill.add(t)
+        }
+        return (first + fill).distinctBy { it.id }.take(max)
     }
 }
 
