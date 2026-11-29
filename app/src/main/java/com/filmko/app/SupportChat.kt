@@ -245,7 +245,7 @@ object SupportChat {
         if (reg != null) return
         reg = Repo.db.collection("adminsupport").document("main").collection("msgs").orderBy("at").limitToLast(200)
             .addSnapshotListener(kotlinx.coroutines.Dispatchers.IO.asExecutor(), com.google.firebase.firestore.MetadataChanges.INCLUDE) { qs, e ->
-                if (e != null) { err.value = "بنعيد الاتصال بالمحادثة…"; offline.value = true; reg?.remove(); reg = null; kotlinx.coroutines.GlobalScope.launch { kotlinx.coroutines.delay(6000); listen() }; return@addSnapshotListener }
+                if (e != null) { offline.value = true; reg?.remove(); reg = null; kotlinx.coroutines.GlobalScope.launch { kotlinx.coroutines.delay(6000); listen() }; return@addSnapshotListener }
                 offline.value = qs?.metadata?.isFromCache == true
                 if (!offline.value) err.value = ""
                 val l = qs?.documents?.map { d ->
@@ -279,13 +279,15 @@ object SupportChat {
             val first = synchronized(qLock) { try { JSONArray(Repo.prefs.getString(QK, "[]")).optJSONObject(0) } catch (_: Exception) { null } } ?: break
             val body = first.optString("t"); val dg = first.optBoolean("d")
             val ok = try {
-                kotlinx.coroutines.withTimeout(20_000L) {
-                    if (emergency) Rest.send(body, dg) else {
-                        val id = sendFs(body, dg)
-                        if (link.containsMatchIn(body)) push("match", id)
-                        true
+                try {
+                    kotlinx.coroutines.withTimeout(20_000L) {
+                        if (emergency) Rest.send(body, dg) else {
+                            val id = sendFs(body, dg)
+                            if (link.containsMatchIn(body)) push("match", id)
+                            true
+                        }
                     }
-                }
+                } catch (_: Throwable) { !emergency && Rest.useAuthToken() && Rest.send(body, dg) }   // نفس الرسالة عبر HTTPS لو القناة العادية مقفولة
             } catch (_: Throwable) { false }
             if (!ok) break
             synchronized(qLock) {
@@ -327,11 +329,16 @@ object SupportChat {
     // ---------------- الطوارئ بدون توكن: دخول Firebase Auth بالرقم السري عبر REST، وقراءة/كتابة نفس مستندات المحادثة المختومة
     object Rest {
         @Volatile var pass: String = ""            // في الذاكرة بس، مش بيتخزن
+        @Volatile var ext: String = ""            // توكن دخول Firebase الحالي (لما اتصال gRPC مقفول والـHTTPS شغال)
         @Volatile private var idTok = ""
         @Volatile private var exp = 0L
         private fun opts() = DbSwitch.app(Repo.appCtx).options
         private fun base() = "https://firestore.googleapis.com/v1/projects/${opts().projectId}/databases/(default)/documents/"
-        fun ready() = idTok.isNotBlank() && System.currentTimeMillis() < exp
+        fun ready() = ext.isNotBlank() || (idTok.isNotBlank() && System.currentTimeMillis() < exp)
+        suspend fun useAuthToken(): Boolean {
+            ext = try { Repo.auth.currentUser?.getIdToken(false)?.await()?.token.orEmpty() } catch (_: Throwable) { "" }
+            return ext.isNotBlank()
+        }
         suspend fun signIn(pin: String): Boolean {
             if (pin.isBlank()) return false
             val body = JSONObject().put("email", Repo.ADMIN_EMAIL).put("password", Repo.PREFIX + pin.trim()).put("returnSecureToken", true).toString()
@@ -342,11 +349,11 @@ object SupportChat {
             pass = pin.trim(); err.value = ""
             return idTok.isNotBlank()
         }
-        private fun h() = mapOf("Authorization" to "Bearer $idTok")
+        private fun h() = mapOf("Authorization" to "Bearer ${if (ext.isNotBlank()) ext else idTok}")
         suspend fun load(): Boolean {
             if (!ready() && !signIn(pass)) return Cf.load(pass)   // Firebase مش متاح: القناة الثالثة (Cloudflare)
             val r = Http.call("GET", base() + "adminsupport/main/msgs?pageSize=200&orderBy=at%20desc", h())
-            if (r.code !in 200..299) { if (r.code == 401 || r.code == 403) exp = 0L; return Cf.load(pass) }
+            if (r.code !in 200..299) { if (r.code == 401 || r.code == 403) { exp = 0L; ext = "" }; return Cf.load(pass) }
             val docs = JSONObject(r.body).optJSONArray("documents") ?: JSONArray()
             val out = (0 until docs.length()).map { i ->
                 val d = docs.getJSONObject(i); val f = d.optJSONObject("fields") ?: JSONObject()
@@ -432,6 +439,7 @@ fun SupportChatScreen(emergency: Boolean = false, onBack: (() -> Unit)? = null) 
     // إعادة إرسال الطابور تلقائيًا كل 15 ثانية طول ما الشاشة مفتوحة
     androidx.compose.runtime.LaunchedEffect(emergency) {
         while (true) {
+            if (SupportChat.offline.value && !emergency) { try { if (SupportChat.Rest.useAuthToken() && SupportChat.Rest.load()) SupportChat.offline.value = false } catch (_: Throwable) {} }
             if (SupportChat.queueSize() > 0) {
                 val sent = try { SupportChat.flushQueue(emergency) } catch (_: Throwable) { emptyList() }
                 if (sent.isNotEmpty()) { pending.clear(); ctx.toast("اتبعتت الرسائل المحفوظة") }
@@ -531,7 +539,7 @@ fun SupportChatScreen(emergency: Boolean = false, onBack: (() -> Unit)? = null) 
             }
         }
         if (err.isNotBlank()) Text(err, color = C.Red, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp))
-        if (offline && !emergency) Text("بنحاول نتصل بالسيرفر… اللي ظاهر محفوظ على الموبايل، ورسائلك هتتبعت لوحدها", color = C.Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp))
+        // لا بانرات اتصال: الشات يشتغل بصمت
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), reverseLayout = true) {
             items(pending.reversed(), key = { "p" + it.hashCode() + pending.indexOf(it) }) { p ->
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
@@ -612,9 +620,11 @@ fun SupportChatScreen(emergency: Boolean = false, onBack: (() -> Unit)? = null) 
                         true
                     }
                 } catch (e: Exception) { }
+                if (!ok && !emergency && files.isEmpty() && body.isNotBlank()) ok = try { SupportChat.Rest.useAuthToken() && SupportChat.Rest.send(full0(body, dg, ctx, emergency), dg) } catch (_: Throwable) { false }
+                if (ok) pending.remove(shown)
                 if (!ok && files.isEmpty() && body.isNotBlank()) {
                     SupportChat.queueAdd(full0(body, dg, ctx, emergency), dg)   // اتحفظت وهتتبعت لوحدها
-                    ctx.toast("مفيش اتصال دلوقتي. رسالتك محفوظة وهتتبعت لوحدها أول ما الاتصال يرجع")
+                    // بصمت: الرسالة في الطابور وتتبعت لوحدها
                 } else {
                     pending.remove(shown)
                     if (!ok) { text = body; picked.addAll(files); ctx.toast("الرسالة فيها مرفقات ومتبعتتش. اتحفظت عندك، جرّب تاني") }

@@ -238,15 +238,7 @@ fun ActorScreen(name: String, id: Long, nav: Nav) {
     val list = remember(all, name) { all.filter { it.published && it.cast.contains(name) }.byRelease() }
     // بروفايل الممثل من مستند actors/<id> (بيتكتب من السيرفر). تحميل مرة واحدة خارج خيط الواجهة، ومتخزن محليا من Firestore
     var info by remember(id) { mutableStateOf<ActorInfo?>(null) }
-    LaunchedEffect(id) {
-        if (id > 0) {
-            info = try {
-                val d = Repo.db.collection("actors").document(id.toString()).get().await()
-                if (d.exists()) ActorInfo(d.getString("name") ?: name, d.getString("photo") ?: "", d.getString("bio") ?: "",
-                    d.getString("birth") ?: "", d.getString("place") ?: "", d.getString("death") ?: "") else null
-            } catch (_: Throwable) { null }
-        }
-    }
+    LaunchedEffect(id) { if (id > 0) info = ActorRepo.info(id, name) }
     Column(Modifier.fillMaxSize()) {
         TopBar(info?.name ?: name, nav.pop)
         // الكارت بيتحط فوق العناصر بعد التحميل، فنرجّع الصفحة لأولها كل ما يظهر
@@ -319,13 +311,39 @@ fun WebScreen(url: String, nav: Nav) {
 
 
 private object ActorPhotos {
-    private val cache = java.util.concurrent.ConcurrentHashMap<Long, String>()
-    suspend fun get(id: Long): String {
-        if (id <= 0) return ""
-        cache[id]?.let { return it }
-        val u = try { Repo.db.collection("actors").document(id.toString()).get().await().getString("photo") ?: "" } catch (_: Throwable) { "" }
-        cache[id] = u
-        return u
+    suspend fun get(id: Long): String = ActorRepo.info(id, "")?.photo.orEmpty()
+}
+
+/** بروفايل الممثل: الأول من الكاش المحلي، بعدين HTTPS REST (بيشتغل حتى لو قناة Firestore العادية مقفولة)، وآخر حاجة SDK. */
+private object ActorRepo {
+    private val mem = java.util.concurrent.ConcurrentHashMap<Long, ActorInfo>()
+    private fun key(id: Long) = "actor_$id"
+    suspend fun info(id: Long, fallbackName: String): ActorInfo? {
+        if (id <= 0) return null
+        mem[id]?.let { return it }
+        // كاش محلي (يظهر فورًا)
+        val cached = try { Repo.prefs.getString(key(id), null)?.let { org.json.JSONObject(it) } } catch (_: Throwable) { null }
+        val local = cached?.let { ActorInfo(it.optString("n", fallbackName), it.optString("p"), it.optString("b"), it.optString("d"), it.optString("l"), it.optString("x")) }
+        val fresh = try { rest(id, fallbackName) ?: sdk(id, fallbackName) } catch (_: Throwable) { null }
+        val r = fresh ?: local
+        if (fresh != null) {
+            mem[id] = fresh
+            try { Repo.prefs.edit().putString(key(id), org.json.JSONObject().put("n", fresh.name).put("p", fresh.photo).put("b", fresh.bio).put("d", fresh.birth).put("l", fresh.place).put("x", fresh.death).toString()).apply() } catch (_: Throwable) {}
+        }
+        return r
+    }
+    private suspend fun rest(id: Long, nm: String): ActorInfo? {
+        val o = DbSwitch.app(Repo.appCtx).options
+        val res = Http.call("GET", "https://firestore.googleapis.com/v1/projects/${o.projectId}/databases/(default)/documents/actors/$id?key=${o.apiKey}", emptyMap())
+        if (res.code != 200) return null
+        val f = org.json.JSONObject(res.body).optJSONObject("fields") ?: return null
+        fun g(k: String) = f.optJSONObject(k)?.optString("stringValue").orEmpty()
+        return ActorInfo(g("name").ifBlank { nm }, g("photo"), g("bio"), g("birth"), g("place"), g("death"))
+    }
+    private suspend fun sdk(id: Long, nm: String): ActorInfo? {
+        val d = kotlinx.coroutines.withTimeoutOrNull(8000L) { Repo.db.collection("actors").document(id.toString()).get().await() } ?: return null
+        if (!d.exists()) return null
+        return ActorInfo(d.getString("name") ?: nm, d.getString("photo") ?: "", d.getString("bio") ?: "", d.getString("birth") ?: "", d.getString("place") ?: "", d.getString("death") ?: "")
     }
 }
 

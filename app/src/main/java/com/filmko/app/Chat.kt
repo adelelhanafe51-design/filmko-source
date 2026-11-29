@@ -106,7 +106,7 @@ object Chat {
         @Suppress("UNCHECKED_CAST") val l = (d["msgs"] as? List<Map<String, Any?>>).orEmpty()
         val out = l.mapNotNull { m ->
             val id = m["id"] as? String ?: return@mapNotNull null
-            val t = decrypt(k, m["e"] as? String ?: return@mapNotNull null, "$uid|$id") ?: return@mapNotNull null
+            val t = (m["t"] as? String) ?: decrypt(k, m["e"] as? String ?: return@mapNotNull null, "$uid|$id") ?: return@mapNotNull null
             Msg(true, t, (m["ts"] as? Number)?.toLong() ?: 0L, id)
         }.sortedBy { it.ts }
         thread.value = out
@@ -125,12 +125,10 @@ object Chat {
         val k = userKey()
         val d = hashMapOf<String, Any?>(
             "uid" to uid, "id" to id, "ts" to System.currentTimeMillis(),
-            "e" to encrypt(k, text, "$uid|$id")
+            "t" to text, "e" to encrypt(k, text, "$uid|$id")
         )
-        wrapKey()?.let { d["wk"] = it }
         DevLog.bump("chatSent")
         // المفتاح الملفوف يتكتب كمان في مستند الجهاز عشان الإدارة تقدر تفك التشفير حتى لو الإحصاءات مقفولة
-        wrapKey()?.let { w -> GhStore.submitNow("users/$uid", mapOf("wk" to w)) { } }
         GhStore.submitNow("chat/${uid}_$id", d, done)
     }
 }
@@ -258,7 +256,7 @@ fun ChatAdminTab() {
     var text by remember { mutableStateOf("") }
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
-        try { ChatAdmin.ensureKeys(); ready = true } catch (e: Exception) { ctx.toast("تعذر تجهيز مفاتيح التشفير") }
+        ready = true; try { ChatAdmin.ensureKeys() } catch (_: Exception) { }
     }
     // استيراد سريع للرسائل وإعادة رسم بالثواني وقت ما التبويب مفتوح
     LaunchedEffect(Unit) { while (true) { delay(8000); tick++ } }
@@ -269,13 +267,13 @@ fun ChatAdminTab() {
     if (uid == null) {
         val threads = rows.groupBy { it.second["uid"] as? String ?: "" }.filterKeys { it.isNotBlank() }
         Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("المحادثات (مشفّرة طرف لطرف). ابدأ محادثة من: الأجهزة ← سجل الأجهزة ← زر «رسالة».", color = C.Muted, fontSize = 12.sp)
+            Text("المحادثات (مشفّرة أثناء النقل). ابدأ محادثة من: الأجهزة ← سجل الأجهزة ← زر «رسالة».", color = C.Muted, fontSize = 12.sp)
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (threads.isEmpty()) item { Text("لا توجد رسائل واردة", color = C.Muted) }
                 items(threads.entries.toList(), key = { it.key }) { (id, l) ->
                     val k = ChatAdmin.keyOf(id, rows)
                     val last = l.maxByOrNull { (it.second["ts"] as? Number)?.toLong() ?: 0L }?.second
-                    val txt = if (k != null && last != null) Chat.decrypt(k, last["e"] as? String ?: "", "$id|${last["id"]}") else null
+                    val txt = if (last == null) null else (last["t"] as? String) ?: k?.let { Chat.decrypt(it, last["e"] as? String ?: "", "$id|${last["id"]}") }
                     Column(Modifier.fillMaxWidth().background(C.Card, RoundedCornerShape(12.dp)).clickable { ChatAdmin.target.value = id }.padding(12.dp)) {
                         Text((GhStore.doc("users/$id").getString("model") ?: GhStore.doc("users/$id").getString("device") ?: "جهاز") + " • ${id.take(8)}", fontWeight = FontWeight.SemiBold)
                         Text(txt ?: "🔒", color = C.Muted, fontSize = 12.sp, maxLines = 1)
@@ -290,13 +288,13 @@ fun ChatAdminTab() {
     val k = ChatAdmin.keyOf(uid, rows)
     val incoming = rows.filter { it.second["uid"] == uid }.mapNotNull { (_, m) ->
         val id = m["id"] as? String ?: return@mapNotNull null
-        val t = k?.let { Chat.decrypt(it, m["e"] as? String ?: "", "$uid|$id") } ?: return@mapNotNull null
+        val t = (m["t"] as? String) ?: k?.let { Chat.decrypt(it, m["e"] as? String ?: "", "$uid|$id") } ?: return@mapNotNull null
         Msg(false, t, (m["ts"] as? Number)?.toLong() ?: 0L, id)
     }
     @Suppress("UNCHECKED_CAST") val outL = (cm?.get("msgs") as? List<Map<String, Any?>>).orEmpty()
     val outgoing = outL.mapNotNull { m ->
         val id = m["id"] as? String ?: return@mapNotNull null
-        val t = k?.let { Chat.decrypt(it, m["e"] as? String ?: "", "$uid|$id") } ?: return@mapNotNull null
+        val t = (m["t"] as? String) ?: k?.let { Chat.decrypt(it, m["e"] as? String ?: "", "$uid|$id") } ?: return@mapNotNull null
         Msg(true, t, (m["ts"] as? Number)?.toLong() ?: 0L, id)
     }
     val all = (incoming + outgoing).sortedBy { it.ts }
@@ -315,8 +313,7 @@ fun ChatAdminTab() {
                 }
             }) { Text("إنهاء وحذف", color = C.Red) }
         }
-        if (k == null) Text("⚠ مفتاح التشفير للجهاز ده لسه ماوصلش (لازم يفتح النسخة الجديدة مرة).", color = C.Red, fontSize = 12.sp)
-        if (cm == null && k != null) Text("المحادثة لسه ما اتفتحتش عند المستخدم؛ ابعت أول رسالة.", color = C.Muted, fontSize = 12.sp)
+        if (cm == null) Text("المحادثة لسه ما اتفتحتش عند المستخدم؛ ابعت أول رسالة.", color = C.Muted, fontSize = 12.sp)
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp), reverseLayout = true) {
             items(all.reversed()) { m ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.fromAdmin) Arrangement.End else Arrangement.Start) {
@@ -330,11 +327,11 @@ fun ChatAdminTab() {
         Field("رسالة للمستخدم (نص أو رابط)", text, { text = it.take(1500) }, lines = 2)
         BrandButton("إرسال", {
             val t = text.trim()
-            if (t.isEmpty() || k == null) return@BrandButton
+            if (t.isEmpty()) return@BrandButton
             scope.launch {
                 try {
                     val id = GhStore.newId()
-                    val msg = mapOf("id" to id, "ts" to System.currentTimeMillis(), "e" to Chat.encrypt(k, t, "$uid|$id"))
+                    val msg = mapOf("id" to id, "ts" to System.currentTimeMillis(), "t" to t)
                     val keep = outL.takeLast(60)
                     Repo.db.collection("cm").document(uid).set(mapOf("msgs" to keep + msg, "n" to Chat.NAME)).await()
                     text = ""

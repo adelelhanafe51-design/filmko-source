@@ -7,6 +7,7 @@ import android.telephony.TelephonyManager
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -183,8 +184,8 @@ fun SupportHost() {
         } else {
             androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xE6000000)), contentAlignment = androidx.compose.ui.Alignment.Center) {
               androidx.compose.foundation.layout.Box(
-                Modifier.widthIn(max = 560.dp).fillMaxWidth(0.94f).fillMaxHeight(0.9f)
-                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp)).background(androidx.compose.ui.graphics.Color.Black)
+                Modifier.widthIn(max = 340.dp).fillMaxWidth(0.68f).fillMaxHeight(0.55f)
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).background(androidx.compose.ui.graphics.Color(0xFF15151C))
               ) {
                 androidx.compose.ui.viewinterop.AndroidView(
                     modifier = Modifier.fillMaxSize(),
@@ -192,6 +193,10 @@ fun SupportHost() {
                         android.webkit.WebView(c).apply {
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
+                            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                            settings.loadWithOverviewMode = true; settings.useWideViewPort = true
+                            settings.javaScriptCanOpenWindowsAutomatically = false
+                            setBackgroundColor(android.graphics.Color.parseColor("#15151C"))
                             webViewClient = object : android.webkit.WebViewClient() {
                                 // داخل الإطار بس: ما نسيبش الصفحة تفتح تطبيقات أو روابط خارجية
                                 override fun onPageFinished(v: android.webkit.WebView?, u: String?) { if (!failed) shown = true }
@@ -205,7 +210,8 @@ fun SupportHost() {
                     },
                     onRelease = { it.destroy() }
                 )
-                androidx.compose.foundation.layout.Box(Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(16.dp)) {
+                if (!shown) androidx.compose.material3.CircularProgressIndicator(Modifier.align(androidx.compose.ui.Alignment.Center).size(34.dp), color = androidx.compose.ui.graphics.Color.White, strokeWidth = 3.dp)
+                androidx.compose.foundation.layout.Box(Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(10.dp)) {
                     if (left > 0) Text("$left", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp,
                         modifier = Modifier.background(androidx.compose.ui.graphics.Color(0x99000000), androidx.compose.foundation.shape.CircleShape).padding(horizontal = 14.dp, vertical = 8.dp))
                     else Text("✕", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp,
