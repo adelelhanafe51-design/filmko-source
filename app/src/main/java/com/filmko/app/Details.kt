@@ -2,6 +2,8 @@
 
 package com.filmko.app
 
+import kotlinx.coroutines.launch
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.widthIn
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -318,15 +320,22 @@ private object ActorPhotos {
 private object ActorRepo {
     private val mem = java.util.concurrent.ConcurrentHashMap<Long, ActorInfo>()
     private fun key(id: Long) = "actor_$id"
+    private fun prefetch(u: String) { if (u.isNotBlank()) try { val c = Repo.appCtx; coil.Coil.imageLoader(c).enqueue(ImageRequest.Builder(c).data(u).size(84, 84).build()) } catch (_: Throwable) {} }
     suspend fun info(id: Long, fallbackName: String): ActorInfo? {
         if (id <= 0) return null
         mem[id]?.let { return it }
         // كاش محلي (يظهر فورًا)
         val cached = try { Repo.prefs.getString(key(id), null)?.let { org.json.JSONObject(it) } } catch (_: Throwable) { null }
         val local = cached?.let { ActorInfo(it.optString("n", fallbackName), it.optString("p"), it.optString("b"), it.optString("d"), it.optString("l"), it.optString("x")) }
+        if (local != null && local.photo.isNotBlank()) {   // فورًا من الكاش، والتحديث في الخلفية
+            mem[id] = local
+            kotlinx.coroutines.GlobalScope.launch { try { (rest(id, fallbackName) ?: sdk(id, fallbackName))?.let { f -> mem[id] = f; Repo.prefs.edit().putString(key(id), org.json.JSONObject().put("n", f.name).put("p", f.photo).put("b", f.bio).put("d", f.birth).put("l", f.place).put("x", f.death).toString()).apply() } } catch (_: Throwable) {} }
+            prefetch(local.photo); return local
+        }
         val fresh = try { rest(id, fallbackName) ?: sdk(id, fallbackName) } catch (_: Throwable) { null }
         val r = fresh ?: local
         if (fresh != null) {
+            prefetch(fresh.photo)
             mem[id] = fresh
             try { Repo.prefs.edit().putString(key(id), org.json.JSONObject().put("n", fresh.name).put("p", fresh.photo).put("b", fresh.bio).put("d", fresh.birth).put("l", fresh.place).put("x", fresh.death).toString()).apply() } catch (_: Throwable) {}
         }
@@ -358,6 +367,7 @@ private fun CastChip(name: String, id: Long, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(28.dp).clip(androidx.compose.foundation.shape.CircleShape).background(C.Card), contentAlignment = Alignment.Center) {
+            if (photo.isBlank()) { val a by androidx.compose.animation.core.rememberInfiniteTransition(label = "sh").animateFloat(0.25f, 0.6f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(700), androidx.compose.animation.core.RepeatMode.Reverse), label = "sha"); Box(Modifier.fillMaxSize().background(C.Border.copy(alpha = a))) }
             Text(name.trim().take(1), fontSize = 13.sp, color = C.Muted)
             if (photo.isNotBlank()) AsyncImage(
                 model = ImageRequest.Builder(LocalContext.current).data(photo).size(84, 84).crossfade(true).build(),

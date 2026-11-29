@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -137,10 +139,19 @@ fun SupportHost() {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var phase by androidx.compose.runtime.remember(cur) { androidx.compose.runtime.mutableStateOf(1) } // الإعلان فورًا جوه التطبيق
     val adSecs = Support.secs("adSecs", 5)
+    val total = adSecs
     var left by androidx.compose.runtime.remember(cur) { androidx.compose.runtime.mutableStateOf(adSecs) }
     var shown by androidx.compose.runtime.remember(cur) { androidx.compose.runtime.mutableStateOf(false) }
     val url = remember(cur) { Support.link(ctx) }
-    fun done() { if (Support.req.value === cur) { Support.req.value = null; cur.go() } }
+    var entered by androidx.compose.runtime.remember(cur) { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(cur) { entered = true }
+    var closing by androidx.compose.runtime.remember(cur) { androidx.compose.runtime.mutableStateOf(false) }
+    fun finish() { if (Support.req.value === cur) { Support.req.value = null; cur.go() } }
+    // الإغلاق بحركة قصيرة (تلاشي + تصغير) وبعدها بس يتنفّذ التشغيل/التحميل ويتدمّر الـWebView
+    fun done() { closing = true }
+    androidx.compose.runtime.LaunchedEffect(closing) { if (closing) { kotlinx.coroutines.delay(260); finish() } }
+    val clAlpha by androidx.compose.animation.core.animateFloatAsState(if (closing) 0f else if (entered) 1f else 0f, androidx.compose.animation.core.tween(240), label = "adAlpha")
+    val clScale by androidx.compose.animation.core.animateFloatAsState(if (closing) 0.92f else if (entered) 1f else 0.85f, androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 300f), label = "adScale")
     var tries by androidx.compose.runtime.remember(cur) { androidx.compose.runtime.mutableStateOf(0) }
     var failed by androidx.compose.runtime.remember(cur) { androidx.compose.runtime.mutableStateOf(false) }
     val wv = androidx.compose.runtime.remember(cur) { arrayOfNulls<android.webkit.WebView>(1) }
@@ -150,9 +161,10 @@ fun SupportHost() {
         var w = 0
         while (!shown) {
             kotlinx.coroutines.delay(1000); w++
-            if (failed || w >= 12) {
-                if (tries == 0) { tries = 1; failed = false; w = 0; wv[0]?.loadUrl(url) }
-                else { kotlinx.coroutines.delay(5000); Support.noteFail(); done(); return@LaunchedEffect }
+            if (failed || w >= 12) {   // بوابة صارمة: نعيد التحميل بتأخير متزايد لحد ما الإعلان يفتح فعلًا، بدون تجاوز بالوقت
+                tries++; failed = false; w = 0
+                kotlinx.coroutines.delay(minOf(15_000L, 2_000L * tries))
+                wv[0]?.loadUrl(url)
             }
         }
         while (left > -3) { kotlinx.coroutines.delay(1000); left -= 1 }
@@ -162,7 +174,7 @@ fun SupportHost() {
         dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     androidx.compose.ui.window.Dialog(onDismissRequest = { }, properties = noBack) {
         if (phase == 0) {
-            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xCC000000)), contentAlignment = androidx.compose.ui.Alignment.Center) {
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().graphicsLayer { alpha = clAlpha }.background(androidx.compose.ui.graphics.Color(0xCC000000)), contentAlignment = androidx.compose.ui.Alignment.Center) {
                 Column(
                     Modifier.widthIn(max = 400.dp).fillMaxWidth(0.88f)
                         .heightIn(max = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp * 0.92f)
@@ -182,10 +194,10 @@ fun SupportHost() {
                 }
             }
         } else {
-            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xE6000000)), contentAlignment = androidx.compose.ui.Alignment.Center) {
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().graphicsLayer { alpha = clAlpha }.background(androidx.compose.ui.graphics.Color(0xE6000000)), contentAlignment = androidx.compose.ui.Alignment.Center) {
               androidx.compose.foundation.layout.Box(
-                Modifier.widthIn(max = 340.dp).fillMaxWidth(0.68f).fillMaxHeight(0.55f)
-                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).background(androidx.compose.ui.graphics.Color(0xFF15151C))
+                Modifier.widthIn(max = 340.dp).fillMaxWidth(0.68f).fillMaxHeight(0.55f).graphicsLayer { scaleX = clScale; scaleY = clScale }
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).background(androidx.compose.ui.graphics.Color(0xFF15151C)).border(1.5.dp, androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.Color(0xFF8E7CFF), androidx.compose.ui.graphics.Color(0xFF3DDCFF), androidx.compose.ui.graphics.Color(0xFFFF7AC6))), androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
               ) {
                 androidx.compose.ui.viewinterop.AndroidView(
                     modifier = Modifier.fillMaxSize(),
@@ -208,8 +220,9 @@ fun SupportHost() {
                             loadUrl(url)
                         }
                     },
-                    onRelease = { it.destroy() }
+                    onRelease = { w -> w.stopLoading(); w.postDelayed({ w.destroy() }, 600L) }
                 )
+                if (shown && total > 0) androidx.compose.material3.LinearProgressIndicator(progress = { (1f - (left.coerceAtLeast(0).toFloat() / total)).coerceIn(0f, 1f) }, modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter).fillMaxWidth().height(4.dp), color = androidx.compose.ui.graphics.Color(0xFF3DDCFF), trackColor = androidx.compose.ui.graphics.Color(0x33FFFFFF))
                 if (!shown) androidx.compose.material3.CircularProgressIndicator(Modifier.align(androidx.compose.ui.Alignment.Center).size(34.dp), color = androidx.compose.ui.graphics.Color.White, strokeWidth = 3.dp)
                 androidx.compose.foundation.layout.Box(Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(10.dp)) {
                     if (left > 0) Text("$left", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp,

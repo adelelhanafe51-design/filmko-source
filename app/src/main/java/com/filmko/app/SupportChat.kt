@@ -461,6 +461,7 @@ fun SupportChatScreen(emergency: Boolean = false, onBack: (() -> Unit)? = null) 
         if (!emergency) { SupportChat.listen() }
         else {
             if (!hasTok && SupportChat.Rest.pass.isNotBlank() && (SupportChat.Rest.signIn(SupportChat.Rest.pass) || Cf.unlock(SupportChat.Rest.pass))) hasTok = true
+            if (!hasTok) SupportChat.err.value = ""   // محاولة دخول صامتة: لا نعرض أي خطأ
             if (hasTok) { while (true) { SupportChat.Rest.load(); kotlinx.coroutines.delay(10_000L) } }
         }
     }
