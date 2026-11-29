@@ -248,7 +248,7 @@ object SupportChat {
                 if (e != null) { offline.value = true; reg?.remove(); reg = null; kotlinx.coroutines.GlobalScope.launch { kotlinx.coroutines.delay(6000); listen() }; return@addSnapshotListener }
                 offline.value = qs?.metadata?.isFromCache == true
                 if (!offline.value) err.value = ""
-                val l = qs?.documents?.map { d ->
+                val l = qs?.documents?.filter { !it.metadata.hasPendingWrites() }?.map { d ->   // الرسالة اللي لسه ما السيرفر قبلهاش تظهر كمعلّقة بس، مش كمبعوتة
                     val m = Seal.open(d.id, d.data ?: emptyMap())
                     Msg(d.id, (m["from"] as? String).orEmpty(), (m["text"] as? String).orEmpty(), (m["at"] as? Number)?.toLong() ?: 0L, m["diag"] == true, attsOf(m), m["card"] as? Map<String, Any?>, (m["confirm"] as? String).orEmpty())
                 }.orEmpty()
@@ -439,7 +439,10 @@ fun SupportChatScreen(emergency: Boolean = false, onBack: (() -> Unit)? = null) 
     val pending = remember { androidx.compose.runtime.mutableStateListOf<String>().also { it.addAll(SupportChat.queueTexts()) } }
     // إعادة إرسال الطابور تلقائيًا كل 15 ثانية طول ما الشاشة مفتوحة
     androidx.compose.runtime.LaunchedEffect(emergency) {
+        var tick = 0
         while (true) {
+            // قراءة مباشرة من السيرفر كل 45 ثانية: لو فشلت القناة العادية بنعلّم offline وبنكمّل على HTTPS
+            if (!emergency && tick++ % 3 == 0) { try { kotlinx.coroutines.withTimeout(10_000L) { SupportChat.refreshFromServer() } } catch (_: Throwable) { SupportChat.offline.value = true } }
             if (SupportChat.offline.value && !emergency) { try { if (SupportChat.Rest.useAuthToken() && SupportChat.Rest.load()) SupportChat.offline.value = false } catch (_: Throwable) {} }
             if (SupportChat.queueSize() > 0) {
                 val sent = try { SupportChat.flushQueue(emergency) } catch (_: Throwable) { emptyList() }
