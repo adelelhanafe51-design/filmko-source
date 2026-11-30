@@ -47,11 +47,13 @@ service cloud.firestore {
 
     match /users/{uid} {
       allow create: if signedIn() && request.auth.uid == uid
-        && request.resource.data.get('banned', false) == false;
+        && request.resource.data.get('banned', false) == false
+        && request.resource.data.get('chatBanned', false) == false;
       allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
       // المستخدم لا يستطيع تغيير حالة الحظر عن نفسه
       allow update: if isAdmin() || (signedIn() && request.auth.uid == uid
-        && request.resource.data.get('banned', false) == resource.data.get('banned', false));
+        && request.resource.data.get('banned', false) == resource.data.get('banned', false)
+        && request.resource.data.get('chatBanned', false) == resource.data.get('chatBanned', false));
       allow delete: if isAdmin();
     }
 

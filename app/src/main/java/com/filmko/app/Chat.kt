@@ -158,6 +158,7 @@ fun ChatScreen(nav: Nav) {
     Column(Modifier.fillMaxSize().imePadding()) {
         TopBar(Chat.NAME, { nav.pop() })
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = st, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (Repo.chatBanned.collectAsState().value) item { Text("تم إيقاف المحادثة لحسابك من الإدارة. التطبيق يشتغل عادي لكن لا يمكنك إرسال رسائل.", color = C.Red, fontSize = 13.sp, modifier = Modifier.padding(8.dp)) }
             if (all.isEmpty()) item { Text("ابعت مشكلتك أو سؤالك هنا وهيتم الرد عليك.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(8.dp)) }
             items(all) { m ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.fromAdmin) Arrangement.Start else Arrangement.End) {
@@ -180,7 +181,8 @@ fun ChatScreen(nav: Nav) {
             Spacer(Modifier.width(8.dp))
             BrandButton(if (busy) "…" else "إرسال", {
                 val t = text.trim()
-                if (t.isNotEmpty() && !busy) {
+                if (Repo.chatBanned.value) { ctx.toast("تم إيقاف المحادثة لحسابك. لا يمكنك إرسال رسائل الدعم.") }
+                else if (t.isNotEmpty() && !busy) {
                     busy = true
                     Chat.send(t) { ok ->
                         scope.launch {

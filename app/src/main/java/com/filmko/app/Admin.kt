@@ -379,10 +379,8 @@ fun UsersTab(onMsg: (String) -> Unit = {}) {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(rows, key = { it.first }) { (id, m) ->
                 val banned = m["banned"] == true
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Card).padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Card).padding(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     AvatarB64((m["photo"] as? String).orEmpty(), 40)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -394,15 +392,22 @@ fun UsersTab(onMsg: (String) -> Unit = {}) {
                         Text((if (dev.isBlank()) "" else "$dev • ") + st + (if (seen > 0) " • " + fmtDate(seen) else ""), fontSize = 12.sp, color = C.Muted)
                         Text(id.take(10), fontSize = 11.sp, color = C.Muted)
                     }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = { histFor = id }) { Text("السجل") }
                     TextButton(onClick = { onMsg(id) }) { Text("رسالة") }
+                    val cb = m["chatBanned"] == true
                     TextButton(onClick = {
                         scope.launch {
-                            try {
-                                Repo.db.collection("users").document(id).update("banned", !banned).await()
-                            } catch (e: Exception) { ctx.toast("تعذر التنفيذ") }
+                            try { Repo.db.collection("users").document(id).update("chatBanned", !cb).await(); ctx.toast(if (!cb) "اتوقفت المحادثة" else "اتفعلت المحادثة") } catch (e: Exception) { ctx.toast("تعذر التنفيذ") }
                         }
-                    }) { Text(if (banned) "إلغاء الحظر" else "حظر", color = if (banned) C.Green else C.Red) }
+                    }) { Text(if (cb) "فك حظر الشات" else "حظر الشات", color = if (cb) C.Green else C.Red) }
+                    TextButton(onClick = {
+                        scope.launch {
+                            try { Repo.db.collection("users").document(id).update("banned", !banned).await() } catch (e: Exception) { ctx.toast("تعذر التنفيذ") }
+                        }
+                    }) { Text(if (banned) "فك حظر الجهاز" else "حظر الجهاز", color = if (banned) C.Green else C.Red) }
+                }
                 }
             }
         }

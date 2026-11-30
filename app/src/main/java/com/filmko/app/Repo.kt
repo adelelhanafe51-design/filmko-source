@@ -36,6 +36,7 @@ object Repo {
     val appCfg = MutableStateFlow<Map<String, Any?>>(emptyMap())
     val isAdmin = MutableStateFlow(false)
     val banned = MutableStateFlow(false)
+    val chatBanned = MutableStateFlow(false)
     // فشل قراءة المحتوى (صلاحيات/شبكة/خدمة واقفة) قبل ما أي بيانات توصل
     val loadError = MutableStateFlow(false)
 
@@ -127,6 +128,7 @@ object Repo {
         Chat.start(u.uid)
         db.collection("users").document(u.uid).addSnapshotListener { s, _ ->
             banned.value = s?.getBoolean("banned") == true
+            chatBanned.value = s?.getBoolean("chatBanned") == true
         }
     }
 

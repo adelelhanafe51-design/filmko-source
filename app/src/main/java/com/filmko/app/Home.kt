@@ -253,12 +253,11 @@ fun TitleCard(t: Title, onClick: () -> Unit) {
                 model = ImageRequest.Builder(ctx).data(t.poster.ifBlank { null }).size(Perf.posterW(ctx), Perf.posterH(ctx)).crossfade(false).build(),
                 contentDescription = t.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
             )
-            Box(Modifier.align(Alignment.TopStart).padding(6.dp)) { if (t.rating > 0) RatingCircle(t.rating, 34.dp) }
-            Column(Modifier.align(Alignment.TopEnd).padding(6.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (t.quality.isNotBlank()) Pill(t.quality)
-                if (isNew) NewPill()
-            }
-            Pill(if (t.isSeries) "مسلسل" else "فيلم", modifier = Modifier.align(Alignment.BottomStart).padding(6.dp))
+            // شارات صغيرة وخفيفة في الأركان بحيث لا تغطي وجوه البوستر
+            if (isNew) Pill("NEW", bg = Color(0x99000000), fg = C.Soft, modifier = Modifier.align(Alignment.TopStart).padding(5.dp))
+            if (t.rating > 0) Pill(String.format(java.util.Locale.US, "%.1f", t.rating.toDouble()), bg = Color(0x99000000), fg = C.Soft, modifier = Modifier.align(Alignment.TopEnd).padding(5.dp))
+            if (t.quality.isNotBlank()) Pill(t.quality.substringBefore(' '), bg = Color(0x99000000), fg = C.Soft, modifier = Modifier.align(Alignment.BottomStart).padding(5.dp))
+            Pill(if (t.isSeries) "مسلسل" else "فيلم", bg = Color(0x99000000), fg = C.Soft, modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp))
         }
         Text(t.name, maxLines = 1, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp))
     }
