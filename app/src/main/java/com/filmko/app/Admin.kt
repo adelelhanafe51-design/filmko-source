@@ -175,7 +175,7 @@ fun AdminScreen(nav: Nav) {
         "السجل" to listOf("السجل"),
         "النظام" to listOf("النظام"),
         "الإعلانات" to listOf("زر ادعمنا"),
-        "البلاغات" to listOf("البلاغات", "الدعم", "الأجهزة", "دعم الادمن")
+        "البلاغات" to listOf("البلاغات", "الدعم", "الأجهزة")
     )
 
     Column(Modifier.fillMaxSize()) {
@@ -212,7 +212,6 @@ fun AdminScreen(nav: Nav) {
             50 -> ReportsTab(nav) { id -> ChatAdmin.target.value = id; sel = 5; sub = 1 }
             51 -> ChatAdminTab()
             52 -> UsersTab { id -> ChatAdmin.target.value = id; sel = 5; sub = 1 }
-            53 -> SupportChatScreen(false)
             else -> ContentTab(nav)
         }
     }
