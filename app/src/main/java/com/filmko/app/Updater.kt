@@ -151,7 +151,17 @@ object Updater {
                     needData.value = Pending(code, name, notes, size, cfg); return@launch
                 }
                 needData.value = null
-                download(ctx, url, file, size)
+                // رابط احتياطي: لو الرابط الأساسي وقع نجرّب apkUrl2 من الإعدادات ثم نسخة filmko-app. التحقق بالـ SHA والشهادة بيمنع أي ملف غلط
+                var got = false
+                for (u in listOf(url, str(cfg, "apkUrl2"), "https://github.com/maser0000000-cell/filmko-app/releases/latest/download/filmko.apk")) {
+                    if (!u.startsWith("https://")) continue
+                    try {
+                        download(ctx, u, file, size)
+                        if (verify(ctx, file, code, size, sha, str(cfg, "certSha256")) == null) { got = true; break }
+                        file.delete()
+                    } catch (_: Throwable) { file.delete() }
+                }
+                if (!got) throw java.io.IOException("all update urls failed")
                 val why = verify(ctx, file, code, size, sha, str(cfg, "certSha256"))
                 if (why == null) { ready.value = Ready(code, name, notes, file, file.length()); DevLog.bump("updReady") }
                 else { file.delete(); status.value = "verify:$why"; DevLog.bump("updRejected") }
