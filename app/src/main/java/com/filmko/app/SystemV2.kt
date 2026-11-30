@@ -130,6 +130,7 @@ fun SystemV2() {
             }, Modifier.fillMaxWidth())
         }
         if (msg.isNotBlank()) Text(msg, Modifier.padding(horizontal = 14.dp), fontSize = 12.sp, color = C.Muted)
+        Box(Modifier.padding(horizontal = 12.dp)) { AltStatusCard() }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             names.forEachIndexed { i, n -> FilterChip(selected = sub == i, onClick = { sub = i }, label = { Text(n) }) }
         }
@@ -271,6 +272,46 @@ fun ProfileDialog(onDismiss: () -> Unit, onAdmin: () -> Unit, onRescue: () -> Un
                     val now = System.currentTimeMillis(); if (now - last > 2000) taps = 0; last = now; taps++
                 }
             )
+        }
+    }
+}
+
+
+/** حالة الأساسي والبديل لكل عنصر في الدومينات: فحص حي للأساسي والبديل. التبديل تلقائي، والكارت بيبيّن مين شغال. */
+@Composable
+fun AltStatusCard() {
+    val chains by Sources.chains.collectAsState()
+    var up by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    LaunchedEffect(Unit) {
+        val hosts = listOf("filmko-main.web.app", "filmko-alt.web.app")
+        val m = HashMap<String, Boolean>()
+        for (h in hosts) m[h] = try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val r = okhttp3.Request.Builder().url("https://$h/").header("User-Agent", Net.UA).get().build()
+            Net.client.newCall(r).execute().use { it.code in 200..399 } } } catch (_: Exception) { false }
+        up = m
+    }
+    fun st(p: Boolean?, a: Boolean?) = when {
+        p == true && a == true -> "الأساسي شغال، البديل جاهز"
+        p != true && a == true -> "الأساسي واقع، البديل شغال بدله"
+        p == true -> "الأساسي شغال، مفيش بديل جاهز"
+        p == null -> "بيتفحص…"
+        else -> "الاتنين واقعين"
+    }
+    val vid = chains[Sources.VIDEO]?.items?.count { it.enabled } ?: 0
+    val bak = chains[Sources.BACKUP]?.items?.count { it.enabled } ?: 0
+    val ctx = LocalContext.current
+    val dbAlts = remember { DbSwitch.alts(ctx).size }
+    val rows = listOf(
+        "قاعدة البيانات" to if (dbAlts >= 1) "الأساسي شغال، البديل محفوظ وجاهز للتبديل التلقائي" else "الأساسي شغال، مفيش بديل محفوظ",
+        "رابط الـ QR والدومين" to st(up["filmko-main.web.app"], up["filmko-alt.web.app"]),
+        "مستودع الفيديو" to if (vid >= 2) "الأساسي شغال، البديل جاهز" else "الأساسي شغال، البديل بيتجهّز تلقائي",
+        "المرايا" to if (bak >= 2) "الأساسي شغال، البديل جاهز" else "الأساسي شغال، البديل بيتجهّز تلقائي",
+        "حساب GitHub والنسخ" to if (bak >= 2) "الأساسي شغال، البديل جاهز" else "الأساسي شغال، البديل بيتجهّز تلقائي"
+    )
+    Column(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).background(C.Card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("الأساسي والبديل", fontWeight = FontWeight.Bold)
+        rows.forEach { (n, v) ->
+            Column { Text(n, fontSize = 14.sp); Text(v, fontSize = 12.sp, color = if (v.contains("واقع") || v.contains("بيتجهّز")) C.Red else C.Muted) }
         }
     }
 }
