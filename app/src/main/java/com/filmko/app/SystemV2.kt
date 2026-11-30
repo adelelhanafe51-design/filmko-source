@@ -402,6 +402,18 @@ fun AltStatusCard() {
             Net.client.newCall(r).execute().use { it.code in 200..399 } } } catch (_: Exception) { false }
         up = m
     }
+    var worker by remember { mutableStateOf("بيتفحص…") }
+    LaunchedEffect(Unit) {
+        worker = try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val r = okhttp3.Request.Builder().url("https://filmko-cron.maser0000000.workers.dev/status").header("User-Agent", Net.UA).get().build()
+            val b = Net.client.newCall(r).execute().use { it.body?.string().orEmpty() }
+            val j = org.json.JSONObject(b)
+            val age = System.currentTimeMillis() - j.optLong("at", 0L)
+            if (j.optLong("at", 0L) == 0L) "شغال، بانتظار أول فحص"
+            else if (age > 10 * 60_000L) "الفحص التلقائي متأخر، بيكمّل GitHub بدله"
+            else "شغال، آخر فحص من " + (age / 60_000L) + " دقيقة"
+        } } catch (_: Exception) { "واقع، بيكمّل GitHub بدله" }
+    }
     fun st(p: Boolean?, a: Boolean?) = when {
         p == true && a == true -> "الأساسي شغال، البديل جاهز"
         p != true && a == true -> "الأساسي واقع، البديل شغال بدله"
@@ -415,6 +427,7 @@ fun AltStatusCard() {
     val dbAlts = remember { DbSwitch.alts(ctx).size }
     val rows = listOf(
         "قاعدة البيانات" to if (dbAlts >= 1) "الأساسي شغال، البديل محفوظ وجاهز للتبديل التلقائي" else "الأساسي شغال، مفيش بديل محفوظ",
+        "الفحص والنسخ التلقائي (Worker)" to worker,
         "رابط الـ QR والدومين" to st(up["filmko-main.web.app"], up["filmko-alt.web.app"]),
         "مستودع الفيديو" to if (vid >= 2) "الأساسي شغال، البديل جاهز" else "الأساسي شغال، البديل بيتجهّز تلقائي",
         "المرايا" to if (bak >= 2) "الأساسي شغال، البديل جاهز" else "الأساسي شغال، البديل بيتجهّز تلقائي",
@@ -423,7 +436,7 @@ fun AltStatusCard() {
     Column(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).background(C.Card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("الأساسي والبديل", fontWeight = FontWeight.Bold)
         rows.forEach { (n, v) ->
-            Column { Text(n, fontSize = 14.sp); Text(v, fontSize = 12.sp, color = if (v.contains("واقع") || v.contains("بيتجهّز")) C.Red else C.Muted) }
+            Column { Text(n, fontSize = 14.sp); Text(v, fontSize = 12.sp, color = if (v.contains("واقع") || v.contains("بيتجهّز") || v.contains("متأخر")) C.Red else C.Muted) }
         }
     }
 }
