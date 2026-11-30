@@ -2,6 +2,7 @@
 
 package com.filmko.app
 
+import kotlinx.coroutines.flow.first
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.background
@@ -397,6 +398,7 @@ fun AutoAddCard() {
     var existing by remember { mutableStateOf<Title?>(null) }
     var searching by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf("") }
+    var confirmReplace by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     Box2 {
         Text("إضافة تلقائية", fontWeight = FontWeight.Bold, fontSize = 16.sp)
@@ -459,11 +461,14 @@ fun AutoAddCard() {
                     }
                 }
             }
+            if (name.isNotBlank() || existing != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Field("الموسم", season, { season = it.filter(Char::isDigit) }, Modifier.weight(1f), keyboard = KeyboardType.Number)
                 Field("رقم أول حلقة", first, { first = it.filter(Char::isDigit) }, Modifier.weight(1f), keyboard = KeyboardType.Number)
             }
+            Text("حلقة واحدة (مثلًا حلقة 2 فيها مشكلة): اكتب رقمها وحط رابطها بس. الموسم كله: حط رابط كل حلقة في سطر بالترتيب وأول رقم يبدأ منه.", color = C.Muted, fontSize = 12.sp)
             Field("روابط الحلقات (رابط في كل سطر بالترتيب)", eps, { eps = it }, lines = 4, keyboard = KeyboardType.Uri)
+            }
         } else {
             Field("رابط الفيديو (رابط مباشر / صفحة / تورنت / magnet)", src, { src = it }, keyboard = KeyboardType.Uri)
         }
@@ -480,6 +485,13 @@ fun AutoAddCard() {
             Text("انشر تلقائيًا أول ما تجهز الجودات", Modifier.weight(1f))
             Switch(checked = autoFlag, onCheckedChange = { autoFlag = it })
         }
+        if (confirmReplace != null) AlertDialog(
+            onDismissRequest = { confirmReplace = null },
+            title = { Text("الحلقة دي منشورة") },
+            text = { Text("عايز تعدلها وتغيّرها بمهمة جديدة؟ بعد التأكيد النشر واستبدال الحلقة وتحديث الروابط تلقائي.") },
+            confirmButton = { TextButton(onClick = { val f = confirmReplace; confirmReplace = null; f?.invoke() }) { Text("أيوه، عدّلها") } },
+            dismissButton = { TextButton(onClick = { confirmReplace = null }) { Text("لا") } }
+        )
         BrandButton("ابدأ التجهيز التلقائي", {
             val q = name.trim()
             if (q.isBlank()) { ctx.toast("اكتب اسم العمل"); return@BrandButton }
@@ -495,15 +507,28 @@ fun AutoAddCard() {
                 if (u.isBlank()) { ctx.toast("الصق رابط صحيح"); return@BrandButton }
                 items.add(PItem(VidLink.mkId(), 1, 1, "", u))
             }
+            val go = {
             AutoPilot.add(
-                PJob(
-                    id = VidLink.mkId(), type = type, query = q, tmdbId = picked?.id ?: 0L,
-                    section = if (existing != null) "" else sectionKey, titleId = existing?.id.orEmpty(),
-                    existing = existing != null, auto = autoFlag, title = q, items = items
+                    PJob(
+                        id = VidLink.mkId(), type = type, query = q, tmdbId = picked?.id ?: 0L,
+                        section = if (existing != null) "" else sectionKey, titleId = existing?.id.orEmpty(),
+                        existing = existing != null, auto = autoFlag, title = q, items = items
+                    )
                 )
-            )
-            name = ""; src = ""; eps = ""; picked = null; results = emptyList(); existing = null; info = ""
-            ctx.toast("بدأ التجهيز — تقدر تقفل التطبيق")
+                name = ""; src = ""; eps = ""; picked = null; results = emptyList(); existing = null; info = ""
+                ctx.toast("بدأ التجهيز — تقدر تقفل التطبيق")
+            }
+            val ex = existing
+            if (type == "series" && ex != null) {
+                scope.launch {
+                    val have = try { Repo.episodes(ex.id).first() } catch (e: Exception) { emptyList() }
+                    val hit = items.filter { it.season >= 0 }.any { p -> have.any { it.season == p.season && it.number == p.number } }
+                    if (hit) confirmReplace = {
+                        for (i in items.indices) { val p = items[i]; have.firstOrNull { it.season == p.season && it.number == p.number }?.let { items[i] = p.copy(id = it.id) } }
+                        go()
+                    } else go()
+                }
+            } else go()
         }, Modifier.fillMaxWidth())
     }
 }
