@@ -14,17 +14,17 @@ async function validUser(env, t) {
     const [h, p, sig] = (t || "").split(".");
     if (!h || !p || !sig) return false;
     const head = JSON.parse(new TextDecoder().decode(b64urlDec(h)));
-    let jwks = JSON.parse((await env.STATE.get("gcerts")) || "null");
+    let jwks = JSON.parse((await env.STATE.get("gjwks")) || "null");
     if (!jwks) {
       const r = await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
       jwks = (await r.json()).keys || [];
-      await env.STATE.put("gcerts", JSON.stringify(jwks), { expirationTtl: 3000 });
+      await env.STATE.put("gjwks", JSON.stringify(jwks), { expirationTtl: 3000 });
     }
     let jwk = jwks.find(k => k.kid === head.kid);
     if (!jwk) { // key rotated: drop cache and refetch once
       const r = await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
       jwks = (await r.json()).keys || [];
-      await env.STATE.put("gcerts", JSON.stringify(jwks), { expirationTtl: 3000 });
+      await env.STATE.put("gjwks", JSON.stringify(jwks), { expirationTtl: 3000 });
       jwk = jwks.find(k => k.kid === head.kid); if (!jwk) return false;
     }
     const key = await crypto.subtle.importKey("jwk", { kty: jwk.kty, n: jwk.n, e: jwk.e, alg: "RS256", ext: true }, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
