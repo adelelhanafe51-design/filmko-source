@@ -71,3 +71,12 @@ f = {"latestCode": {"integerValue": str(a.code)}, "latestName": {"stringValue": 
 q = "&".join("updateMask.fieldPaths=" + k for k in f)
 r = urllib.request.Request("https://firestore.googleapis.com/v1/projects/filmko-main/databases/(default)/documents/config/app?" + q, json.dumps({"fields": f}).encode(), {"Authorization": "Bearer " + t, "Content-Type": "application/json"}, method="PATCH")
 urllib.request.urlopen(r); print("config/app written: latestCode", a.code, "important", a.important)
+
+# 5 auto cleanup: only now that the new release, 3 links and config are verified, delete every older v* release (and tag) on filmko-app and any old apk-only release, so no stale or dead download link remains
+s, rels = call(f"https://api.github.com/repos/{APP}/releases?per_page=100")
+if s == 200:
+    for r_ in rels:
+        if r_["tag_name"] != tag and (r_["tag_name"].startswith("v") or r_["tag_name"].startswith("test-")):
+            call(f"https://api.github.com/repos/{APP}/releases/{r_['id']}", None, "DELETE")
+            call(f"https://api.github.com/repos/{APP}/git/refs/tags/{r_['tag_name']}", None, "DELETE")
+            print("deleted old release", r_["tag_name"])
