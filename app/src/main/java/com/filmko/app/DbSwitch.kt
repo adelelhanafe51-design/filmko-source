@@ -483,9 +483,15 @@ fun EmergencyDialog(pre: Boolean = false, onDismiss: () -> Unit) {
                     }
                     if (!chatFull) Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("قاعدة البيانات") })
-                        FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("النسخ الاحتياطي") })
+                        listOf("الدومين وQR", "رفع الفيديو", "المرايا", "النسخ").forEachIndexed { k, n -> FilterChip(selected = tab == k + 1, onClick = { tab = k + 1 }, label = { Text(n) }) }
                     }
-                    if (tab == 0) DbSwitchPanel() else BackupSimple()
+                    when (tab) {
+                        0 -> ElementTab("قاعدة البيانات") { DbSwitchPanel() }
+                        1 -> ElementTab("الدومين وQR") { Text("الأساسي filmko-main.web.app والبديل filmko-alt.web.app. التبديل تلقائي.", Modifier.padding(14.dp), color = C.Muted) }
+                        2 -> ElementTab("رفع الفيديو") { Text("أماكن الرفع بتبدّل تلقائي بين الأساسي والبديل.", Modifier.padding(14.dp), color = C.Muted) }
+                        3 -> ElementTab("المرايا") { Text("المرايا بتنسخ تلقائي، والبديل بياخد مكان الأساسي لو وقع.", Modifier.padding(14.dp), color = C.Muted) }
+                        else -> ElementTab("النسخ") { BackupSimple() }
+                    }
                 }
             }
         }

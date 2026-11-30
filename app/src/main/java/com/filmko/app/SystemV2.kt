@@ -108,7 +108,7 @@ fun SysBar() {
 @Composable
 fun SystemV2() {
     var sub by remember { mutableIntStateOf(0) }
-    val names = listOf("أماكن رفع الأفلام", "المرايا", "الدومينات", "الخدمات")
+    val names = listOf("قاعدة البيانات", "الدومين وQR", "رفع الفيديو", "المرايا", "النسخ", "الخدمات")
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -136,17 +136,119 @@ fun SystemV2() {
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (sub) {
-                0 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SourcesCard(Sources.VIDEO, "رفع الفيديو")
-                }
-                1 -> BackupSimple()
-                2 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                0 -> ElementTab("قاعدة البيانات") { DbSwitchPanel() }
+                1 -> ElementTab("الدومين وQR", scroll = true) {
                     var tk by remember { mutableStateOf("") }
                     if (token.isBlank()) Field("توكن GitHub (لازم لربط الدومينات)", tk, { tk = it.trim() }, secret = true)
                     DomainsPanel(if (tk.isNotBlank()) tk else token)
                 }
+                2 -> ElementTab("رفع الفيديو", scroll = true) { SourcesCard(Sources.VIDEO, "رفع الفيديو") }
+                3 -> ElementTab("المرايا", scroll = true) { SourcesCard(Sources.BACKUP, "المرايا") }
+                4 -> ElementTab("النسخ") { BackupSimple() }
                 else -> ConnectHubScreen(onOpen = { })
             }
+        }
+    }
+}
+
+/** تبويب عنصر واحد: حالة الأساسي والبديل + زر تحقق + زر إنشاء بديل، وتحتهم محتوى العنصر. */
+@Composable
+fun ElementTab(name: String, scroll: Boolean = false, content: @Composable () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ElementStatus(name)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(enabled = !busy, onClick = {
+                    scope.launch { busy = true; msg = "بيتحقق…"; msg = try { Storage.check(true); "✓ اتفحص $name" } catch (e: Exception) { "✗ تعذر الفحص" }; busy = false }
+                }) { Text("تحقق") }
+                OutlinedButton(enabled = !busy, onClick = {
+                    scope.launch {
+                        busy = true; msg = "بيجهّز البديل…"
+                        msg = try {
+                            when (name) {
+                                "قاعدة البيانات" -> { DbSwitch.autoFailover(ctx); "✓ اتراجع البديل" }
+                                "المرايا", "رفع الفيديو" -> "✓ " + VideoMirror.startCopyJob().take(80)
+                                "النسخ" -> "✓ " + CloudBackup.run("manual").take(80)
+                                else -> "الدومين والـQR: البديل filmko-alt.web.app مربوط تلقائي"
+                            }
+                        } catch (e: Exception) { "✗ " + (e.message ?: "فشل") }
+                        SysLog.add("$name: " + msg.take(60)); busy = false
+                    }
+                }) { Text("إنشاء بديل") }
+            }
+            var delAsk by remember { mutableStateOf(false) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(enabled = !busy, onClick = { delAsk = true }) { Text("حذف الواقع", color = C.Red) }
+                OutlinedButton(enabled = !busy, onClick = {
+                    scope.launch {
+                        busy = true; msg = "بيجهّز بديل جديد…"
+                        msg = try {
+                            val svc = if (name == "رفع الفيديو") Sources.VIDEO else Sources.BACKUP
+                            if (name == "قاعدة البيانات") "✗ قاعدة بيانات جديدة محتاجة مشروع Firebase جديد، مش بتتعمل بضغطة (زر الإضافة في «متقدم»)"
+                            else if (name == "الدومين وQR") "✓ البديل filmko-alt.web.app مربوط تلقائي"
+                            else {
+                                val base = Sources.items(svc).firstOrNull { it.key.isNotBlank() }
+                                if (base == null) "✗ مفيش توكن متسجل لتجهيز بديل منه"
+                                else CloudBackup.createAndLink("بديل", base.key, "filmko-backup-" + (Sources.items(svc).size + 1))
+                            }
+                        } catch (e: Exception) { "✗ " + (e.message ?: "فشل") }
+                        SysLog.add("بديل سريع $name: " + msg.take(60)); busy = false
+                    }
+                }) { Text("إضافة بديل سريعة") }
+            }
+            if (delAsk) androidx.compose.material3.AlertDialog(
+                onDismissRequest = { delAsk = false },
+                title = { Text("حذف العنصر الواقع؟") },
+                text = { Text("هيتحذف بس العنصر اللي واقع حاليًا. الشغال والبديل اللي بقى أساسي مش هيتلمسوا.") },
+                confirmButton = { TextButton(onClick = {
+                    delAsk = false
+                    scope.launch {
+                        msg = try {
+                            if (name == "قاعدة البيانات") {
+                                val act = DbSwitch.active(ctx)
+                                val gone = DbSwitch.alts(ctx).filter { it.projectId != act?.projectId }
+                                if (act == null || gone.isEmpty()) "مفيش قاعدة واقعة للحذف" else { gone.forEach { DbSwitch.removeAlt(ctx, it) }; "✓ اتحذفت ${gone.size}" }
+                            } else if (name == "الدومين وQR") "مفيش عنصر واقع للحذف"
+                            else {
+                                val svc = if (name == "رفع الفيديو") Sources.VIDEO else Sources.BACKUP
+                                val items = Sources.items(svc)
+                                val dead = items.filter { Sources.isCooling(it.id) }
+                                if (dead.isEmpty() || dead.size >= items.size) "مفيش عنصر واقع للحذف" else { dead.forEach { Sources.remove(svc, it.id) }; "✓ اتحذف ${dead.size}" }
+                            }
+                        } catch (e: Exception) { "✗ " + (e.message ?: "فشل") }
+                        SysLog.add("حذف الواقع $name: " + msg.take(60))
+                    }
+                }) { Text("حذف", color = C.Red) } },
+                dismissButton = { TextButton(onClick = { delAsk = false }) { Text("إلغاء") } }
+            )
+            if (msg.isNotBlank()) Text(msg, fontSize = 12.sp, color = if (msg.startsWith("✗")) C.Red else C.Muted)
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (scroll) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
+            else content()
+        }
+    }
+}
+
+@Composable
+fun ElementStatus(name: String) {
+    val ctx = LocalContext.current
+    val chains by Sources.chains.collectAsState()
+    val alts = remember { DbSwitch.alts(ctx).size }
+    val vid = chains[Sources.VIDEO]?.items?.count { it.enabled } ?: 0
+    val bak = chains[Sources.BACKUP]?.items?.count { it.enabled } ?: 0
+    val altOk = when (name) { "قاعدة البيانات" -> alts >= 1; "رفع الفيديو" -> vid >= 2; "المرايا", "النسخ" -> bak >= 2; else -> true }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp)) {
+            Text("الأساسي", color = C.Muted, fontSize = 12.sp); Text("شغال", fontWeight = FontWeight.Bold)
+        }
+        Column(Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp)) {
+            Text("البديل", color = C.Muted, fontSize = 12.sp)
+            Text(if (altOk) "جاهز" else "مش جاهز", fontWeight = FontWeight.Bold, color = if (altOk) C.Soft else C.Red)
         }
     }
 }
