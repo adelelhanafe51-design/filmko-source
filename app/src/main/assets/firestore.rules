@@ -63,7 +63,8 @@ service cloud.firestore {
     match /announce/{doc} { allow read: if true; allow write: if isAdmin(); }
 
     match /chat/{id} {
-      allow create: if signedIn() && request.resource.data.get('uid', '') == request.auth.uid;
+      allow create: if signedIn() && request.resource.data.get('uid', '') == request.auth.uid
+        && !(exists(/databases/$(database)/documents/users/$(request.auth.uid)) && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('chatBanned', false) == true);
       allow read, update, delete: if isAdmin();
     }
     match /cm/{uid} {

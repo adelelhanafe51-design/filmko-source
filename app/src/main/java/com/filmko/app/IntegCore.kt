@@ -522,6 +522,9 @@ object VidLink {
                 sha = jo.optString("sha")
                 val remote = String(android.util.Base64.decode(jo.optString("content").replace("\n", ""), android.util.Base64.DEFAULT), Charsets.UTF_8)
                 if (remote == mine) { wfSynced = true; return }
+                // ما نكتبش نسخة أقدم فوق نسخة أحدث (ده اللي كان بيرجّع التحويل المتسلسل البطيء)
+                fun ver(t: String) = Regex("filmko-wf:\\s*(\\d+)").find(t.take(200))?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                if (ver(remote) >= ver(mine)) { wfSynced = true; return }
             } else if (cur.code != 404) return
             val body = JSONObject().put("message", "filmko: update fetch workflow").put("branch", "main")
                 .put("content", android.util.Base64.encodeToString(mine.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP))
