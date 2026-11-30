@@ -14,21 +14,20 @@ async function validUser(env, t) {
     const [h, p, sig] = (t || "").split(".");
     if (!h || !p || !sig) return false;
     const head = JSON.parse(new TextDecoder().decode(b64urlDec(h)));
-    let certs = JSON.parse((await env.STATE.get("gcerts")) || "null");
-    if (!certs) {
-      const r = await fetch("https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com");
-      certs = await r.json();
-      await env.STATE.put("gcerts", JSON.stringify(certs), { expirationTtl: 3000 });
+    let jwks = JSON.parse((await env.STATE.get("gcerts")) || "null");
+    if (!jwks) {
+      const r = await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
+      jwks = (await r.json()).keys || [];
+      await env.STATE.put("gcerts", JSON.stringify(jwks), { expirationTtl: 3000 });
     }
-    let pem = certs[head.kid];
-    if (!pem) { // key rotated: drop cache and refetch once
-      const r = await fetch("https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com");
-      certs = await r.json();
-      await env.STATE.put("gcerts", JSON.stringify(certs), { expirationTtl: 3000 });
-      pem = certs[head.kid]; if (!pem) return false;
+    let jwk = jwks.find(k => k.kid === head.kid);
+    if (!jwk) { // key rotated: drop cache and refetch once
+      const r = await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
+      jwks = (await r.json()).keys || [];
+      await env.STATE.put("gcerts", JSON.stringify(jwks), { expirationTtl: 3000 });
+      jwk = jwks.find(k => k.kid === head.kid); if (!jwk) return false;
     }
-    const body = pem.replace(/-----[^-]+-----|\s/g, "");
-    const key = await crypto.subtle.importKey("spki", b64urlDec(body.replace(/\+/g, "-").replace(/\//g, "_")), { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+    const key = await crypto.subtle.importKey("jwk", { kty: jwk.kty, n: jwk.n, e: jwk.e, alg: "RS256", ext: true }, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
     const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64urlDec(sig), new TextEncoder().encode(h + "." + p));
     if (!ok) return false;
     const claims = JSON.parse(new TextDecoder().decode(b64urlDec(p)));
