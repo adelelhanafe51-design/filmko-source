@@ -178,6 +178,16 @@ fun BackupSimple() {
                 SysLog.add("استعادة: " + msg.take(60)); busy = false
             }
         }, modifier = Modifier.fillMaxWidth()) { Text(if (conf) "اضغط تاني للتأكيد: استعادة آخر نسخة" else "استعادة آخر نسخة") }
+        var tok by remember { mutableStateOf("") }
+        var more by remember { mutableStateOf(false) }
+        TextButton(onClick = { more = !more }) { Text(if (more) "إخفاء" else "إضافة مكان نسخ (توكن واحد)", color = C.Muted) }
+        if (more) {
+            Text("توكن GitHub واحد بصلاحيتين بس: repo و workflow. بيتحقق، ويعمل المستودع الخاص، ويركّب النسخ التلقائي، ويبقى بديل تلقائي. بيتخزن مشفّر على الجهاز بس.", fontSize = 12.sp, color = C.Muted)
+            Field("توكن GitHub", tok, { tok = it.trim() }, secret = true)
+            BrandButton(if (busy) "شغال…" else "تحقق وربط تلقائي", {
+                if (!busy && tok.isNotBlank()) scope.launch { busy = true; msg = try { CloudBackup.createAndLink("", tok, "") } catch (e: Exception) { "✗ " + (e.message ?: "فشل") }; SysLog.add("ربط مكان نسخ: " + msg.take(60)); if (msg.startsWith("✓")) tok = ""; busy = false }
+            }, Modifier.fillMaxWidth())
+        }
         if (msg.isNotBlank()) Text(msg, fontSize = 13.sp, color = if (msg.startsWith("✗")) C.Red else C.Soft)
     }
 }
