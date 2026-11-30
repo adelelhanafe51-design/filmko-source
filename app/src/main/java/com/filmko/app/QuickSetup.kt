@@ -71,6 +71,42 @@ object QuickSetup {
         return r.code == 200 || r.code == 201
     }
 
+    /** إضافة مستودع فيديو بديل: فحص مسبق، تجهيز تلقائي، وتراجع كامل لو فشلت أي خطوة. */
+    suspend fun addAlt(token: String): String {
+        val tok = token.trim()
+        if (tok.isBlank()) return "✗ الصق التوكن الأول"
+        if (Repo.auth.currentUser?.email == null) return "✗ لازم تدخل كأدمن الأول (مش مسجّل دخول دلوقتي)"
+        val u = Http.call("GET", "https://api.github.com/user", hdr(tok))
+        if (u.code == -1) return "✗ مفيش اتصال كفاية"
+        if (u.code != 200) return "✗ التوكن غلط أو منتهي"
+        if (u.scopes.isNotBlank() && !(u.scopes.contains("repo") && u.scopes.contains("workflow"))) return "✗ التوكن ناقص صلاحيات: لازم repo + workflow"
+        val login = try { JSONObject(u.body).optString("login") } catch (e: Exception) { "" }
+        if (login.isBlank()) return "✗ تعذر قراءة اسم الحساب"
+        if (Sources.items(Sources.VIDEO).any { it.extra["repo"]?.startsWith("$login/") == true || it.key == tok }) return "✗ الحساب ده متضاف قبل كده"
+        val pub = Integ.get(Integ.ENC).x("pub")
+        if (pub.isBlank()) return "✗ التشفير مش مفعّل على الأساسي. فعّله الأول عشان البديل ينشر مشفّر"
+        val repo = "$login/$REPO_NAME"
+        val rr = Http.call("GET", "https://api.github.com/repos/$repo", hdr(tok))
+        if (rr.code == 404) {
+            val body = JSONObject().put("name", REPO_NAME).put("private", false).put("auto_init", true).put("description", "filmko videos")
+            if (Http.call("POST", "https://api.github.com/user/repos", hdr(tok), body.toString()).code != 201) return "✗ تعذر إنشاء المستودع"
+            delay(3000)
+        } else if (rr.code != 200) return "✗ تعذر الوصول للمستودع (${rr.code})"
+        val yml = try { Repo.appCtx.assets.open("fetch.yml").bufferedReader().use { it.readText() } } catch (e: Exception) { return "✗ fetch.yml غير موجود داخل التطبيق" }
+        val pem = "-----BEGIN PUBLIC KEY-----\n" + pub.chunked(64).joinToString("\n") + "\n-----END PUBLIC KEY-----\n"
+        if (!putFile(repo, tok, ".github/workflows/fetch.yml", yml, "filmko: fetch workflow")) return "✗ تعذر رفع fetch.yml"
+        if (!putFile(repo, tok, "flk-pub.pem", pem, "filmko: public key")) return "✗ تعذر رفع مفتاح التشفير العام"
+        val wf = Http.call("GET", "https://api.github.com/repos/$repo/actions/workflows/fetch.yml", hdr(tok))
+        if (wf.code != 200) return "✗ المستودع اتجهز بس الـworkflow لسه مش ظاهر. جرّب بعد دقيقة"
+        val added = try { Sources.add(Sources.VIDEO, login, tok, mapOf("repo" to repo)) } catch (e: Exception) {
+            return "✗ " + friendlyErr(e)
+        }
+        // تحقق نهائي: المصدر اتحفظ فعلًا، وإلا نتراجع
+        val ok = Sources.items(Sources.VIDEO).any { it.id == added.id }
+        if (!ok) { try { Sources.remove(Sources.VIDEO, added.id) } catch (_: Exception) {}; return "✗ اتراجع: المصدر ما اتحفظش" }
+        return "✓ اتضاف مستودع بديل: $repo (مجهّز ومشفّر)"
+    }
+
     suspend fun run(token: String): String {
         val tok = token.trim()
         if (tok.isBlank()) return "✗ الصق التوكن الأول"

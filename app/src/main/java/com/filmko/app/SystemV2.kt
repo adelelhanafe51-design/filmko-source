@@ -203,7 +203,8 @@ fun ElementTab(name: String, scroll: Boolean = false, content: @Composable () ->
                                 val cfg = DbSwitch.parse(qk, "بديل")
                                 if (cfg == null) "✗ الإعدادات مش مفهومة"
                                 else { val r = DbSwitch.test(ctx, cfg); if (r.startsWith("✓")) { DbSwitch.addAlt(ctx, cfg); "✓ اتضاف البديل. $r" } else "✗ $r" }
-                            } else CloudBackup.createAndLink("بديل", qk, "filmko-backup-" + (Sources.items(Sources.BACKUP).size + 1))
+                            } else if (name == "رفع الفيديو" || name == "المرايا") QuickSetup.addAlt(qk)
+                            else CloudBackup.createAndLink("بديل", qk, "filmko-backup-" + (Sources.items(Sources.BACKUP).size + 1))
                         } catch (e: Exception) { "✗ " + friendlyErr(e) }
                         if (!msg.startsWith("✗")) qk = ""
                         busy = false

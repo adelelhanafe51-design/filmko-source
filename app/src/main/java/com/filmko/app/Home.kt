@@ -134,8 +134,8 @@ fun HomeScreen(nav: Nav, startSel: Int = -1) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(si.cell),
             contentPadding = PaddingValues(si.pad),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxSize()
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -259,7 +259,7 @@ fun TitleCard(t: Title, onClick: () -> Unit) {
             if (t.quality.isNotBlank()) Pill(t.quality.substringBefore(' '), bg = Color(0x99000000), fg = C.Soft, modifier = Modifier.align(Alignment.BottomStart).padding(5.dp))
             Pill(if (t.isSeries) "مسلسل" else "فيلم", bg = Color(0x99000000), fg = C.Soft, modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp))
         }
-        Text(t.name, maxLines = 1, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp))
+        Text(t.name, maxLines = 1, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp))
     }
 }
 

@@ -159,7 +159,11 @@ object Sources {
         )
         val c = chain(svc)
         put(svc, c.copy(items = c.items + s))
-        save(svc)
+        try { save(svc) } catch (e: Exception) {
+            // تراجع: ما نسيبش مصدر وهمي ظاهر في الشاشة وهو ما اتحفظش
+            put(svc, chain(svc).copy(items = chain(svc).items.filter { it.id != s.id }))
+            throw e
+        }
         return s
     }
 
