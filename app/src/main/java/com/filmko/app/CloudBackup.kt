@@ -295,9 +295,32 @@ object CloudBackup {
         } else if (g.code != 200) return "✗ المستودع مش متاح (${g.code})"
         val ok = putFile(s, repo, "backup.js", asset("bk_backup.js")) && putFile(s, repo, "package.json", asset("bk_package.json")) &&
             putFile(s, repo, ".github/workflows/backup.yml", asset("bk_backup.yml")) &&
-            putFile(s, repo, "bk_rules.js", asset("bk_rules.js")) && putFile(s, repo, "firestore.rules", asset("firestore.rules"))
+            putFile(s, repo, "bk_rules.js", asset("bk_rules.js")) && putFile(s, repo, "firestore.rules", asset("firestore.rules")) &&
+            putFile(s, repo, "sys_watch.js", asset("sys_watch.js")) && putFile(s, repo, ".github/workflows/sys_watch.yml", asset("sys_watch.yml"))
         return if (ok) "✓ اتثبتت الملفات في $repo. فاضل تضيف الأسرار (FIREBASE_SERVICE_ACCOUNT وBACKUP_PASSPHRASE) في Settings ← Secrets and variables ← Actions"
         else "✗ تعذر رفع الملفات (التوكن محتاج صلاحية repo و workflow)"
+    }
+
+
+    /** يثبّت الحارس السحابي (sys_watch) في مستودع النسخ: السكربت + الـ workflow + القواعد المعتمدة اللي بيقارن بيها */
+    suspend fun installSysWatch(s: Sources.Src): String {
+        val repo = resolveRepo(s) ?: return "✗ التوكن غلط"
+        if (Http.call("GET", "https://api.github.com/repos/$repo", authH(s)).code != 200) return "✗ مستودع النسخ مش متاح، ثبّته من النسخ الاحتياطي الأول"
+        val ok = putFile(s, repo, "package.json", asset("bk_package.json")) && putFile(s, repo, "firestore.rules", asset("firestore.rules")) &&
+            putFile(s, repo, "sys_watch.js", asset("sys_watch.js")) && putFile(s, repo, ".github/workflows/sys_watch.yml", asset("sys_watch.yml"))
+        return if (ok) "✓ اتثبّت الحارس السحابي في $repo" else "✗ تعذر رفع ملفات الحارس (التوكن محتاج صلاحية repo و workflow)"
+    }
+
+    /** يشغّل الحارس السحابي فورًا (من غير ما يستنى الجدولة) */
+    suspend fun dispatchSysWatch(s: Sources.Src): Boolean {
+        val repo = resolveRepo(s) ?: return false
+        return Http.call("POST", "https://api.github.com/repos/$repo/actions/workflows/sys_watch.yml/dispatches", authH(s), JSONObject().put("ref", "main").toString()).code in 200..299
+    }
+
+    /** هل السر ده مضبوط على مستودع النسخ؟ (بيرجّع الاسم بس، مش القيمة) */
+    suspend fun hasSecret(s: Sources.Src, name: String): Boolean {
+        val repo = resolveRepo(s) ?: return false
+        return Http.call("GET", "https://api.github.com/repos/$repo/actions/secrets/$name", authH(s)).code == 200
     }
 
 

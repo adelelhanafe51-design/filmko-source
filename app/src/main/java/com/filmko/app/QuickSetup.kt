@@ -71,6 +71,15 @@ object QuickSetup {
         return r.code == 200 || r.code == 201
     }
 
+    // بيقرا fetch.yml الموجود في المستودع (فاضي لو مش موجود)
+    private suspend fun remoteWf(repo: String, tok: String): String {
+        val r = Http.call("GET", "https://api.github.com/repos/$repo/contents/.github/workflows/fetch.yml?ref=main", hdr(tok))
+        if (r.code != 200) return ""
+        return try {
+            String(android.util.Base64.decode(JSONObject(r.body).optString("content").replace("\n", ""), android.util.Base64.DEFAULT), Charsets.UTF_8)
+        } catch (e: Exception) { "" }
+    }
+
     suspend fun run(token: String): String {
         val tok = token.trim()
         if (tok.isBlank()) return "✗ الصق التوكن الأول"
@@ -105,7 +114,10 @@ object QuickSetup {
         } catch (e: Exception) {
             return "✗ ملف fetch.yml غير موجود داخل التطبيق"
         }
-        if (!putFile(repo, tok, ".github/workflows/fetch.yml", yml, "filmko: fetch workflow")) {
+        val remoteYml = remoteWf(repo, tok)
+        if (wfMarkOf(remoteYml) > 0 && wfMarkOf(remoteYml) >= wfMarkOf(yml)) {
+            QuickLog.add("fetch.yml في المستودع أحدث (${wfMarkOf(remoteYml)}) - مش هكتب فوقه")
+        } else if (!putFile(repo, tok, ".github/workflows/fetch.yml", yml, "filmko: fetch workflow")) {
             return "✗ تعذر رفع fetch.yml (التوكن لازم فيه workflow)"
         }
 

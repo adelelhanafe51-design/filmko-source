@@ -155,32 +155,33 @@ fun AdminScreen(nav: Nav) {
     var sel by remember { mutableIntStateOf(0) }   // يفتح على المحتوى
     var sub by remember { mutableIntStateOf(0) }
     LaunchedEffect(isAdmin) { if (!isAdmin) nav.pop() else AutoPilot.start() }
-    // بعد دخول الأدمن: حمّل كل حاجة وافحص الصحة لوحدك (من غير شاشات)، وكرّر كل 3 ساعات طول ما الشاشة مفتوحة
+    // بعد دخول الأدمن: حمّل كل حاجة وافحص الصحة لوحده (من غير شاشات)، وكرّر كل 5 دقايق طول ما الشاشة مفتوحة
     LaunchedEffect(isAdmin) {
         if (isAdmin) {
             try { Integ.loadAll() } catch (_: Exception) {}
-            while (true) { Storage.check(); kotlinx.coroutines.delay(3 * 3600_000L) }
+            // الحارس السحابي: تثبيت تلقائي أول مرة + تشغيل فوري لو آخر فحص قديم (السيرفر هو اللي بيشتغل، مش الجهاز)
+            launch { SysCloud.boot() }
+            // الفحص الشامل القديم كل 5 دقايق في مهمة لوحده، والحارس السريع كل دقيقة
+            launch { while (true) { Storage.check(); kotlinx.coroutines.delay(5 * 60_000L) } }
+            while (true) { SysGuard.fastCheck(); kotlinx.coroutines.delay(60_000L) }
         }
     }
 
-    // دعم الادمن: شاشة محادثة كاملة (من غير تبويبات الإدارة فوقها)، رجوع بيرجع للوحة الإدارة
-    if (sel == 3 && sub == 3) {
-        androidx.activity.compose.BackHandler { sub = 0 }
-        SupportChatScreen(false, onBack = { sub = 0 })
-        return
-    }
+    // 3 تبويبات بس، وكل تبويب فيه أقسام فرعية
     val chips = listOf(
-        "المحتوى" to listOf("المحتوى", "QR"),
-        "المهام" to listOf("المهام"),
-        "الإعلانات" to listOf("زر ادعمنا"),
-        "البلاغات" to listOf("البلاغات", "الدعم", "الأجهزة", "دعم الادمن")
+        "المحتوى" to listOf("المحتوى", "الإعلانات", "المهام"),
+        "البلاغات" to listOf("البلاغات", "الأجهزة", "شات المستخدمين"),
+        "النظام" to listOf("الحالة", "قاعدة البيانات", "QR", "التوكنات", "المرايا والرفع", "التحويل والتشفير", "النسخ الاحتياطي", "Gmail", "السجل الكامل", "سجل الأعطال")
     )
+    // فتح شات جهاز من البلاغات أو الأجهزة
+    val openChat: (String) -> Unit = { id -> ChatAdmin.target.value = id; sel = 1; sub = 2 }
 
     Column(Modifier.fillMaxSize()) {
         TopBar("لوحة الإدارة", nav.pop) {
             TextButton(onClick = { Repo.adminLogout() }) { Text("خروج") }
         }
         ProblemBanner()
+        GuardBanner()
         Row(
             Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -199,17 +200,37 @@ fun AdminScreen(nav: Nav) {
                 }
             }
         }
-        when (sel * 10 + sub) {
-            0 -> ContentTab(nav)
-            1 -> QrTab(nav)
-            10 -> TasksTab()
-            20 -> AdsTab()
-            30 -> ReportsTab(nav) { id -> ChatAdmin.target.value = id; sel = 3; sub = 1 }
-            31 -> ChatAdminTab()
-            32 -> UsersTab { id -> ChatAdmin.target.value = id; sel = 3; sub = 1 }
-            33 -> SupportChatScreen(false)
+        // التبديل بالاسم مش بالرقم، عشان ترتيب الأقسام ميكسرش حاجة
+        when (sel.toString() + "/" + (chips[sel].second.getOrNull(sub) ?: "")) {
+            "0/المحتوى" -> ContentTab(nav)
+            "0/الإعلانات" -> AdsTab()
+            "0/المهام" -> TasksTab()
+            "1/البلاغات" -> ReportsTab(nav, openChat)
+            "1/الأجهزة" -> UsersTab(openChat)
+            "1/شات المستخدمين" -> ChatAdminTab()
+            "2/الحالة" -> SysOverview()                 // الحالة: كل نقطة (حالي/بديل) + الحارس + تحقق وإضافة
+            "2/قاعدة البيانات" -> DbSwitchPanel()
+            "2/QR" -> QrTab(nav)
+            "2/التوكنات" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp)) {
+                SourcesPanel()
+            }
+            "2/المرايا والرفع" -> MirrorSection()
+            "2/التحويل والتشفير" -> ConvertSection()
+            "2/النسخ الاحتياطي" -> BackupTab()
+            "2/Gmail" -> GmailSection()
+            "2/السجل الكامل" -> ChangeLogScreen()       // كل تغيير بالتفاصيل، مبيتمسحش
+            "2/سجل الأعطال" -> FaultLogScreen()
             else -> ContentTab(nav)
         }
+    }
+}
+
+// قسم لسه ما اتربطش بنظام البدائل
+@Composable
+fun SystemPending(title: String) {
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Text(title, fontWeight = FontWeight.Bold)
+        Text("القسم ده لسه ما اتربطش بنظام الحالي/البديل. مش متعمل بعد.", color = C.Muted)
     }
 }
 

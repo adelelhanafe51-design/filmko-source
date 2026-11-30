@@ -101,8 +101,14 @@ object DbSwitch {
         sp(c).edit().putString("alts", JSONArray(l.map { toJson(it) }).toString()).apply()
     }
 
-    fun addAlt(c: Context, cfg: Cfg) { saveAlts(c, alts(c).filter { it.projectId != cfg.projectId } + cfg) }
-    fun removeAlt(c: Context, cfg: Cfg) { saveAlts(c, alts(c).filter { it.projectId != cfg.projectId }) }
+    fun addAlt(c: Context, cfg: Cfg) {
+        saveAlts(c, alts(c).filter { it.projectId != cfg.projectId } + cfg)
+        ChangeLog.add("قاعدة البيانات", "إضافة بديل", "${cfg.name} • ${cfg.projectId}")
+    }
+    fun removeAlt(c: Context, cfg: Cfg) {
+        saveAlts(c, alts(c).filter { it.projectId != cfg.projectId })
+        ChangeLog.add("قاعدة البيانات", "حذف بديل", "${cfg.name} • ${cfg.projectId}")
+    }
 
     /** يقرأ نص google-services.json كامل (أو JSON فيه apiKey/appId/projectId) */
     fun parse(text: String, name: String): Cfg? = try {
@@ -172,6 +178,7 @@ object DbSwitch {
 
     /** يفعّل القاعدة ويعيد تشغيل التطبيق (مفيش حذف ولا تثبيت) */
     fun activate(c: Context, cfg: Cfg) {
+        ChangeLog.add("قاعدة البيانات", "تفعيل", "${cfg.name} • ${cfg.projectId}")
         sp(c).edit().putString("active", toJson(cfg).toString()).putLong("switchedAt", System.currentTimeMillis()).apply()
         restart(c)
     }
@@ -180,6 +187,7 @@ object DbSwitch {
     fun clearNotice(c: Context) { sp(c).edit().remove("fo_notice").apply() }
 
     fun resetToBuiltIn(c: Context) {
+        ChangeLog.add("قاعدة البيانات", "رجوع للمدمجة", "")
         sp(c).edit().remove("active").apply()
         restart(c)
     }
@@ -424,8 +432,7 @@ fun EmergencyDialog(pre: Boolean = false, onDismiss: () -> Unit) {
     ) {
         androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = C.BG) {
             Column(Modifier.fillMaxSize()) {
-                val chatFull = unlocked && tab == 2
-                if (!chatFull) Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Text("وضع الطوارئ (بدون Firebase)", Modifier.weight(1f), fontWeight = FontWeight.Bold)
                     TextButton(onClick = onDismiss) { Text("إغلاق") }
                 }
@@ -437,12 +444,11 @@ fun EmergencyDialog(pre: Boolean = false, onDismiss: () -> Unit) {
                         BrandButton("دخول", { val e = DbSwitch.emergencyOk(ctx, pass); if (e == null) { SupportChat.Rest.pass = pass.trim(); unlocked = true } else err = e }, Modifier.fillMaxWidth())
                     }
                 } else {
-                    if (!chatFull) Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("قاعدة البيانات") })
                         FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("النسخ الاحتياطي والاستعادة") })
-                        FilterChip(selected = tab == 2, onClick = { tab = 2 }, label = { Text("دعم الادمن") })
                     }
-                    if (tab == 0) DbSwitchPanel() else if (tab == 1) BackupTab() else SupportChatScreen(true, onBack = { tab = 0 })
+                    if (tab == 0) DbSwitchPanel() else BackupTab()
                 }
             }
         }
