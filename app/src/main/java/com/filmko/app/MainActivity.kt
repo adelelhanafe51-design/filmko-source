@@ -167,7 +167,10 @@ fun App(startId: String?) {
     } else {
         val s = stack.last()
         val holder = rememberSaveableStateHolder()
-        androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
+        val railOn = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 720 && (s is Screen.Home || s is Screen.Account || s is Screen.Downloads || s is Screen.Sections)
+        androidx.compose.foundation.layout.Row(Modifier.fillMaxSize()) {
+        if (railOn) NavRail(s, nav)
+        androidx.compose.foundation.layout.Column(Modifier.weight(1f).fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth().pointerInput(Unit) {
             awaitPointerEventScope {
                 while (true) {
@@ -195,8 +198,9 @@ fun App(startId: String?) {
         ChatOverlay(nav, s, Modifier.align(Alignment.TopCenter))
         }
         SupportHost()
-        if (s is Screen.Home || s is Screen.Account || s is Screen.Downloads || s is Screen.Sections) BottomNav(s, nav)
+        if (!railOn && (s is Screen.Home || s is Screen.Account || s is Screen.Downloads || s is Screen.Sections)) BottomNav(s, nav)
         UpdateHost(stack.last() is Screen.Home)
+        }
         }
     }
     val rescueOn by Rescue.show.collectAsState()

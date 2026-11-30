@@ -6,6 +6,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -172,6 +174,27 @@ fun BottomNav(cur: Screen, nav: Nav) {
                 val ph = if (s == Screen.Account) androidx.compose.runtime.remember(cur) { ctx.getSharedPreferences("profile", android.content.Context.MODE_PRIVATE).getString("photo", "").orEmpty() } else ""
                 if (ph.isNotBlank()) Box(Modifier.size(24.dp).then(Modifier).let { it }.then(androidx.compose.ui.Modifier).border(if (on) 2.dp else 0.dp, D.Beige, androidx.compose.foundation.shape.CircleShape).padding(if (on) 2.dp else 0.dp)) { AvatarB64(ph, 24) }
                 else Text(ic, color = if (on) D.Beige else D.Dim, fontSize = 20.sp)
+                Text(t, color = if (on) D.Beige else D.Dim, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+
+/** شريط جانبي للتابلت والشاشات العريضة */
+@Composable
+fun NavRail(cur: Screen, nav: Nav) {
+    val items = listOf(
+        Triple("الرئيسية", "⌂", Screen.Home as Screen),
+        Triple("الأقسام", "▦", Screen.Sections as Screen),
+        Triple("التحميلات", "⬇", Screen.Downloads as Screen),
+        Triple("حسابي", "☺", Screen.Account as Screen)
+    )
+    Column(Modifier.fillMaxHeight().width(84.dp).background(D.Card).padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+        items.forEach { (t, ic, s) ->
+            val on = cur == s
+            Column(Modifier.clickable { if (!on) nav.replace(s) }.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(ic, color = if (on) D.Beige else D.Dim, fontSize = 22.sp)
                 Text(t, color = if (on) D.Beige else D.Dim, fontSize = 11.sp)
             }
         }
