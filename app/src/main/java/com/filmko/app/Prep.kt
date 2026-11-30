@@ -130,7 +130,9 @@ fun PrepPanel() {
                     busy = true; msg = ""
                     try {
                         Repo.db.collection("prepjobs").document("p" + System.currentTimeMillis().toString(36))
-                            .set(mapOf("name" to name.trim(), "kind" to kind, "state" to "searching", "created" to System.currentTimeMillis())).await()
+                            .set(mapOf("name" to name.trim(), "kind" to kind, "state" to "searching",
+                                "created" to System.currentTimeMillis(),
+                                "approvedAt" to System.currentTimeMillis())).await()   // بصمة تأكيد الأدمن نفسه
                         kick("ext_watch.yml")
                         msg = "بدأت الأدوار — الحالة هتظهر تحت، والكارت هيطلع لما يلاقي."
                         name = ""
