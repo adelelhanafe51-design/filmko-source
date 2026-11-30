@@ -186,7 +186,7 @@ fun ElementTab(name: String, scroll: Boolean = false, content: @Composable () ->
                                 "النسخ" -> "✓ " + CloudBackup.run("manual").take(80)
                                 else -> "الدومين والـQR: البديل filmko-alt.web.app مربوط تلقائي"
                             }
-                        } catch (e: Exception) { "✗ " + (e.message ?: "فشل") }
+                        } catch (e: Exception) { "✗ " + friendlyErr(e) }
                         busy = false
                     }
                 }) { Text("إنشاء بديل") }
@@ -204,7 +204,7 @@ fun ElementTab(name: String, scroll: Boolean = false, content: @Composable () ->
                                 if (cfg == null) "✗ الإعدادات مش مفهومة"
                                 else { val r = DbSwitch.test(ctx, cfg); if (r.startsWith("✓")) { DbSwitch.addAlt(ctx, cfg); "✓ اتضاف البديل. $r" } else "✗ $r" }
                             } else CloudBackup.createAndLink("بديل", qk, "filmko-backup-" + (Sources.items(Sources.BACKUP).size + 1))
-                        } catch (e: Exception) { "✗ " + (e.message ?: "فشل") }
+                        } catch (e: Exception) { "✗ " + friendlyErr(e) }
                         if (!msg.startsWith("✗")) qk = ""
                         busy = false
                     }
@@ -225,7 +225,7 @@ fun ElementTab(name: String, scroll: Boolean = false, content: @Composable () ->
                                 if (base == null) "✗ مفيش توكن متسجل لتجهيز بديل منه"
                                 else CloudBackup.createAndLink("بديل", base.key, "filmko-backup-" + (Sources.items(svc).size + 1))
                             }
-                        } catch (e: Exception) { "✗ " + (e.message ?: "فشل") }
+                        } catch (e: Exception) { "✗ " + friendlyErr(e) }
                         busy = false
                     }
                 }) { Text("إضافة بديل سريعة") }
@@ -249,7 +249,7 @@ fun ElementTab(name: String, scroll: Boolean = false, content: @Composable () ->
                                 val dead = items.filter { Sources.isCooling(it.id) }
                                 if (dead.isEmpty() || dead.size >= items.size) "مفيش عنصر واقع للحذف" else { dead.forEach { Sources.remove(svc, it.id) }; "✓ اتحذف ${dead.size}" }
                             }
-                        } catch (e: Exception) { "✗ " + (e.message ?: "فشل") }
+                        } catch (e: Exception) { "✗ " + friendlyErr(e) }
                         
                     }
                 }) { Text("حذف", color = C.Red) } },
@@ -300,7 +300,7 @@ fun BackupSimple() {
             Text("بتتعمل تلقائيًا كل 6 ساعات على السيرفر ومشفّرة", color = C.Muted, fontSize = 12.sp)
         }
         BrandButton(if (busy) "شغال…" else "نسخ احتياطي الآن", {
-            if (!busy) scope.launch { busy = true; msg = try { CloudBackup.run("manual") } catch (e: Exception) { "✗ " + (e.message ?: "فشل") }; SysLog.add("نسخ احتياطي: " + msg.take(60)); tick++; busy = false }
+            if (!busy) scope.launch { busy = true; msg = try { CloudBackup.run("manual") } catch (e: Exception) { "✗ " + friendlyErr(e) }; SysLog.add("نسخ احتياطي: " + msg.take(60)); tick++; busy = false }
         }, Modifier.fillMaxWidth())
         OutlinedButton(enabled = !busy, onClick = {
             if (!conf) { conf = true } else scope.launch {
@@ -317,7 +317,7 @@ fun BackupSimple() {
             Text("توكن GitHub واحد بصلاحيتين بس: repo و workflow. بيتحقق، ويعمل المستودع الخاص، ويركّب النسخ التلقائي، ويبقى بديل تلقائي. بيتخزن مشفّر على الجهاز بس.", fontSize = 12.sp, color = C.Muted)
             Field("توكن GitHub", tok, { tok = it.trim() }, secret = true)
             BrandButton(if (busy) "شغال…" else "تحقق وربط تلقائي", {
-                if (!busy && tok.isNotBlank()) scope.launch { busy = true; msg = try { CloudBackup.createAndLink("", tok, "") } catch (e: Exception) { "✗ " + (e.message ?: "فشل") }; SysLog.add("ربط مكان نسخ: " + msg.take(60)); if (msg.startsWith("✓")) tok = ""; busy = false }
+                if (!busy && tok.isNotBlank()) scope.launch { busy = true; msg = try { CloudBackup.createAndLink("", tok, "") } catch (e: Exception) { "✗ " + friendlyErr(e) }; SysLog.add("ربط مكان نسخ: " + msg.take(60)); if (msg.startsWith("✓")) tok = ""; busy = false }
             }, Modifier.fillMaxWidth())
         }
         if (msg.isNotBlank()) Text(msg, fontSize = 13.sp, color = if (msg.startsWith("✗")) C.Red else C.Soft)
@@ -468,5 +468,17 @@ fun AltStatusCard() {
         rows.forEach { (n, v) ->
             Column { Text(n, fontSize = 14.sp); Text(v, fontSize = 12.sp, color = if (v.contains("واقع") || v.contains("بيتجهّز") || v.contains("متأخر")) C.Red else C.Muted) }
         }
+    }
+}
+
+
+/** رسالة خطأ هادئة بالعربي بدل نص خام بالإنجليزي */
+fun friendlyErr(e: Throwable): String {
+    val m = e.message.orEmpty()
+    return when {
+        m.contains("PERMISSION_DENIED", true) -> "الإدارة مش مسجّل دخولها حاليًا. اخرج وادخل تاني وجرّب."
+        m.contains("UNAVAILABLE", true) || m.contains("timeout", true) || m.contains("Unable to resolve", true) -> "مفيش اتصال كفاية. جرّب تاني."
+        m.isBlank() -> "حصل خطأ. جرّب تاني."
+        else -> m.take(80)
     }
 }
