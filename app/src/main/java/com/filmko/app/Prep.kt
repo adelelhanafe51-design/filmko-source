@@ -46,6 +46,7 @@ fun PrepPanel() {
     var busy by remember { mutableStateOf(false) }
     var cards by remember { mutableStateOf<List<Pair<String, Map<String, Any?>>>>(emptyList()) }
     var hidden by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var pending by remember { mutableStateOf<Map<String, Any?>?>(null) }
 
     DisposableEffect(Unit) {
         val r1 = Repo.db.collection("hub").document("prep_sites").addSnapshotListener { d, _ ->
@@ -125,21 +126,61 @@ fun PrepPanel() {
                 FilterChip(selected = kind == "movie", onClick = { kind = "movie" }, label = { Text("فيلم") })
                 FilterChip(selected = kind == "series", onClick = { kind = "series" }, label = { Text("مسلسل") })
             }
-            BrandButton("دور على الروابط", {
+            BrandButton("اعرض الكارت", {
                 if (name.isBlank()) msg = "اكتب الاسم الأول" else scope.launch {
                     busy = true; msg = ""
                     try {
-                        Repo.db.collection("prepjobs").document("p" + System.currentTimeMillis().toString(36))
-                            .set(mapOf("name" to name.trim(), "kind" to kind, "state" to "searching",
-                                "created" to System.currentTimeMillis(),
-                                "approvedAt" to System.currentTimeMillis())).await()   // بصمة تأكيد الأدمن نفسه
-                        kick("ext_watch.yml")
-                        msg = "بدأت الأدوار — الحالة هتظهر تحت، والكارت هيطلع لما يلاقي."
-                        name = ""
-                    } catch (e: Exception) { msg = "مقدرتش أضيف المهمة: ${e.message?.take(60)}" }
+                        val key = Repo.db.collection("secrets").document("tmdb").get().await().getString("key").orEmpty()
+                        val k = if (kind == "series") "tv" else "movie"
+                        var hit: org.json.JSONObject? = null
+                        for (lang in listOf("ar", "en-US")) {
+                            val txt = httpGet("https://api.themoviedb.org/3/search/$k?api_key=$key&language=$lang&query=" +
+                                java.net.URLEncoder.encode(name.trim(), "UTF-8"))
+                            hit = org.json.JSONObject(txt).optJSONArray("results")?.optJSONObject(0)
+                            if (hit != null) break
+                        }
+                        if (hit == null) msg = "مش لاقي الاسم ده — جرب تكتبه بطريقة تانية"
+                        else {
+                            val t = hit.optString(if (kind == "series") "name" else "title").ifBlank {
+                                hit.optString(if (kind == "series") "original_name" else "original_title")
+                            }
+                            pending = mapOf(
+                                "name" to name.trim(), "title" to t, "tmdbId" to hit.optInt("id"),
+                                "kind" to kind, "type" to if (kind == "series") "series" else "movie",
+                                "year" to hit.optString(if (kind == "series") "first_air_date" else "release_date").take(4),
+                                "poster" to hit.optString("poster_path").let { if (it.isBlank()) "" else "https://image.tmdb.org/t/p/w500$it" },
+                            )
+                        }
+                    } catch (e: Exception) { msg = "مقدرتش أجيب العنوان: ${e.message?.take(60)}" }
                     busy = false
                 }
             }, Modifier.fillMaxWidth(), enabled = !busy)
+        }
+
+        pending?.let { pc ->
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("تأكيد العنوان", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = C.Soft)
+                Text((pc["title"] as? String).orEmpty() + " " + (pc["year"] as? String).orEmpty(), fontSize = 14.sp, color = C.Soft)
+                Text(if (pc["type"] == "series") "مسلسل" else "فيلم", fontSize = 11.sp, color = C.Muted)
+                BrandButton(if (busy) "شغال…" else "تأكيد وابدأ تلقائي", {
+                    if (!busy) scope.launch {
+                        busy = true; msg = ""
+                        try {
+                            Repo.db.collection("prepjobs").document("p" + System.currentTimeMillis().toString(36))
+                                .set(pc + mapOf(
+                                    "state" to "searching",
+                                    "created" to System.currentTimeMillis(),
+                                    "approvedAt" to System.currentTimeMillis(),   // بصمة تأكيد الأدمن نفسه
+                                )).await()
+                            kick("ext_watch.yml")
+                            pending = null
+                            msg = "اتأكد — بيدور في المواقع دلوقتي، والباقي تلقائي."
+                        } catch (e: Exception) { msg = "مقدرتش أبدأ: ${e.message?.take(60)}" }
+                        busy = false
+                    }
+                }, Modifier.fillMaxWidth(), enabled = !busy)
+                TextButton(onClick = { pending = null }) { Text("إلغاء", color = C.Muted, fontSize = 12.sp) }
+            }
         }
 
         if (msg.isNotBlank()) Text(msg, fontSize = 12.sp, color = C.Muted)
