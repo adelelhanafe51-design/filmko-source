@@ -47,10 +47,17 @@ object Flk {
     fun isFlk(url: String): Boolean = ref(url) != null
 
     // روابط المرايا (نفس الملف المشفر على أماكن تانية): من قاعدة البيانات vmirrors/{id}
+    // مرجع غير مباشر (tg:// kd:// mf://) بيتحل من الووركر: التوكنات على السيرفر بس، مش في التطبيق ولا القاعدة
+    const val RESOLVER = "https://filmko-cron.maser0000000.workers.dev/resolve?ref="
+    fun direct(u: String): String =
+        if (u.startsWith("http")) u
+        else if (u.startsWith("tg://") || u.startsWith("kd://") || u.startsWith("mf://")) RESOLVER + java.net.URLEncoder.encode(u, "UTF-8")
+        else ""
+
     fun mirrors(id: String, name: String): List<String> {
         val d = GhStore.doc("vmirrors/$id")
         val l = d.get(name.replace(Regex("[^A-Za-z0-9]"), "_")) as? List<*> ?: return emptyList()
-        return l.mapNotNull { (it as? String)?.takeIf { u -> u.startsWith("http") } }
+        return l.mapNotNull { (it as? String)?.let(::direct)?.takeIf { u -> u.isNotBlank() } }
     }
 
     /** نفس mirrors لكن بيقرا من السيرفر وقت التشغيل (من خيط خلفية بس) بدل الكاش اللي ممكن يكون فاضي أو قديم. لو النت وقع بيرجع للكاش. */
@@ -59,7 +66,7 @@ object Flk {
             val s = Tasks.await(Repo.db.collection("vmirrors").document(id).get(), 8, TimeUnit.SECONDS)
             val l = s.get(name.replace(Regex("[^A-Za-z0-9]"), "_")) as? List<*>
             if (l != null) {
-                val r = l.mapNotNull { (it as? String)?.takeIf { u -> u.startsWith("http") } }
+                val r = l.mapNotNull { (it as? String)?.let(::direct)?.takeIf { u -> u.isNotBlank() } }
                 if (r.isNotEmpty()) return r
             }
         } catch (_: Exception) {}
