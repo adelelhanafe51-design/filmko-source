@@ -106,7 +106,7 @@ fun SysBar() {
     }
 }
 
-/** تبويب النظام: كل نقطة لها تبويب فرعي. التبديل بين الأساسي والبديل والنسخ والتصليح تلقائي. */
+/** تبويب النظام: هيدر صغير ثابت، والنظرة الشاملة والإجراءات المتقدمة بتفتح كطبقة فوق المحتوى (السكرول مابيتحركش)، وكل تبويب فرعي سكرول واحد. التبديل بين الأساسي والبديل والنسخ والتصليح تلقائي. */
 @Composable
 fun SystemV2() {
     var sub by remember { mutableIntStateOf(0) }
@@ -116,31 +116,11 @@ fun SystemV2() {
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     val token = remember { Integ.get(Integ.VIDLINK).key }
+    var open by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        var open by remember { mutableStateOf(false) }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("نظرة عامة وتظبيط شامل", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            OutlinedButton(onClick = { open = !open }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 0.dp)) { Text(if (open) "−" else "+", fontSize = 20.sp) }
-        }
-        if (open) {
-            Column(Modifier.verticalScroll(rememberScrollState()).heightIn(max = 360.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            BrandButton(if (busy) "شغال…" else "رفع كل حاجة وتظبيط كل حاجة", {
-                if (!busy) scope.launch {
-                    busy = true; msg = ""
-                    val out = StringBuilder()
-                    try { Storage.check(true); out.append("الفحص ✓\n") } catch (e: Exception) { out.append("الفحص ✗\n") }
-                    try { DbSwitch.autoFailover(ctx); out.append("قاعدة البيانات ✓\n") } catch (e: Exception) { out.append("قاعدة البيانات ✗\n") }
-                    try { out.append("المرايا: " + VideoMirror.startCopyJob().take(80) + "\n") } catch (e: Exception) { out.append("المرايا ✗\n") }
-                    try { out.append("النسخ الاحتياطي: " + CloudBackup.run("manual").take(80) + "\n") } catch (e: Exception) { out.append("النسخ الاحتياطي ✗\n") }
-                    SysLog.add("تشغيل رفع وتظبيط كل حاجة")
-                    msg = out.toString().trim(); busy = false
-                }
-            }, Modifier.fillMaxWidth())
-        }
-        if (msg.isNotBlank()) Text(msg, Modifier.padding(horizontal = 14.dp), fontSize = 12.sp, color = C.Muted)
-                Box(Modifier.padding(horizontal = 12.dp)) { AltStatusCard() }
-            }
+            OutlinedButton(onClick = { open = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 0.dp)) { Text("+", fontSize = 20.sp) }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             names.forEachIndexed { i, n -> FilterChip(selected = sub == i, onClick = { sub = i }, label = { Text(n, maxLines = 1, softWrap = false) }) }
@@ -153,83 +133,142 @@ fun SystemV2() {
                     if (token.isBlank()) Field("توكن GitHub (لازم لربط الدومينات)", tk, { tk = it.trim() }, secret = true)
                     DomainsPanel(if (tk.isNotBlank()) tk else token)
                 }
-                2 -> ElementTab("رفع الفيديو", scroll = true) { SourcesCard(Sources.VIDEO, "رفع الفيديو") }
-                3 -> ElementTab("المرايا", scroll = true) { SourcesCard(Sources.BACKUP, "المرايا") }
+                2 -> ElementTab("رفع الفيديو", scroll = true) { SourcesCard(Sources.VIDEO, "رفع الفيديو", showAdd = false) }
+                3 -> ElementTab("المرايا", scroll = true) { SourcesCard(Sources.BACKUP, "المرايا", showAdd = false) }
                 4 -> ElementTab("النسخ") { BackupSimple() }
                 else -> ElementTab("النسخ") { BackupSimple() }
             }
         }
     }
+    if (open) androidx.compose.ui.window.Dialog(onDismissRequest = { open = false }) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.BG).verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            BrandButton(if (busy) "شغال…" else "رفع كل حاجة وتظبيط كل حاجة", {
+                if (!busy) scope.launch {
+                    busy = true; msg = ""
+                    val out = StringBuilder()
+                    try { Storage.check(true); out.append("الفحص ✓\n") } catch (e: Exception) { out.append("الفحص ✗\n") }
+                    try { DbSwitch.autoFailover(ctx); out.append("قاعدة البيانات ✓\n") } catch (e: Exception) { out.append("قاعدة البيانات ✗\n") }
+                    try { out.append("المرايا: " + VideoMirror.startCopyJob().take(80) + "\n") } catch (e: Exception) { out.append("المرايا ✗\n") }
+                    try { out.append("النسخ الاحتياطي: " + CloudBackup.run("manual").take(80) + "\n") } catch (e: Exception) { out.append("النسخ الاحتياطي ✗\n") }
+                    SysLog.add("تشغيل رفع وتظبيط كل حاجة")
+                    msg = out.toString().trim(); busy = false
+                }
+            }, Modifier.fillMaxWidth())
+            if (msg.isNotBlank()) Text(msg, fontSize = 12.sp, color = C.Muted)
+            AltStatusCard()
+        }
+    }
 }
 
-/** تبويب عنصر واحد: حالة الأساسي والبديل + زر تحقق + زر إنشاء بديل، وتحتهم محتوى العنصر. */
+/** كرت حالة صغير: العنوان، القيمة، وصف. */
+@Composable
+private fun StatCard(title: String, value: String, sub: String, bad: Boolean, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(title, color = C.Muted, fontSize = 12.sp)
+        Text(value, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = if (bad) C.Red else C.Soft, maxLines = 1)
+        if (sub.isNotBlank()) Text(sub, fontSize = 11.sp, color = if (bad) C.Red else C.Muted)
+        if (action != null) action()
+    }
+}
+
+/** النمط الموحد لكل عنصر في النظام والطوارئ: كرت الأساسي، كرت البديل، زر «إنشاء سريع» (بيجهّز من الموجود بضغطة)، وزر «إضافة وتحقق» (الصق التوكن/الإعدادات وهو يرفع ويظبط ويتحقق لوحده). «متقدم» فيه تحقق وحذف الواقع بس. الصفحة كلها سكرول واحد. */
 @Composable
 fun ElementTab(name: String, scroll: Boolean = false, content: @Composable () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize()) {
+    var adv by remember { mutableStateOf(false) }
+    var addTok by remember { mutableStateOf("") }
+    var tick by remember { mutableIntStateOf(0) }
+    val chains by Sources.chains.collectAsState()
+    val vids = chains[Sources.VIDEO]?.items?.filter { it.enabled } ?: emptyList()
+    val baks = chains[Sources.BACKUP]?.items?.filter { it.enabled } ?: emptyList()
+    val builtIn = remember { try { com.google.firebase.FirebaseApp.getInstance().options.projectId.orEmpty() } catch (_: Exception) { "" } }
+    val act = remember(tick) { DbSwitch.active(ctx) }
+    val altDb = remember(tick) { DbSwitch.alts(ctx).firstOrNull { it.projectId != (act?.projectId ?: builtIn) } }
+    val st = when (name) {
+        "قاعدة البيانات" -> listOf(act?.name ?: builtIn, "شغال", altDb?.name ?: "مفيش", if (altDb != null) "جاهز" else "أضف بديل من «إضافة وتحقق»", if (altDb == null) "1" else "0")
+        "رفع الفيديو" -> listOf(vids.firstOrNull()?.name ?: "—", "شغال", vids.drop(1).firstOrNull()?.name ?: "مفيش", if (vids.size >= 2) "جاهز" else "مش جاهز", if (vids.size < 2) "1" else "0")
+        "المرايا", "النسخ" -> listOf(baks.firstOrNull()?.name ?: "—", "شغال", baks.drop(1).firstOrNull()?.name ?: "مفيش", if (baks.size >= 2) "جاهز" else "مش جاهز", if (baks.size < 2) "1" else "0")
+        else -> listOf("filmko-main.web.app", "الأساسي", "filmko-alt.web.app", "مربوط تلقائي", "0")
+    }
+    val altBad = st[4] == "1"
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ElementStatus(name)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatCard("الأساسي", st[0], st[1], false, Modifier.weight(1f))
+                StatCard("البديل", st[2], st[3], altBad, Modifier.weight(1f), action = if (name == "قاعدة البيانات" && altDb != null) {
+                    {
+                        OutlinedButton(enabled = !busy, onClick = {
+                            scope.launch {
+                                busy = true; msg = "جاري التجربة قبل التفعيل…"
+                                val r = DbSwitch.test(ctx, altDb); msg = r
+                                if (r.startsWith("✓")) { msg = r + "\nجاري التفعيل…"; DbSwitch.activate(ctx, altDb) }
+                                busy = false
+                            }
+                        }) { Text("تثبيت وتفعيل", fontSize = 12.sp) }
+                    }
+                } else null)
+            }
+            BrandButton(if (busy) "شغال…" else "إنشاء سريع", {
+                if (!busy) scope.launch {
+                    busy = true; msg = "بيجهّز…"
+                    msg = try {
+                        when (name) {
+                            "قاعدة البيانات" -> { DbSwitch.autoFailover(ctx); if (altDb == null) "قاعدة البيانات محتاجة مشروع Firebase جديد — استخدم «إضافة وتحقق» تحت" else "✓ البديل جاهز والتبديل تلقائي" }
+                            "الدومين وQR" -> { val tk0 = Integ.get(Integ.VIDLINK).key; if (tk0.isBlank()) "سجّل التوكن الأول بـ«إضافة وتحقق»" else { Domains.refreshAll(tk0); "✓ البديل filmko-alt.web.app اتفحص واتربط" } }
+                            "رفع الفيديو" -> "✓ " + VideoMirror.startCopyJob().take(80)
+                            else -> {
+                                val base = Sources.items(Sources.BACKUP).firstOrNull { it.key.isNotBlank() }
+                                if (base == null) "مفيش توكن متسجل — استخدم «إضافة وتحقق»"
+                                else CloudBackup.createAndLink("بديل", base.key, "filmko-backup-" + (Sources.items(Sources.BACKUP).size + 1))
+                            }
+                        }
+                    } catch (e: Exception) { "✗ " + friendlyErr(e) }
+                    busy = false
+                }
+            }, Modifier.fillMaxWidth())
+            Field(if (name == "قاعدة البيانات") "إعدادات البديل (الصق google-services.json)" else "التوكن بس — الباقي بيتعمل لوحده", addTok, { addTok = it.trim() }, lines = if (name == "قاعدة البيانات") 4 else 1, secret = name != "قاعدة البيانات")
+            BrandButton(if (busy) "شغال…" else "إضافة وتحقق", {
+                if (!busy && addTok.isNotBlank()) scope.launch {
+                    busy = true; msg = "بيتحقق ويجهّز كل حاجة لوحده…"
+                    msg = try {
+                        when (name) {
+                            "قاعدة البيانات" -> {
+                                val cfg = DbSwitch.parse(addTok, "بديل")
+                                if (cfg == null) "✗ الإعدادات مش مفهومة"
+                                else { val r = DbSwitch.test(ctx, cfg); if (r.startsWith("✓")) { DbSwitch.addAlt(ctx, cfg); tick++; "✓ اتضاف البديل واتحقق" } else "✗ $r" }
+                            }
+                            "الدومين وQR" -> {
+                                val u = Http.call("GET", "https://api.github.com/user", mapOf("Authorization" to "Bearer " + addTok, "Accept" to "application/vnd.github+json"))
+                                if (u.code == -1) "✗ مفيش اتصال كفاية"
+                                else if (u.code != 200) "✗ التوكن غلط أو منتهي"
+                                else { Integ.save(Integ.VIDLINK, Integ.Cfg(addTok, true, Integ.get(Integ.VIDLINK).extra)); Domains.refreshAll(addTok); "✓ التوكن اتحفظ والدومينات اتفحصت" }
+                            }
+                            "رفع الفيديو" -> QuickSetup.addAlt(addTok)
+                            else -> CloudBackup.createAndLink("", addTok, "")
+                        }
+                    } catch (e: Exception) { "✗ " + friendlyErr(e) }
+                    if (msg.startsWith("✓")) addTok = ""
+                    busy = false
+                }
+            }, Modifier.fillMaxWidth())
+            if (msg.isNotBlank()) Text(msg, fontSize = 12.sp, color = if (msg.startsWith("✗")) C.Red else C.Muted)
+            androidx.compose.material3.TextButton(onClick = { adv = true }) { Text("متقدم", color = C.Muted) }
+        }
+        Box(Modifier.fillMaxWidth()) { content() }
+    }
+    if (adv) androidx.compose.ui.window.Dialog(onDismissRequest = { adv = false }) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.BG).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("متقدم: $name", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            var delAsk by remember { mutableStateOf(false) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(enabled = !busy, onClick = {
                     scope.launch { busy = true; msg = "بيتحقق…"; msg = try { Storage.check(true); "✓ اتفحص $name" } catch (e: Exception) { "✗ تعذر الفحص" }; busy = false }
                 }) { Text("تحقق") }
-                OutlinedButton(enabled = !busy, onClick = {
-                    scope.launch {
-                        busy = true; msg = "بيجهّز البديل…"
-                        msg = try {
-                            when (name) {
-                                "قاعدة البيانات" -> if (DbSwitch.alts(ctx).isNotEmpty()) "✓ البديل جاهز، والتبديل بينه وبين الأساسي تلقائي" else "مفيش بديل لسه. الصق إعداداته في الخانة تحت واضغط إضافة مختصرة"
-                                "المرايا", "رفع الفيديو" -> "✓ " + VideoMirror.startCopyJob().take(80)
-                                "النسخ" -> "✓ " + CloudBackup.run("manual").take(80)
-                                else -> "الدومين والـQR: البديل filmko-alt.web.app مربوط تلقائي"
-                            }
-                        } catch (e: Exception) { "✗ " + friendlyErr(e) }
-                        busy = false
-                    }
-                }) { Text("إنشاء بديل") }
-            }
-            var qk by remember { mutableStateOf("") }
-            if (name != "الدومين وQR") {
-                OutlinedTextField(value = qk, onValueChange = { qk = it.trim() }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    label = { Text(if (name == "قاعدة البيانات") "إعدادات Firebase للبديل (الصقها)" else "المفتاح الأساسي فقط") })
-                BrandButton(if (busy) "شغال…" else "إضافة مختصرة", {
-                    if (!busy && qk.isNotBlank()) scope.launch {
-                        busy = true; msg = "بيتحقق ويجهّز…"
-                        msg = try {
-                            if (name == "قاعدة البيانات") {
-                                val cfg = DbSwitch.parse(qk, "بديل")
-                                if (cfg == null) "✗ الإعدادات مش مفهومة"
-                                else { val r = DbSwitch.test(ctx, cfg); if (r.startsWith("✓")) { DbSwitch.addAlt(ctx, cfg); "✓ اتضاف البديل. $r" } else "✗ $r" }
-                            } else if (name == "رفع الفيديو" || name == "المرايا") QuickSetup.addAlt(qk)
-                            else CloudBackup.createAndLink("بديل", qk, "filmko-backup-" + (Sources.items(Sources.BACKUP).size + 1))
-                        } catch (e: Exception) { "✗ " + friendlyErr(e) }
-                        if (!msg.startsWith("✗")) qk = ""
-                        busy = false
-                    }
-                }, Modifier.fillMaxWidth(), h = 40.dp)
-            }
-            var delAsk by remember { mutableStateOf(false) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(enabled = !busy, onClick = { delAsk = true }) { Text("حذف الواقع", color = C.Red) }
-                OutlinedButton(enabled = !busy, onClick = {
-                    scope.launch {
-                        busy = true; msg = "بيجهّز بديل جديد…"
-                        msg = try {
-                            val svc = if (name == "رفع الفيديو") Sources.VIDEO else Sources.BACKUP
-                            if (name == "قاعدة البيانات") "✗ قاعدة بيانات جديدة محتاجة مشروع Firebase جديد، مش بتتعمل بضغطة (زر الإضافة في «متقدم»)"
-                            else if (name == "الدومين وQR") "✓ البديل filmko-alt.web.app مربوط تلقائي"
-                            else {
-                                val base = Sources.items(svc).firstOrNull { it.key.isNotBlank() }
-                                if (base == null) "✗ مفيش توكن متسجل لتجهيز بديل منه"
-                                else CloudBackup.createAndLink("بديل", base.key, "filmko-backup-" + (Sources.items(svc).size + 1))
-                            }
-                        } catch (e: Exception) { "✗ " + friendlyErr(e) }
-                        busy = false
-                    }
-                }) { Text("إضافة بديل سريعة") }
             }
             if (delAsk) androidx.compose.material3.AlertDialog(
                 onDismissRequest = { delAsk = false },
@@ -238,11 +277,12 @@ fun ElementTab(name: String, scroll: Boolean = false, content: @Composable () ->
                 confirmButton = { TextButton(onClick = {
                     delAsk = false
                     scope.launch {
+                        busy = true
                         msg = try {
                             if (name == "قاعدة البيانات") {
-                                val act = DbSwitch.active(ctx)
-                                val gone = DbSwitch.alts(ctx).filter { it.projectId != act?.projectId }
-                                if (act == null || gone.isEmpty()) "مفيش قاعدة واقعة للحذف" else { gone.forEach { DbSwitch.removeAlt(ctx, it) }; "✓ اتحذفت ${gone.size}" }
+                                val act2 = DbSwitch.active(ctx)
+                                val gone = DbSwitch.alts(ctx).filter { it.projectId != act2?.projectId }
+                                if (act2 == null || gone.isEmpty()) "مفيش قاعدة واقعة للحذف" else { gone.forEach { DbSwitch.removeAlt(ctx, it) }; tick++; "✓ اتحذفت ${gone.size}" }
                             } else if (name == "الدومين وQR") "مفيش عنصر واقع للحذف"
                             else {
                                 val svc = if (name == "رفع الفيديو") Sources.VIDEO else Sources.BACKUP
@@ -251,35 +291,12 @@ fun ElementTab(name: String, scroll: Boolean = false, content: @Composable () ->
                                 if (dead.isEmpty() || dead.size >= items.size) "مفيش عنصر واقع للحذف" else { dead.forEach { Sources.remove(svc, it.id) }; "✓ اتحذف ${dead.size}" }
                             }
                         } catch (e: Exception) { "✗ " + friendlyErr(e) }
-                        
+                        busy = false
                     }
                 }) { Text("حذف", color = C.Red) } },
                 dismissButton = { TextButton(onClick = { delAsk = false }) { Text("إلغاء") } }
             )
             if (msg.isNotBlank()) Text(msg, fontSize = 12.sp, color = if (msg.startsWith("✗")) C.Red else C.Muted)
-        }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (scroll) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
-            else content()
-        }
-    }
-}
-
-@Composable
-fun ElementStatus(name: String) {
-    val ctx = LocalContext.current
-    val chains by Sources.chains.collectAsState()
-    val alts = remember { DbSwitch.alts(ctx).size }
-    val vid = chains[Sources.VIDEO]?.items?.count { it.enabled } ?: 0
-    val bak = chains[Sources.BACKUP]?.items?.count { it.enabled } ?: 0
-    val altOk = when (name) { "قاعدة البيانات" -> alts >= 1; "رفع الفيديو" -> vid >= 2; "المرايا", "النسخ" -> bak >= 2; else -> true }
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Column(Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp)) {
-            Text("الأساسي", color = C.Muted, fontSize = 12.sp); Text("شغال", fontWeight = FontWeight.Bold)
-        }
-        Column(Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp)) {
-            Text("البديل", color = C.Muted, fontSize = 12.sp)
-            Text(if (altOk) "جاهز" else "مش جاهز", fontWeight = FontWeight.Bold, color = if (altOk) C.Soft else C.Red)
         }
     }
 }
@@ -293,7 +310,7 @@ fun BackupSimple() {
     var conf by remember { mutableStateOf(false) }
     var tick by remember { mutableIntStateOf(0) }
     val last = remember(tick) { CloudBackup.lastOk() }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("النسخ الاحتياطي", fontWeight = FontWeight.Bold, fontSize = 19.sp)
         Column(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).background(C.Card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("آخر نسخة", color = C.Muted, fontSize = 12.sp)
@@ -311,16 +328,6 @@ fun BackupSimple() {
                 SysLog.add("استعادة: " + msg.take(60)); busy = false
             }
         }, modifier = Modifier.fillMaxWidth()) { Text(if (conf) "اضغط تاني للتأكيد: استعادة آخر نسخة" else "استعادة آخر نسخة") }
-        var tok by remember { mutableStateOf("") }
-        var more by remember { mutableStateOf(false) }
-        TextButton(onClick = { more = !more }) { Text(if (more) "إخفاء" else "إضافة مكان نسخ (توكن واحد)", color = C.Muted) }
-        if (more) {
-            Text("توكن GitHub واحد بصلاحيتين بس: repo و workflow. بيتحقق، ويعمل المستودع الخاص، ويركّب النسخ التلقائي، ويبقى بديل تلقائي. بيتخزن مشفّر على الجهاز بس.", fontSize = 12.sp, color = C.Muted)
-            Field("توكن GitHub", tok, { tok = it.trim() }, secret = true)
-            BrandButton(if (busy) "شغال…" else "تحقق وربط تلقائي", {
-                if (!busy && tok.isNotBlank()) scope.launch { busy = true; msg = try { CloudBackup.createAndLink("", tok, "") } catch (e: Exception) { "✗ " + friendlyErr(e) }; SysLog.add("ربط مكان نسخ: " + msg.take(60)); if (msg.startsWith("✓")) tok = ""; busy = false }
-            }, Modifier.fillMaxWidth())
-        }
         if (msg.isNotBlank()) Text(msg, fontSize = 13.sp, color = if (msg.startsWith("✗")) C.Red else C.Soft)
     }
 }

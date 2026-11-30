@@ -67,7 +67,7 @@ fun SourcesPanel() {
 }
 
 @Composable
-fun SourcesCard(svc: String, title: String) {
+fun SourcesCard(svc: String, title: String, showAdd: Boolean = true) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val chains by Sources.chains.collectAsState()
@@ -79,6 +79,8 @@ fun SourcesCard(svc: String, title: String) {
     var nName by remember { mutableStateOf("") }
     var nKey by remember { mutableStateOf("") }
     var nExtra by remember { mutableStateOf("") }
+    var nBusy by remember { mutableStateOf(false) }
+    var nMsg by remember { mutableStateOf("") }
     val nVals = remember { mutableStateMapOf<String, String>() }
 
     Column(
@@ -109,32 +111,45 @@ fun SourcesCard(svc: String, title: String) {
             GhostButton(create.first, { ctx.openUrl(create.second) }, h = 38.dp)
         }
 
-        if (!adding) {
+        if (!showAdd) { /* الإضافة بزر «إضافة وتحقق» فوق */ } else if (!adding) {
             BrandButton("+ إضافة مصدر", { adding = true }, h = 38.dp)
         } else {
             Text("مصدر جديد", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            Field("اسم المصدر", nName, { nName = it })
+            Text("الصق التوكن بس: الاسم بيتجاب من الحساب، والمستودع بيتعمل ويتسجّل ويتحقق لوحده.", color = C.Muted, fontSize = 11.sp)
             Field("المفتاح / التوكن", nKey, { nKey = it.trim() }, secret = true)
-            Field(
-                extraLabel(svc),
-                nExtra, { nExtra = it.trim() }, keyboard = KeyboardType.Uri
-            )
-            Sources.extraFields(svc).forEach { (k, label) ->
-                Field(label, nVals[k].orEmpty(), { nVals[k] = it.trim() }, secret = k == "password")
+            var advAdd by remember { mutableStateOf(false) }
+            androidx.compose.material3.TextButton(onClick = { advAdd = !advAdd }) { Text(if (advAdd) "إخفاء المتقدم" else "متقدم (اسم ومستودع يدوي)", color = C.Muted, fontSize = 12.sp) }
+            if (advAdd) {
+                Field("اسم المصدر (اختياري — بيتجاب تلقائي)", nName, { nName = it })
+                Field(
+                    extraLabel(svc),
+                    nExtra, { nExtra = it.trim() }, keyboard = KeyboardType.Uri
+                )
+                Sources.extraFields(svc).forEach { (k, label) ->
+                    Field(label, nVals[k].orEmpty(), { nVals[k] = it.trim() }, secret = k == "password")
+                }
             }
+            if (nMsg.isNotBlank()) Text(nMsg, fontSize = 12.sp, color = if (nMsg.startsWith("✗")) C.Red else C.Muted)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BrandButton("إضافة", {
-                    scope.launch {
+                BrandButton(if (nBusy) "شغال…" else "إضافة", {
+                    if (!nBusy && nKey.isNotBlank()) scope.launch {
+                        nBusy = true; nMsg = "بيتحقق ويجهّز كل حاجة لوحده…"
                         try {
-                            Sources.add(svc, nName, nKey, nVals.toMap() + (xk to nExtra))
-                            nName = ""; nKey = ""; nExtra = ""; nVals.clear(); adding = false
-                            ctx.toast("تمت الإضافة")
+                            nMsg = if ((svc == Sources.VIDEO || svc == Sources.BACKUP) && nExtra.isBlank()) {
+                                if (svc == Sources.VIDEO) QuickSetup.addAlt(nKey)
+                                else CloudBackup.createAndLink(nName.trim(), nKey, "")
+                            } else {
+                                Sources.add(svc, nName, nKey, nVals.toMap() + (xk to nExtra))
+                                "✓ تمت الإضافة"
+                            }
                         } catch (e: Exception) {
-                            ctx.toast("تعذر الحفظ")
+                            nMsg = "✗ " + friendlyErr(e)
                         }
+                        if (nMsg.startsWith("✓")) { nName = ""; nKey = ""; nExtra = ""; nVals.clear(); adding = false; ctx.toast("تمت الإضافة") }
+                        nBusy = false
                     }
                 }, h = 38.dp)
-                GhostButton("إلغاء", { adding = false }, h = 38.dp)
+                GhostButton("إلغاء", { adding = false; nMsg = "" }, h = 38.dp)
             }
         }
     }
@@ -179,6 +194,13 @@ private fun SourceRow(svc: String, index: Int, s: Sources.Src) {
                 scope.launch { Sources.update(svc, s.copy(enabled = en)) }
             })
         }
+        var edit by remember(s) { mutableStateOf(false) }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            GhostButton("▲", { scope.launch { Sources.move(svc, s.id, -1) } }, h = 38.dp)
+            GhostButton("▼", { scope.launch { Sources.move(svc, s.id, 1) } }, h = 38.dp)
+            GhostButton(if (edit) "إخفاء" else "تعديل", { edit = !edit }, h = 38.dp)
+        }
+        if (edit) {
         Field("اسم المصدر", name, { name = it })
         Field("المفتاح / التوكن", key, { key = it.trim() }, secret = true)
         Field(
@@ -189,12 +211,11 @@ private fun SourceRow(svc: String, index: Int, s: Sources.Src) {
             Field(label, vals[k].orEmpty(), { vals[k] = it.trim() }, secret = k == "password")
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            GhostButton("▲", { scope.launch { Sources.move(svc, s.id, -1) } }, h = 38.dp)
-            GhostButton("▼", { scope.launch { Sources.move(svc, s.id, 1) } }, h = 38.dp)
             GhostButton("لصق", {
                 val t = ctx.clipText()
                 if (t.isBlank()) ctx.toast("الحافظة فارغة") else key = t
             }, h = 38.dp)
+        }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             BrandButton("حفظ", {

@@ -323,29 +323,9 @@ fun DbSwitchPanel() {
     var signed by remember { mutableStateOf("") }
     val builtIn = remember { try { FirebaseApp.getInstance().options.projectId.orEmpty() } catch (_: Exception) { "" } }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("قاعدة البيانات", fontWeight = FontWeight.Bold, fontSize = 19.sp)
         var adv by remember { mutableStateOf(false) }
-        val altNow = alts.firstOrNull { it.projectId != (act?.projectId ?: builtIn) }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).background(C.Card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("الأساسي", color = C.Muted, fontSize = 12.sp)
-                Text(act?.name ?: builtIn, fontWeight = FontWeight.Bold)
-                Text("شغال", color = C.Green, fontSize = 12.sp)
-            }
-            Column(Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).background(C.Card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("البديل", color = C.Muted, fontSize = 12.sp)
-                Text(altNow?.name ?: "مفيش", fontWeight = FontWeight.Bold)
-                if (altNow != null) OutlinedButton(enabled = !busy, onClick = {
-                    scope.launch {
-                        busy = true; msg = "جاري التجربة قبل التفعيل…"
-                        val r = DbSwitch.test(ctx, altNow); msg = r
-                        if (r.startsWith("✓")) { msg = "$r\nجاري التفعيل…"; DbSwitch.activate(ctx, altNow) }
-                        busy = false
-                    }
-                }) { Text("تثبيت وتفعيل") } else Text("أضف بديل من «متقدم»", color = C.Muted, fontSize = 12.sp)
-            }
-        }
         if (msg.isNotBlank()) Text(msg, fontSize = 13.sp, color = if (msg.startsWith("✓")) C.Soft else C.Red)
         TextButton(onClick = { adv = !adv }) { Text(if (adv) "إخفاء المتقدم" else "متقدم", color = C.Muted) }
         if (adv) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -471,26 +451,28 @@ fun EmergencyDialog(pre: Boolean = false, onDismiss: () -> Unit) {
                 } else {
                     if (!chatFull) SysBar()
                     if (!chatFull) {
-                        val rs = androidx.compose.runtime.rememberCoroutineScope()
-                        var rmsg by remember { mutableStateOf("") }
-                        var rbusy by remember { mutableStateOf(false) }
-                        var rconf by remember { mutableStateOf(false) }
                         var rOpen by remember { mutableStateOf(false) }
                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             Text("استعادة وتظبيط شامل", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            OutlinedButton(onClick = { rOpen = !rOpen }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 0.dp)) { Text(if (rOpen) "−" else "+", fontSize = 20.sp) }
+                            OutlinedButton(onClick = { rOpen = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 0.dp)) { Text("+", fontSize = 20.sp) }
                         }
-                        if (rOpen) Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            BrandButton(if (rbusy) "جاري الاستعادة…" else if (rconf) "اضغط تاني للتأكيد: استعادة كل حاجة" else "استعادة كل حاجة", {
-                                if (!rconf) { rconf = true } else if (!rbusy) rs.launch {
-                                    rconf = false; rbusy = true
-                                    val p = Vault.savedPass() ?: (if (Vault.pullPass()) Vault.savedPass() else null)
-                                    rmsg = if (p == null) "✗ كلمة سر النسخ مش موجودة على الجهاز" else CloudBackup.restoreLatest(p)
-                                    SysLog.add("استعادة كل حاجة: " + rmsg.take(60))
-                                    rbusy = false
-                                }
-                            }, Modifier.fillMaxWidth())
-                            if (rmsg.isNotBlank()) Text(rmsg, fontSize = 12.sp, color = C.Muted)
+                        if (rOpen) androidx.compose.ui.window.Dialog(onDismissRequest = { rOpen = false }) {
+                            val rs = androidx.compose.runtime.rememberCoroutineScope()
+                            var rmsg by remember { mutableStateOf("") }
+                            var rbusy by remember { mutableStateOf(false) }
+                            var rconf by remember { mutableStateOf(false) }
+                            Column(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).background(C.BG).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                BrandButton(if (rbusy) "جاري الاستعادة…" else if (rconf) "اضغط تاني للتأكيد: استعادة كل حاجة" else "استعادة كل حاجة", {
+                                    if (!rconf) { rconf = true } else if (!rbusy) rs.launch {
+                                        rconf = false; rbusy = true
+                                        val p = Vault.savedPass() ?: (if (Vault.pullPass()) Vault.savedPass() else null)
+                                        rmsg = if (p == null) "✗ كلمة سر النسخ مش موجودة على الجهاز" else CloudBackup.restoreLatest(p)
+                                        SysLog.add("استعادة كل حاجة: " + rmsg.take(60))
+                                        rbusy = false
+                                    }
+                                }, Modifier.fillMaxWidth())
+                                if (rmsg.isNotBlank()) Text(rmsg, fontSize = 12.sp, color = C.Muted)
+                            }
                         }
                     }
                     if (!chatFull) Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

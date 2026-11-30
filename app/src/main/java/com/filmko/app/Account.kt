@@ -124,7 +124,8 @@ fun AccountScreen(nav: Nav) {
         }
     }
     val photo = remember(profile) { ctx.getSharedPreferences("profile", android.content.Context.MODE_PRIVATE).getString("photo", "").orEmpty() }
-    Column(Modifier.fillMaxSize().background(D.Bg).verticalScroll(rememberScrollState()).padding(16.dp)) {
+    Column(Modifier.fillMaxSize().background(D.Bg).padding(16.dp)) {
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
         Row(Modifier.padding(top = 18.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.ArrowBack, contentDescription = "رجوع", tint = D.Text, modifier = Modifier.size(28.dp).clickable { nav.pop() })
             Spacer(Modifier.size(12.dp))
@@ -159,14 +160,12 @@ fun AccountScreen(nav: Nav) {
             Row3("عن سيما ناو", "", "ⓘ", { about = true })
         }
         if (admin) Section("للمدير فقط") { Row3("لوحة التحكم", "إضافة الأفلام والإعلانات والإحصائيات", "≡", { nav.push(Screen.Admin) }) }
-        Spacer(Modifier.height(40.dp))
-        // علامة صغيرة شبه مخفية: بدون نص أو تلميح. 5 ضغطات للإدارة و6 للطوارئ
-        Box(Modifier.fillMaxWidth().height(44.dp).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {
-            val now = System.currentTimeMillis(); if (now - last > 2000) taps = 0; last = now; taps++
-        }, contentAlignment = Alignment.Center) {
-            Box(Modifier.size(5.dp).clip(CircleShape).background(D.Beige.copy(alpha = 0.18f)))
-        }
-        Spacer(Modifier.height(80.dp))
+        Spacer(Modifier.height(16.dp))
+    }
+    // منطقة مخفية تمامًا مثبتة أسفل الشاشة: بدون نص أو علامة. 5 ضغطات للإدارة و6 للطوارئ
+    Box(Modifier.fillMaxWidth().height(48.dp).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {
+        val now = System.currentTimeMillis(); if (now - last > 2000) taps = 0; last = now; taps++
+    })
     }
     if (profile) ProfileDialog(onDismiss = { profile = false; name = ctx.getSharedPreferences("profile", android.content.Context.MODE_PRIVATE).getString("name", "").orEmpty() }, onAdmin = {}, onRescue = {}, hidden = false)
     if (about) AlertDialog(onDismissRequest = { about = false }, confirmButton = { TextButton(onClick = { about = false }) { Text("تمام") } },
