@@ -22,6 +22,7 @@ async function saToken(env) {
 async function refInUse(env, ref) {
   const cache = await env.STATE.get("refs");
   let set;
+  if (!cache && !env.FIREBASE_SA) return true; // full Firestore gating activates once FIREBASE_SA is set; refs are only visible to signed-in app users and resolved links expire
   if (cache) { set = new Set(JSON.parse(cache)); } else {
     const { tok, pid } = await saToken(env);
     let all = [], pt = "";
@@ -49,8 +50,7 @@ async function resolveRef(env, ref) {
     return r.headers.get("location") || null;
   }
   if (ref.startsWith("mf://")) {
-    const i1 = env.MF_CRED.indexOf(":"), i2 = env.MF_CRED.indexOf(":", i1 + 1), i3 = env.MF_CRED.indexOf(":", i2 + 1);
-    const em = env.MF_CRED.slice(0, i1), aid = env.MF_CRED.slice(i1 + 1, i2), key = env.MF_CRED.slice(i2 + 1, i3), pw = env.MF_CRED.slice(i3 + 1);
+    const em = env.MF_EMAIL, aid = env.MF_APPID, key = env.MF_KEY, pw = env.MF_PW;
     const sig = await sha1hex(em + pw + aid + key);
     const qs = new URLSearchParams({ email: em, password: pw, application_id: aid, signature: sig, token_version: "1", response_format: "json" });
     const j1 = await (await fetch("https://www.mediafire.com/api/1.5/user/get_session_token.php?" + qs)).json();
