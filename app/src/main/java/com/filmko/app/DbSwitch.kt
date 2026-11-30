@@ -5,6 +5,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -321,10 +323,32 @@ fun DbSwitchPanel() {
     val builtIn = remember { try { FirebaseApp.getInstance().options.projectId.orEmpty() } catch (_: Exception) { "" } }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("قاعدة البيانات (Firebase)", fontWeight = FontWeight.Bold, fontSize = 19.sp)
-        Text("الحالية: " + (act?.let { "${it.name} (${it.projectId})" } ?: "المدمجة في التطبيق ($builtIn)"), color = C.Muted, fontSize = 13.sp)
-
-        Text("إضافة قاعدة بديلة", fontWeight = FontWeight.Bold)
+        Text("قاعدة البيانات", fontWeight = FontWeight.Bold, fontSize = 19.sp)
+        var adv by remember { mutableStateOf(false) }
+        val altNow = alts.firstOrNull { it.projectId != (act?.projectId ?: builtIn) }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).background(C.Card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("الأساسي", color = C.Muted, fontSize = 12.sp)
+                Text(act?.name ?: builtIn, fontWeight = FontWeight.Bold)
+                Text("شغال", color = C.Green, fontSize = 12.sp)
+            }
+            Column(Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).background(C.Card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("البديل", color = C.Muted, fontSize = 12.sp)
+                Text(altNow?.name ?: "مفيش", fontWeight = FontWeight.Bold)
+                if (altNow != null) OutlinedButton(enabled = !busy, onClick = {
+                    scope.launch {
+                        busy = true; msg = "جاري التجربة قبل التفعيل…"
+                        val r = DbSwitch.test(ctx, altNow); msg = r
+                        if (r.startsWith("✓")) { msg = "$r\nجاري التفعيل…"; DbSwitch.activate(ctx, altNow) }
+                        busy = false
+                    }
+                }) { Text("تثبيت وتفعيل") } else Text("أضف بديل من «متقدم»", color = C.Muted, fontSize = 12.sp)
+            }
+        }
+        if (msg.isNotBlank()) Text(msg, fontSize = 13.sp, color = if (msg.startsWith("✓")) C.Soft else C.Red)
+        TextButton(onClick = { adv = !adv }) { Text(if (adv) "إخفاء المتقدم" else "متقدم", color = C.Muted) }
+        if (adv) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("إنشاء بديل", fontWeight = FontWeight.Bold)
         Field("اسم للبديل (اختياري)", name, { name = it })
         Field("الصق محتوى google-services.json كله هنا", json, { json = it }, lines = 6)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -383,37 +407,31 @@ fun DbSwitchPanel() {
             }
         }
 
-        Text("الشرح الكامل خطوة بخطوة", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        Text(DB_GUIDE, fontSize = 13.sp, color = C.Soft)
+        }
+
+        Text("خطوات إضافة قاعدة جديدة", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        fun cp(label: String, v: String, isAsset: Boolean = false) {
+            val text = if (isAsset) try { ctx.assets.open(v).bufferedReader().use { it.readText() } } catch (_: Exception) { "" } else v
+            if (text.isBlank()) { ctx.toast("مفيش محتوى للنسخ"); return }
+            (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("filmko", text)); ctx.toast("اتنسخ: $label")
+        }
+        @Composable fun Step(t: String, btns: List<Triple<String, String, Boolean>> = emptyList()) {
+            Column(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(t, fontSize = 13.sp, color = C.Soft)
+                if (btns.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { btns.forEach { (l, v, a) -> OutlinedButton(onClick = { cp(l, v, a) }) { Text(l, fontSize = 12.sp) } } }
+            }
+        }
+        Step("1) في console.firebase.google.com اعمل مشروع جديد.")
+        Step("2) سجّل تطبيق Android بالاسم ده ونزّل google-services.json.", listOf(Triple("نسخ اسم الحزمة", "com.filmko.app", false)))
+        Step("3) Authentication: فعّل Anonymous وفعّل Email/Password.")
+        Step("4) Authentication ← Users ← Add user: البريد ده، وكلمة السر بالصيغة المعتادة بتاعتك.", listOf(Triple("نسخ البريد", "admin@filmko.app", false)))
+        Step("5) Firestore: Create database (Production)، وبعدها Rules: الصق القواعد واضغط Publish.", listOf(Triple("نسخ قواعد Firestore", "firestore.rules", true)))
+        Step("6) الصق google-services.json في «إنشاء بديل» فوق واحفظ، وبعدها «تثبيت وتفعيل».")
+        Step("7) بعد التفعيل: ارجع واضغط «استعادة كل حاجة» من فوق.")
     }
 }
 
-const val DB_GUIDE = """أولًا: جهّز قاعدة جديدة على Firebase (مرة واحدة، وتقدر تجهّز أكتر من بديل مقدمًا)
-1) ادخل console.firebase.google.com واعمل مشروع جديد (Add project).
-2) من Project settings ← Your apps ← Android: سجّل تطبيق باسم الحزمة com.filmko.app ونزّل ملف google-services.json.
-3) Authentication ← Sign-in method: فعّل Anonymous وفعّل Email/Password.
-4) Authentication ← Users ← Add user: البريد admin@filmko.app وكلمة السر filmko# متبوعة برقمك السري (مثال لو رقمك 123456 تبقى filmko#123456).
-5) Firestore Database ← Create database (Production mode). بعدها Rules: الصق محتوى ملف firestore.rules اللي مع المشروع واضغط Publish.
 
-ثانيًا: ضيفها في التطبيق وفعّلها
-6) الصق محتوى google-services.json كله في الخانة اللي فوق واضغط «حفظ كبديل».
-7) اضغط «تجربة»: لازم تطلع علامة ✓. لو طلع ✗ الرسالة بتقولك إيه الناقص (Anonymous، أو الـ Rules، أو Firestore).
-8) اضغط «تفعيل». التطبيق يقفل ويفتح لوحده على القاعدة الجديدة. مفيش حذف ولا تثبيت.
-
-ثالثًا: رجّع البيانات
-9) القاعدة الجديدة بتبدأ فاضية. من لوحة الإدارة افتح تبويب النسخ السحابي (النظام) واضغط استعادة آخر نسخة بالرقم السري بتاع النسخة. لازم تكون عامل نسخة احتياطية قبل العطل، فخلّي النسخ التلقائي شغال دايمًا.
-10) ادخل الإدارة وراجع الأعمال والإعدادات.
-
-رابعًا: تحويل المستخدمين لوحدهم
-11) وإنت شغال على القاعدة السليمة، احفظ «رابط ملف التوجيه» (فوق) مرة واحدة. الأجهزة بتحفظه وتفتكره حتى لو القاعدة وقعت.
-12) وقت العطل: جهّز البديل (الخطوات 1 لـ 8)، اضغط «توقيع للمستخدمين» على البديل، انسخ النص وحطه كمحتوى الرابط. كل جهاز يفتح التطبيق بيفحص الرابط كل 10 دقايق تقريبًا، يتأكد من التوقيع ويجرّب القاعدة وبعدين يتحول لوحده.
-13) المستخدمين اللي كانوا على القاعدة القديمة بيبقوا مجهولين من جديد على القاعدة الجديدة: أي بيانات خاصة بهم (مكان توقف المشاهدة المحفوظ على الجهاز) بتفضل على الجهاز.
-
-لو قاعدة البيانات وقعت ومش قادر تدخل الإدارة
-14) في شاشة دخول الإدارة اضغط «طوارئ: تغيير القاعدة» وأدخل رقمك السري. بيشتغل من غير نت على القاعدة. (شرط: تكون دخلت الإدارة على الجهاز ده مرة واحدة قبل كده بالنسخة دي.)
-15) فعّل البديل المحفوظ وكمّل من الخطوة 9.
-
-ملاحظات: الرجوع للقاعدة الأصلية المدمجة متاح بزر «الرجوع للقاعدة المدمجة». الإشعارات الفورية (FCM) بتفضل مربوطة بالمشروع الأصلي المدمج."""
 
 @Composable
 fun DbSwitchTab() { DbSwitchPanel() }
@@ -467,7 +485,7 @@ fun EmergencyDialog(pre: Boolean = false, onDismiss: () -> Unit) {
                         FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("قاعدة البيانات") })
                         FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("النسخ الاحتياطي") })
                     }
-                    if (tab == 0) DbSwitchPanel() else BackupTab()
+                    if (tab == 0) DbSwitchPanel() else BackupSimple()
                 }
             }
         }

@@ -133,24 +133,51 @@ fun SystemV2() {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             names.forEachIndexed { i, n -> FilterChip(selected = sub == i, onClick = { sub = i }, label = { Text(n) }) }
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             when (sub) {
-                0 -> {
+                0 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     SourcesCard(Sources.VIDEO, "رفع الفيديو")
                 }
-                1 -> {
-                    SourcesCard(Sources.BACKUP, "المرايا والنسخ")
-                    BackupTab()
-                }
-                2 -> {
+                1 -> BackupSimple()
+                2 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     var tk by remember { mutableStateOf("") }
                     if (token.isBlank()) Field("توكن GitHub (لازم لربط الدومينات)", tk, { tk = it.trim() }, secret = true)
-                    FreeDomainPanel(if (tk.isNotBlank()) tk else token)
                     DomainsPanel(if (tk.isNotBlank()) tk else token)
                 }
                 else -> ConnectHubScreen(onOpen = { })
             }
         }
+    }
+}
+
+/** النسخ الاحتياطي ببساطة: حالة + نسخ الآن + استعادة. الباقي (حفظ الأسرار والمستودعات) بيتعمل على السيرفر. شاشة واحدة بسكرول واحد. */
+@Composable
+fun BackupSimple() {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+    var conf by remember { mutableStateOf(false) }
+    var tick by remember { mutableIntStateOf(0) }
+    val last = remember(tick) { CloudBackup.lastOk() }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("النسخ الاحتياطي", fontWeight = FontWeight.Bold, fontSize = 19.sp)
+        Column(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).background(C.Card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("آخر نسخة", color = C.Muted, fontSize = 12.sp)
+            Text(if (last > 0) java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(last)) else "لسه", fontWeight = FontWeight.Bold)
+            Text("بتتعمل تلقائيًا كل 6 ساعات على السيرفر ومشفّرة", color = C.Muted, fontSize = 12.sp)
+        }
+        BrandButton(if (busy) "شغال…" else "نسخ احتياطي الآن", {
+            if (!busy) scope.launch { busy = true; msg = try { CloudBackup.run("manual") } catch (e: Exception) { "✗ " + (e.message ?: "فشل") }; SysLog.add("نسخ احتياطي: " + msg.take(60)); tick++; busy = false }
+        }, Modifier.fillMaxWidth())
+        OutlinedButton(enabled = !busy, onClick = {
+            if (!conf) { conf = true } else scope.launch {
+                conf = false; busy = true
+                val p = Vault.savedPass() ?: (if (Vault.pullPass()) Vault.savedPass() else null)
+                msg = if (p == null) "✗ كلمة سر النسخ مش موجودة على الجهاز" else CloudBackup.restoreLatest(p)
+                SysLog.add("استعادة: " + msg.take(60)); busy = false
+            }
+        }, modifier = Modifier.fillMaxWidth()) { Text(if (conf) "اضغط تاني للتأكيد: استعادة آخر نسخة" else "استعادة آخر نسخة") }
+        if (msg.isNotBlank()) Text(msg, fontSize = 13.sp, color = if (msg.startsWith("✗")) C.Red else C.Soft)
     }
 }
 
