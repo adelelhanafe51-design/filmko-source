@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -110,7 +111,7 @@ fun SysBar() {
 @Composable
 fun SystemV2() {
     var sub by remember { mutableIntStateOf(0) }
-    val names = listOf("قاعدة البيانات", "الدومين وQR", "رفع الفيديو", "المرايا", "النسخ")
+    val names = listOf("قاعدة البيانات", "الدومين وQR", "رفع الفيديو", "المرايا", "النسخ", "المزودين")
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -136,6 +137,7 @@ fun SystemV2() {
                 2 -> ElementTab("رفع الفيديو", scroll = true) { SourcesCard(Sources.VIDEO, "رفع الفيديو", showAdd = false) }
                 3 -> ElementTab("المرايا", scroll = true) { SourcesCard(Sources.BACKUP, "المرايا", showAdd = false) }
                 4 -> ElementTab("النسخ") { BackupSimple() }
+                5 -> ElementTab("المزودين", scroll = true) { ProvidersPanel() }
                 else -> ElementTab("النسخ") { BackupSimple() }
             }
         }
@@ -488,5 +490,126 @@ fun friendlyErr(e: Throwable): String {
         m.contains("UNAVAILABLE", true) || m.contains("timeout", true) || m.contains("Unable to resolve", true) -> "مفيش اتصال كفاية. جرّب تاني."
         m.isBlank() -> "حصل خطأ. جرّب تاني."
         else -> m.take(80)
+    }
+}
+
+
+// ======================= المزودين =======================
+data class ProvMeta(val key: String, val label: String, val role: String)
+
+val PROVS = listOf(
+    ProvMeta("gitlab", "GitLab", "تشغيل ونسخ"),
+    ProvMeta("huggingface", "Hugging Face", "تشغيل ونسخ"),
+    ProvMeta("pixeldrain", "Pixeldrain", "تشغيل ونسخ"),
+    ProvMeta("telegram-stream", "Telegram مشاهدة", "مشاهدة وتحميل"),
+    ProvMeta("telegram", "Telegram نسخ", "نسخ احتياطي"),
+    ProvMeta("pcloud", "pCloud", "الملفات الجديدة"),
+    ProvMeta("kdrive", "kDrive", "الملفات الجديدة"),
+    ProvMeta("cloudinary", "Cloudinary", "الملفات الجديدة"),
+    ProvMeta("mediafire", "MediaFire", "الملفات الجديدة")
+)
+
+fun provOf(u: String): String = when {
+    u.startsWith("tg://-1006095424937") -> "telegram-stream"
+    u.startsWith("tg://") -> "telegram"
+    u.startsWith("kd://") -> "kdrive"
+    u.startsWith("mf://") -> "mediafire"
+    u.contains("gitlab.com") -> "gitlab"
+    u.contains("pixeldrain.com") -> "pixeldrain"
+    u.contains("huggingface.co") -> "huggingface"
+    u.contains("cloudinary.com") -> "cloudinary"
+    u.contains("pcloud.com") -> "pcloud"
+    else -> "other"
+}
+
+/** قسم المزودين: بيانات حقيقية من vmirrors وتقرير الفحص، اختبار حقيقي (فحص كامل على السيرفر + جس عينة مباشرة)، وتفعيل/تعطيل بيسري على السيرفر فورًا. */
+@Composable
+fun ProvidersPanel() {
+    val scope = rememberCoroutineScope()
+    var tick by remember { mutableIntStateOf(0) }
+    var counts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var samples by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var testing by remember { mutableStateOf("") }
+    var testMsg by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    LaunchedEffect(Unit) {
+        GhStore.watch("hub/provider_state"); GhStore.watch("hub/storage_report")
+        GhStore.listen("hub/") { tick++ }
+        try {
+            val qs = Repo.db.collection("vmirrors").get().await()
+            val c = mutableMapOf<String, Int>(); val sm = mutableMapOf<String, String>()
+            for (d in qs.documents) for ((_, v) in (d.data ?: emptyMap<String, Any?>())) {
+                val arr = v as? List<*> ?: continue
+                for (u in arr) {
+                    val url = u as? String ?: continue
+                    val pk = provOf(url); if (pk == "other") continue
+                    c[pk] = (c[pk] ?: 0) + 1
+                    if (!sm.containsKey(pk) && url.startsWith("http")) sm[pk] = url
+                }
+            }
+            counts = c; samples = sm
+        } catch (_: Throwable) {}
+    }
+    val st = remember(tick) { GhStore.doc("hub/provider_state").data ?: emptyMap() }
+    val rep = remember(tick) {
+        val js = GhStore.doc("hub/storage_report").getString("json")
+        try { if (js != null) org.json.JSONObject(js) else null } catch (_: Throwable) { null }
+    }
+    val repAt = remember(tick) { GhStore.doc("hub/storage_report").getLong("at") ?: 0L }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (repAt > 0) Text("آخر فحص شامل: " + android.text.format.DateFormat.format("yyyy-MM-dd HH:mm", repAt * 1000), fontSize = 11.sp, color = C.Muted)
+        PROVS.forEach { pm ->
+            val enabled = (st[pm.key] as? Boolean) != false
+            val cnt = counts[pm.key] ?: 0
+            val bytes = try { rep?.optJSONObject("providers")?.optJSONObject(pm.key)?.optLong("bytes", 0) ?: 0 } catch (_: Throwable) { 0L }
+            val msg = testMsg[pm.key] ?: ""
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(pm.label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = C.Soft)
+                        Text(pm.role, fontSize = 11.sp, color = C.Muted)
+                    }
+                    Text(if (enabled) "شغال" else "موقوف", fontSize = 12.sp, color = if (enabled) C.Soft else C.Red)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("نسخ: $cnt", fontSize = 12.sp, color = C.Muted)
+                    if (bytes > 0) Text("الحجم: %.1f جيجا".format(java.util.Locale.US, bytes / 1073741824.0), fontSize = 12.sp, color = C.Muted)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        if (testing.isEmpty()) scope.launch {
+                            testing = pm.key
+                            val out = StringBuilder()
+                            val su = samples[pm.key]
+                            if (su != null) {
+                                try {
+                                    val r = Http.call("GET", su, mapOf("Range" to "bytes=0-1023"))
+                                    out.append(if (r.code in 200..299) "العينة المباشرة سليمة (${r.code})" else "العينة المباشرة فشلت (${r.code})")
+                                } catch (_: Throwable) { out.append("العينة المباشرة فشلت") }
+                            } else out.append("مفيش رابط مباشر (بيتفحص من السيرفر)")
+                            try {
+                                val repo = VidLink.repo(); val tok = VidLink.cfg().key.trim()
+                                if (repo.isNotBlank() && tok.isNotBlank()) {
+                                    Http.call("POST", "https://api.github.com/repos/$repo/actions/workflows/storage_care.yml/dispatches",
+                                        mapOf("Authorization" to "Bearer $tok", "Accept" to "application/vnd.github+json"),
+                                        org.json.JSONObject().put("ref", "main").put("inputs", org.json.JSONObject().put("dry", true)).toString())
+                                    out.append(" — الفحص الشامل اتشغل، النتايج هتتحدث هنا خلال دقايق")
+                                }
+                            } catch (_: Throwable) {}
+                            testMsg = testMsg + (pm.key to out.toString()); testing = ""
+                        }
+                    }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp)) { Text(if (testing == pm.key) "بيختبر…" else "اختبار", fontSize = 12.sp) }
+                    OutlinedButton(onClick = {
+                        scope.launch {
+                            try {
+                                Repo.db.document("hub/provider_state").set(mapOf(pm.key to !enabled), com.google.firebase.firestore.SetOptions.merge()).await()
+                                tick++
+                            } catch (_: Throwable) {}
+                        }
+                    }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp)) { Text(if (enabled) "تعطيل" else "تفعيل", fontSize = 12.sp) }
+                }
+                if (msg.isNotBlank()) Text(msg, fontSize = 11.sp, color = C.Muted)
+            }
+        }
     }
 }
