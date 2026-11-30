@@ -554,10 +554,16 @@ fun PlayerBody(t: Title, ep: Episode?, eps: List<Episode>, nav: Nav) {
                 }
                 val dls = QUALITIES.filter { links.dl.containsKey(it.key) }
                 if (dls.isNotEmpty()) {
-                    item { Text("خيارات التحميل", fontWeight = FontWeight.Bold, fontSize = 17.sp) }
-                    items(dls, key = { it.key }) { q ->
-                        DownloadItem(t, ep, q, links.dl[q.key].orEmpty())
-                    }
+                    item { Text("التحميل", fontWeight = FontWeight.Bold, fontSize = 20.sp) }
+                    val rec = dls.firstOrNull { it.key == "720" } ?: dls.filter { (it.key.toIntOrNull() ?: 0) <= 720 }.maxByOrNull { it.key.toIntOrNull() ?: 0 } ?: dls.first()
+                    val higher = dls.filter { (it.key.toIntOrNull() ?: 0) > (rec.key.toIntOrNull() ?: 0) }
+                    val saver = dls.filter { it != rec && it !in higher }
+                    item { Text("موصى به", color = C.Muted, fontSize = 13.sp) }
+                    item(key = "dl_rec") { DownloadItem(t, ep, rec, links.dl[rec.key].orEmpty()) }
+                    if (higher.isNotEmpty()) item { Text("جودة أعلى", color = C.Muted, fontSize = 13.sp) }
+                    items(higher, key = { "h" + it.key }) { q -> DownloadItem(t, ep, q, links.dl[q.key].orEmpty()) }
+                    if (saver.isNotEmpty()) item { Text("توفير بيانات", color = C.Muted, fontSize = 13.sp) }
+                    items(saver, key = { "s" + it.key }) { q -> DownloadItem(t, ep, q, links.dl[q.key].orEmpty()) }
                 }
             }
         }

@@ -125,30 +125,21 @@ fun DetailsBody(t: Title, all: List<Title>, nav: Nav) {
             contentPadding = PaddingValues(if (si.tv) 28.dp else 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     val dctx = LocalContext.current
                     AsyncImage(
                         model = ImageRequest.Builder(dctx).data(t.poster.ifBlank { null }).size(Perf.detailW(dctx), Perf.detailH(dctx)).crossfade(false).build(),
                         contentDescription = t.name, contentScale = ContentScale.Crop,
-                        modifier = Modifier.width(if (si.wide) 200.dp else 130.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(14.dp)).background(C.Card)
+                        modifier = Modifier.width(if (si.wide) 220.dp else 170.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(16.dp)).background(C.Card)
                     )
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(t.name, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        if (t.rating > 0) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ImdbBadge(t.rating)
-                            }
-                            BrandBar((t.rating / 10.0).toFloat(), Modifier.fillMaxWidth())
-                        }
-                        if (!t.isSeries) {
-                            BrandButton("تشغيل", { run { Support.gate(ctx, t.id) { nav.push(Screen.Play(t.id, null)) } } }, icon = FIcons.Play, h = 46.dp)
-                        } else if (lastId != null && eps.any { it.id == lastId }) {
-                            // كمّل من آخر حلقة وصل لها
-                            BrandButton("متابعة المشاهدة", { run { Support.gate(ctx, t.id) { nav.push(Screen.Play(t.id, lastId)) } } }, icon = FIcons.Play, h = 46.dp)
-                        } else if (eps.isNotEmpty()) {
-                            // أول مرة: تشغيل أول حلقة من أول موسم مباشرة من فوق (eps مرتبة بالموسم ثم الحلقة)
-                            BrandButton("تشغيل", { run { Support.gate(ctx, t.id) { nav.push(Screen.Play(t.id, eps.first().id)) } } }, icon = FIcons.Play, h = 46.dp)
-                        }
+                    Text(t.name, fontSize = 24.sp, fontWeight = FontWeight.Black, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Text(listOf(t.year, t.genre, if (t.isSeries) "مسلسل" else "فيلم").filter { it.isNotBlank() }.joinToString(" · "), color = C.Muted, fontSize = 14.sp)
+                    if (t.rating > 0) ImdbBadge(t.rating)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val playLabel = if (!t.isSeries) "تشغيل" else if (lastId != null && eps.any { it.id == lastId }) "متابعة المشاهدة" else "تشغيل"
+                        val playEp = if (!t.isSeries) null else if (lastId != null && eps.any { it.id == lastId }) lastId else eps.firstOrNull()?.id
+                        if (!t.isSeries || playEp != null) BrandButton(playLabel, { run { Support.gate(ctx, t.id) { nav.push(Screen.Play(t.id, playEp)) } } }, Modifier.weight(1f), icon = FIcons.Play, h = 50.dp)
+                        GhostButton("تحميل", { run { Support.gate(ctx, t.id) { nav.push(Screen.Play(t.id, playEp)) } } }, modifier = Modifier.weight(1f))
                     }
                 }
             }
