@@ -49,10 +49,31 @@ object Flk {
     // روابط المرايا (نفس الملف المشفر على أماكن تانية): من قاعدة البيانات vmirrors/{id}
     // مرجع غير مباشر (tg:// kd:// mf://) بيتحل من الووركر: التوكنات على السيرفر بس، مش في التطبيق ولا القاعدة
     const val RESOLVER = "https://filmko-cron.maser0000000.workers.dev/resolve?ref="
+
+    // الووركر بيتحقق إن الطالب مستخدم مسجل (دخول مجهول Firebase) قبل ما يحل أي مرجع
+    @Volatile private var idTok: String = ""
+    @Volatile private var idTokAt: Long = 0L
+    fun refreshTok() {
+        Thread {
+            try {
+                val u = Repo.auth.currentUser ?: return@Thread
+                idTok = Tasks.await(u.getIdToken(false), 5, TimeUnit.SECONDS).token ?: ""
+                idTokAt = System.currentTimeMillis()
+            } catch (_: Throwable) {}
+        }.start()
+    }
+    private fun tok(): String {
+        if (idTok.isNotBlank() && System.currentTimeMillis() - idTokAt < 50 * 60_000L) return idTok
+        refreshTok()
+        return idTok // لو فاضي هيفضل فاضي: الحل يرفض والمشغل يكمل على مزود تاني
+    }
+
     fun direct(u: String): String =
         if (u.startsWith("http")) u
-        else if (u.startsWith("tg://") || u.startsWith("kd://") || u.startsWith("mf://")) RESOLVER + java.net.URLEncoder.encode(u, "UTF-8")
-        else ""
+        else if (u.startsWith("tg://") || u.startsWith("kd://") || u.startsWith("mf://")) {
+            val t = tok()
+            if (t.isBlank()) "" else RESOLVER + java.net.URLEncoder.encode(u, "UTF-8") + "&t=" + java.net.URLEncoder.encode(t, "UTF-8")
+        } else ""
 
     fun mirrors(id: String, name: String): List<String> {
         val d = GhStore.doc("vmirrors/$id")

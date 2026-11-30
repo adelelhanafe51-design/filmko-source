@@ -7,35 +7,34 @@ async function sha1hex(s) {
   return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
 }
 function b64url(b) { return btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
-async function saToken(env) {
-  const k = JSON.parse(env.FIREBASE_SA); const now = Math.floor(Date.now() / 1000);
-  const head = b64url(new TextEncoder().encode(JSON.stringify({ alg: "RS256", typ: "JWT" })));
-  const claims = b64url(new TextEncoder().encode(JSON.stringify({ iss: k.client_email, scope: "https://www.googleapis.com/auth/datastore", aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3000 })));
-  const pkcs8 = Uint8Array.from(atob(k.private_key.replace(/-----[^-]+-----|\s/g, "")), c => c.charCodeAt(0));
-  const key = await crypto.subtle.importKey("pkcs8", pkcs8, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
-  const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(head + "." + claims));
-  const r = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: "grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=" + head + "." + claims + "." + b64url(sig) });
-  return { tok: (await r.json()).access_token, pid: k.project_id };
-}
-// ref must be actually registered in vmirrors before we spend a provider call on it
-async function refInUse(env, ref) {
-  const cache = await env.STATE.get("refs");
-  let set;
-  if (!cache && !env.FIREBASE_SA) return true; // full Firestore gating activates once FIREBASE_SA is set; refs are only visible to signed-in app users and resolved links expire
-  if (cache) { set = new Set(JSON.parse(cache)); } else {
-    const { tok, pid } = await saToken(env);
-    let all = [], pt = "";
-    for (let i = 0; i < 10; i++) {
-      const r = await fetch(`https://firestore.googleapis.com/v1/projects/${pid}/databases/(default)/documents/vmirrors?pageSize=300${pt ? "&pageToken=" + pt : ""}`, { headers: { Authorization: "Bearer " + tok } });
-      const d = await r.json();
-      for (const doc of d.documents || []) for (const f of Object.values(doc.fields || {})) for (const v of (f.arrayValue || {}).values || []) if (v.stringValue) all.push(v.stringValue);
-      pt = d.nextPageToken || ""; if (!pt) break;
+function b64urlDec(s) { s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "="; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); }
+// caller must prove they are a signed-in app user (anonymous Firebase Auth); verified with Google's public certs, no service account needed
+async function validUser(env, t) {
+  try {
+    const [h, p, sig] = (t || "").split(".");
+    if (!h || !p || !sig) return false;
+    const head = JSON.parse(new TextDecoder().decode(b64urlDec(h)));
+    let certs = JSON.parse((await env.STATE.get("gcerts")) || "null");
+    if (!certs) {
+      const r = await fetch("https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com");
+      certs = await r.json();
+      await env.STATE.put("gcerts", JSON.stringify(certs), { expirationTtl: 3000 });
     }
-    set = new Set(all);
-    await env.STATE.put("refs", JSON.stringify(all), { expirationTtl: 300 });
-  }
-  return set.has(ref);
+    let pem = certs[head.kid];
+    if (!pem) { // key rotated: drop cache and refetch once
+      const r = await fetch("https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com");
+      certs = await r.json();
+      await env.STATE.put("gcerts", JSON.stringify(certs), { expirationTtl: 3000 });
+      pem = certs[head.kid]; if (!pem) return false;
+    }
+    const body = pem.replace(/-----[^-]+-----|\s/g, "");
+    const key = await crypto.subtle.importKey("spki", b64urlDec(body.replace(/\+/g, "-").replace(/\//g, "_")), { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+    const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64urlDec(sig), new TextEncoder().encode(h + "." + p));
+    if (!ok) return false;
+    const claims = JSON.parse(new TextDecoder().decode(b64urlDec(p)));
+    const now = Math.floor(Date.now() / 1000);
+    return claims.aud === "filmko-main" && claims.iss === "https://securetoken.google.com/filmko-main" && claims.exp > now;
+  } catch { return false; }
 }
 async function resolveRef(env, ref) {
   if (ref.startsWith("tg://")) {
@@ -113,7 +112,7 @@ export default {
       const ref = u.searchParams.get("ref") || "";
       try {
         if (!(ref.startsWith("tg://") || ref.startsWith("kd://") || ref.startsWith("mf://"))) return new Response("bad ref", { status: 400 });
-        if (!(await refInUse(env, ref))) return new Response("unknown ref", { status: 404 });
+        if (!(await validUser(env, u.searchParams.get("t")))) return new Response("unauthorized", { status: 401 });
         const direct = await resolveRef(env, ref);
         return direct ? Response.redirect(direct, 302) : new Response("resolve failed", { status: 502 });
       } catch { return new Response("resolve error", { status: 502 }); }

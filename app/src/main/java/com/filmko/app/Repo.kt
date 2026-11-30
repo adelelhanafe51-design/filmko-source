@@ -102,7 +102,7 @@ object Repo {
 
     fun ensureUser() {
         if (auth.currentUser == null) {
-            auth.signInAnonymously().addOnSuccessListener { registerUser() }
+            auth.signInAnonymously().addOnSuccessListener { registerUser(); Flk.refreshTok() }
         } else registerUser()
     }
 
