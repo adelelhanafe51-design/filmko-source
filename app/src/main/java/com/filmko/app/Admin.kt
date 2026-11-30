@@ -164,7 +164,7 @@ fun AdminScreen(nav: Nav) {
     }
 
     // دعم الادمن: شاشة محادثة كاملة (من غير تبويبات الإدارة فوقها)، رجوع بيرجع للوحة الإدارة
-    if (sel == 3 && sub == 3) {
+    if (sel == 5 && sub == 3) {
         androidx.activity.compose.BackHandler { sub = 0 }
         SupportChatScreen(false, onBack = { sub = 0 })
         return
@@ -172,6 +172,8 @@ fun AdminScreen(nav: Nav) {
     val chips = listOf(
         "المحتوى" to listOf("المحتوى", "QR"),
         "المهام" to listOf("المهام"),
+        "السجل" to listOf("السجل"),
+        "النظام" to listOf("النظام"),
         "الإعلانات" to listOf("زر ادعمنا"),
         "البلاغات" to listOf("البلاغات", "الدعم", "الأجهزة", "دعم الادمن")
     )
@@ -180,6 +182,7 @@ fun AdminScreen(nav: Nav) {
         TopBar("لوحة الإدارة", nav.pop) {
             TextButton(onClick = { Repo.adminLogout() }) { Text("خروج") }
         }
+        SysBar()
         ProblemBanner()
         Row(
             Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
@@ -203,11 +206,13 @@ fun AdminScreen(nav: Nav) {
             0 -> ContentTab(nav)
             1 -> QrTab(nav)
             10 -> TasksTab()
-            20 -> AdsTab()
-            30 -> ReportsTab(nav) { id -> ChatAdmin.target.value = id; sel = 3; sub = 1 }
-            31 -> ChatAdminTab()
-            32 -> UsersTab { id -> ChatAdmin.target.value = id; sel = 3; sub = 1 }
-            33 -> SupportChatScreen(false)
+            20 -> LogTab()
+            30 -> SystemV2()
+            40 -> AdsTab()
+            50 -> ReportsTab(nav) { id -> ChatAdmin.target.value = id; sel = 5; sub = 1 }
+            51 -> ChatAdminTab()
+            52 -> UsersTab { id -> ChatAdmin.target.value = id; sel = 5; sub = 1 }
+            53 -> SupportChatScreen(false)
             else -> ContentTab(nav)
         }
     }
@@ -385,13 +390,16 @@ fun UsersTab(onMsg: (String) -> Unit = {}) {
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Card).padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    AvatarB64((m["photo"] as? String).orEmpty(), 40)
+                    Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
+                        Text((m["name"] as? String).orEmpty().ifBlank { "ضيف" }, fontWeight = FontWeight.Bold)
                         Text((m["device"] as? String).orEmpty().ifBlank { "جهاز غير معروف" }, fontWeight = FontWeight.SemiBold)
                         val seen = (m["lastSeen"] as? Number)?.toLong() ?: 0L
                         val days = if (seen > 0) (System.currentTimeMillis() - seen) / 86_400_000L else -1L
                         val st = when { days < 0 -> "—"; days < 2 -> "🟢 نشط"; days < 14 -> "🟡 غائب $days يوم"; else -> "🔴 غالبًا حُذف ($days يوم)" }
                         Text("آخر ظهور: " + fmtDate(seen) + " • " + st, fontSize = 12.sp, color = C.Muted)
-                        Text("ID: ${id.take(8)}", fontSize = 11.sp, color = C.Muted)
+                        Text("ID: ${id}", fontSize = 11.sp, color = C.Muted)
                     }
                     TextButton(onClick = { histFor = id }) { Text("السجل") }
                     TextButton(onClick = { onMsg(id) }) { Text("رسالة") }

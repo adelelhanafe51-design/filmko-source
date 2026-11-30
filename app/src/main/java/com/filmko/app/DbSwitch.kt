@@ -165,7 +165,7 @@ object DbSwitch {
             if (!dead) return@withContext
             for (a in alts(c)) {
                 if (a.projectId == cur.projectId) continue
-                if (test(c, a).startsWith("✓")) { sp(c).edit().putString("fo_notice", cur.projectId).apply(); activate(c, a); return@withContext }
+                if (test(c, a).startsWith("✓")) { sp(c).edit().putString("fo_notice", cur.projectId).apply(); SysLog.add("وقعت قاعدة البيانات ${cur.projectId} وبقت ${a.projectId} هي الأساسي"); activate(c, a); return@withContext }
             }
         } catch (_: Throwable) { }
     }
@@ -437,9 +437,28 @@ fun EmergencyDialog(pre: Boolean = false, onDismiss: () -> Unit) {
                         BrandButton("دخول", { val e = DbSwitch.emergencyOk(ctx, pass); if (e == null) { SupportChat.Rest.pass = pass.trim(); unlocked = true } else err = e }, Modifier.fillMaxWidth())
                     }
                 } else {
+                    if (!chatFull) SysBar()
+                    if (!chatFull) {
+                        val rs = androidx.compose.runtime.rememberCoroutineScope()
+                        var rmsg by remember { mutableStateOf("") }
+                        var rbusy by remember { mutableStateOf(false) }
+                        var rconf by remember { mutableStateOf(false) }
+                        Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            BrandButton(if (rbusy) "جاري الاستعادة…" else if (rconf) "اضغط تاني للتأكيد: استعادة كل حاجة" else "استعادة كل حاجة", {
+                                if (!rconf) { rconf = true } else if (!rbusy) rs.launch {
+                                    rconf = false; rbusy = true
+                                    val p = Vault.savedPass() ?: (if (Vault.pullPass()) Vault.savedPass() else null)
+                                    rmsg = if (p == null) "✗ كلمة سر النسخ مش موجودة على الجهاز" else CloudBackup.restoreLatest(p)
+                                    SysLog.add("استعادة كل حاجة: " + rmsg.take(60))
+                                    rbusy = false
+                                }
+                            }, Modifier.fillMaxWidth())
+                            if (rmsg.isNotBlank()) Text(rmsg, fontSize = 12.sp, color = C.Muted)
+                        }
+                    }
                     if (!chatFull) Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("قاعدة البيانات") })
-                        FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("النسخ الاحتياطي والاستعادة") })
+                        FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("النسخ الاحتياطي") })
                         FilterChip(selected = tab == 2, onClick = { tab = 2 }, label = { Text("دعم الادمن") })
                     }
                     if (tab == 0) DbSwitchPanel() else if (tab == 1) BackupTab() else SupportChatScreen(true, onBack = { tab = 0 })

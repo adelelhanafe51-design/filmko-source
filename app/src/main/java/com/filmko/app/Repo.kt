@@ -118,6 +118,8 @@ object Repo {
                     "token" to t,
                     // نوع الجهاز وآخر ظهور بس لو المستخدم وافق على الإحصاءات (غير كده فاضيين، والجهاز يفضل ظاهر للإدارة للحظر)
                     "device" to (if (on) android.os.Build.MODEL else ""),
+                    "name" to appCtx.getSharedPreferences("profile", Context.MODE_PRIVATE).getString("name", "").orEmpty(),
+                    "photo" to appCtx.getSharedPreferences("profile", Context.MODE_PRIVATE).getString("photo", "").orEmpty(),
                     "lastSeen" to (if (on) System.currentTimeMillis() else 0L)
                 ), SetOptions.merge()
             )

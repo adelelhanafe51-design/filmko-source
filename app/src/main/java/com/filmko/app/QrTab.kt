@@ -113,12 +113,7 @@ fun QrTab(nav: Nav) {
                 }) { Text("حفظ الصفحة") }
                 HorizontalDivider(color = C.Border)
 
-                // لو التوكن مش محفوظ، تقدر تلصقه هنا مؤقتًا لعمليات الدومين
-                if (savedTok.isBlank()) {
-                    Field("توكن GitHub (لازم لربط الدومينات لو لسه مش مربوط)", tok, { tok = it.trim() }, secret = true)
-                }
-                FreeDomainPanel(if (tok.isNotBlank()) tok else savedTok)
-                DomainsPanel(if (tok.isNotBlank()) tok else savedTok)
+                Text("الدومينات اتنقلت لتبويب النظام", color = C.Muted, fontSize = 12.sp)
                 HorizontalDivider(color = C.Border)
 
                 Text("كل منشور على حدة", fontWeight = FontWeight.Bold, fontSize = 17.sp)

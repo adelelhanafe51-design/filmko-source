@@ -1,0 +1,249 @@
+package com.filmko.app
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** سجل أحداث النظام: إيه وقع وإيه اتبدّل (بيظهر في الشريط الأحمر وتبويب السجل). مخزّن محليًا على الجهاز. */
+object SysLog {
+    val events = MutableStateFlow<List<Pair<Long, String>>>(emptyList())
+    private fun p() = Repo.appCtx.getSharedPreferences("syslog", android.content.Context.MODE_PRIVATE)
+
+    fun load() {
+        try {
+            val a = JSONArray(p().getString("ev", "[]"))
+            events.value = (0 until a.length()).map { val o = a.getJSONObject(it); o.getLong("t") to o.getString("m") }
+        } catch (_: Exception) { }
+    }
+
+    fun add(msg: String) {
+        try {
+            val cur = (events.value + (System.currentTimeMillis() to msg)).takeLast(40)
+            events.value = cur
+            val a = JSONArray()
+            cur.forEach { a.put(JSONObject().put("t", it.first).put("m", it.second)) }
+            p().edit().putString("ev", a.toString()).apply()
+        } catch (_: Exception) { }
+    }
+
+    fun seenAt(): Long = p().getLong("seen", 0L)
+    fun markSeen() { p().edit().putLong("seen", System.currentTimeMillis()).apply() }
+}
+
+/** الشريط الأحمر: يظهر اللي وقع واللي اتبدّل، ويفضل لحد ما تضغط تمام */
+@Composable
+fun SysBar() {
+    val ctx = LocalContext.current
+    val ev by SysLog.events.collectAsState()
+    val lines by Storage.lines.collectAsState()
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { SysLog.load() }
+    val seen = remember(tick) { SysLog.seenAt() }
+    val fresh = ev.filter { it.first > seen }.takeLast(3)
+    val bad = lines.filter { it.level == 2 }.map { it.text }.distinct().take(2)
+    val fo = remember(tick) { DbSwitch.failNotice(ctx) }
+    if (fresh.isEmpty() && bad.isEmpty() && fo.isBlank()) return
+    Column(
+        Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Color(0xFF7A1111)).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        if (fo.isNotBlank()) Text("وقعت قاعدة البيانات $fo وتحوّل النظام للبديل تلقائي وبقى هو الأساسي", fontSize = 12.sp, color = androidx.compose.ui.graphics.Color.White)
+        fresh.forEach { Text(it.second, fontSize = 12.sp, color = androidx.compose.ui.graphics.Color.White) }
+        bad.forEach { Text("⚠ $it", fontSize = 12.sp, color = androidx.compose.ui.graphics.Color.White) }
+        TextButton(onClick = { SysLog.markSeen(); DbSwitch.clearNotice(ctx); tick++ }) { Text("تمام", color = androidx.compose.ui.graphics.Color.White, fontSize = 12.sp) }
+    }
+}
+
+/** تبويب النظام: كل نقطة لها تبويب فرعي. التبديل بين الأساسي والبديل والنسخ والتصليح تلقائي. */
+@Composable
+fun SystemV2() {
+    var sub by remember { mutableIntStateOf(0) }
+    val names = listOf("أماكن رفع الأفلام", "المرايا", "الدومينات", "الخدمات")
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+    val token = remember { Integ.get(Integ.VIDLINK).key }
+    Column(Modifier.fillMaxSize()) {
+        SysBar()
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            BrandButton(if (busy) "شغال…" else "رفع كل حاجة وتظبيط كل حاجة", {
+                if (!busy) scope.launch {
+                    busy = true; msg = ""
+                    val out = StringBuilder()
+                    try { Storage.check(true); out.append("الفحص ✓\n") } catch (e: Exception) { out.append("الفحص ✗\n") }
+                    try { DbSwitch.autoFailover(ctx); out.append("قاعدة البيانات ✓\n") } catch (e: Exception) { out.append("قاعدة البيانات ✗\n") }
+                    try { out.append("المرايا: " + VideoMirror.startCopyJob().take(80) + "\n") } catch (e: Exception) { out.append("المرايا ✗\n") }
+                    try { out.append("النسخ الاحتياطي: " + CloudBackup.run("manual").take(80) + "\n") } catch (e: Exception) { out.append("النسخ الاحتياطي ✗\n") }
+                    SysLog.add("تشغيل رفع وتظبيط كل حاجة")
+                    msg = out.toString().trim(); busy = false
+                }
+            }, Modifier.fillMaxWidth())
+        }
+        if (msg.isNotBlank()) Text(msg, Modifier.padding(horizontal = 14.dp), fontSize = 12.sp, color = C.Muted)
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            names.forEachIndexed { i, n -> FilterChip(selected = sub == i, onClick = { sub = i }, label = { Text(n) }) }
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            when (sub) {
+                0 -> {
+                    SourcesCard(Sources.VIDEO, "رفع الفيديو")
+                    SourcesCard(Sources.DOWNLOAD, "التحميل")
+                }
+                1 -> {
+                    SourcesCard(Sources.BACKUP, "المرايا والنسخ")
+                    BackupTab()
+                }
+                2 -> {
+                    var tk by remember { mutableStateOf("") }
+                    if (token.isBlank()) Field("توكن GitHub (لازم لربط الدومينات)", tk, { tk = it.trim() }, secret = true)
+                    FreeDomainPanel(if (tk.isNotBlank()) tk else token)
+                    DomainsPanel(if (tk.isNotBlank()) tk else token)
+                }
+                else -> ConnectHubScreen(onOpen = { })
+            }
+        }
+    }
+}
+
+/** السجل: نفس المهام بخط بسيط، وكلمة سيرفر بالأحمر */
+@Composable
+fun LogTab() {
+    LaunchedEffect(Unit) { Integ.loadAll(); AutoPilot.start(); AutoPilot.watchStatus(); AutoPilot.watchQueue(); SysLog.load() }
+    val jobs by AutoPilot.jobs.collectAsState()
+    val sq by AutoPilot.pq.collectAsState()
+    val pst by AutoPilot.pjStatus.collectAsState()
+    val ev by SysLog.events.collectAsState()
+    fun srv(s: String) = buildAnnotatedString {
+        withStyle(SpanStyle(color = C.Red, fontWeight = FontWeight.Bold)) { append("سيرفر") }
+        append("  " + s)
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("السجل", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        ev.reversed().forEach { (t, m) -> Text(buildAnnotatedString { withStyle(SpanStyle(color = C.Red, fontWeight = FontWeight.Bold)) { append("سيرفر") }; append("  " + fmtDate(t) + "  " + m) }, fontSize = 12.sp, color = C.Soft) }
+        sq.forEach { q ->
+            val st = (q["state"] as? String).orEmpty()
+            val ttl = (q["title"] as? String).orEmpty().ifBlank { q["id"].toString() }
+            Text(srv(ttl + ": " + when (st) { "queued" -> "في الانتظار"; "running" -> "شغال"; "done" -> "تم"; "failed" -> "فشل"; else -> st }), fontSize = 12.sp, color = C.Soft)
+        }
+        jobs.forEach { j ->
+            val done = j.items.count { it.state == "published" || it.state == "linked" }
+            val err = j.items.any { it.state == "error" } || j.metaState == "error"
+            Text(j.title.ifBlank { j.query } + ": " + done + "/" + j.items.size + (if (err) " فيه خطأ" else ""), fontSize = 12.sp, color = if (err) C.Red else C.Soft)
+            j.items.forEach { it ->
+                val m = pst[it.id]
+                if (m?.get("state") == "failed") Text("   " + AutoPilot.stageAr(m["stage"] as? String ?: "") + ": " + (m["reasonAr"] as? String).orEmpty(), fontSize = 11.sp, color = C.Red)
+            }
+        }
+        if (ev.isEmpty() && sq.isEmpty() && jobs.isEmpty()) Text("مفيش سجل لسه", color = C.Muted, fontSize = 12.sp)
+    }
+}
+
+/** صورة صغيرة (96 بكسل) كنص base64 عشان تتخزن في بيانات الجهاز */
+fun thumbB64(ctx: android.content.Context, uri: android.net.Uri): String? = try {
+    val bmp = ctx.contentResolver.openInputStream(uri).use { BitmapFactory.decodeStream(it) } ?: return null
+    val s = 96f / maxOf(bmp.width, bmp.height)
+    val sm = Bitmap.createScaledBitmap(bmp, (bmp.width * s).toInt().coerceAtLeast(1), (bmp.height * s).toInt().coerceAtLeast(1), true)
+    val bo = java.io.ByteArrayOutputStream(); sm.compress(Bitmap.CompressFormat.JPEG, 70, bo)
+    Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP)
+} catch (_: Exception) { null }
+
+@Composable
+fun AvatarB64(b64: String, size: Int = 40) {
+    val bmp = remember(b64) { try { val b = Base64.decode(b64, Base64.DEFAULT); BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() } catch (_: Exception) { null } }
+    if (bmp != null) Image(bmp, null, Modifier.size(size.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+    else Box(Modifier.size(size.dp).clip(CircleShape).background(C.Card2), contentAlignment = Alignment.Center) { Text("؟", color = C.Muted) }
+}
+
+/** ملفي: اسم وصورة اختياريين بدل "ضيف"، بيظهروا للإدارة في الأجهزة. وفي آخره مساحة مخفية للدخول. */
+@Composable
+fun ProfileDialog(onDismiss: () -> Unit, onAdmin: () -> Unit, onRescue: () -> Unit) {
+    val ctx = LocalContext.current
+    val sp = remember { ctx.getSharedPreferences("profile", android.content.Context.MODE_PRIVATE) }
+    var name by remember { mutableStateOf(sp.getString("name", "").orEmpty()) }
+    var photo by remember { mutableStateOf(sp.getString("photo", "").orEmpty()) }
+    var taps by remember { mutableIntStateOf(0) }
+    var last by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    LaunchedEffect(taps, last) {
+        if (taps == 5 || taps == 6) {
+            val n = taps
+            kotlinx.coroutines.delay(900)
+            if (taps == n) { taps = 0; if (n == 5) { onDismiss(); onAdmin() } else { onDismiss(); onRescue() } }
+        }
+    }
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { u ->
+        if (u != null) thumbB64(ctx, u)?.let { photo = it }
+    }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(Modifier.clip(RoundedCornerShape(16.dp)).background(C.Card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("ملفي", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.clickable { pick.launch("image/*") }) { AvatarB64(photo, 64) }
+                Text(if (photo.isBlank()) "اضغط للصورة (اختياري)" else "غيّر الصورة", color = C.Muted, fontSize = 12.sp)
+            }
+            Field("الاسم (اختياري)، الافتراضي ضيف", name, { name = it.take(30) })
+            BrandButton("حفظ", {
+                sp.edit().putString("name", name.trim()).putString("photo", photo).apply()
+                try {
+                    val u = Repo.auth.currentUser
+                    if (u != null) Repo.db.collection("users").document(u.uid).set(mapOf("name" to name.trim(), "photo" to photo), com.google.firebase.firestore.SetOptions.merge())
+                } catch (_: Exception) { }
+                onDismiss()
+            }, Modifier.fillMaxWidth())
+            Spacer(Modifier.height(30.dp))
+            Box(
+                Modifier.fillMaxWidth().height(48.dp).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {
+                    val now = System.currentTimeMillis(); if (now - last > 2000) taps = 0; last = now; taps++
+                }
+            )
+        }
+    }
+}

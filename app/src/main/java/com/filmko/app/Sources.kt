@@ -219,8 +219,18 @@ object Sources {
             val r = try { op(s) } catch (e: Exception) { null }
             if (r != null) {
                 cooldown.remove(s.id)
+                val first = chain(svc).items.firstOrNull { it.enabled }
+                if (first != null && first.id != s.id && isCooling(first.id)) {
+                    try {
+                        val cur = chain(svc)
+                        put(svc, cur.copy(items = listOf(s) + cur.items.filter { it.id != s.id }))
+                        save(svc)
+                        SysLog.add("وقع ${first.name} (${SERVICES.firstOrNull { it.first == svc }?.second ?: svc}) وبقى ${s.name} هو الأساسي")
+                    } catch (_: Exception) { }
+                }
                 return r
             }
+            SysLog.add("تعذر ${s.name} (${SERVICES.firstOrNull { it.first == svc }?.second ?: svc}) وجرّبنا اللي بعده")
             cooldown[s.id] = System.currentTimeMillis() + COOL_MS
         }
         return null

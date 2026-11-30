@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -78,6 +79,7 @@ fun HomeScreen(nav: Nav) {
     var q by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(q) { if (q.trim().length >= 2) { kotlinx.coroutines.delay(1500); DevLog.bump("searches"); DevLog.event("search", q.trim().take(30)) } }
     var login by remember { mutableStateOf(false) }
+    var profile by remember { mutableStateOf(false) }
     var taps by remember { mutableIntStateOf(0) }
     var lastTap by remember { mutableLongStateOf(0L) }
     // 5 ضغطات بالظبط (من غير سادسة خلال لحظة) = دخول الإدارة القديم زي ما هو
@@ -143,16 +145,8 @@ fun HomeScreen(nav: Nav) {
                         Text("ko", fontSize = 30.sp, fontWeight = FontWeight.Black, color = C.Green)
                         Spacer(Modifier.weight(1f))
                         Icon(
-                            Icons.Default.Info, contentDescription = null, tint = Color(0x33FFFFFF),
-                            modifier = Modifier.size(16.dp).clickable(
-                                indication = null, interactionSource = remember { MutableInteractionSource() }
-                            ) {
-                                val now = System.currentTimeMillis()
-                                if (now - lastTap > 2000) taps = 0
-                                lastTap = now
-                                taps++
-                                // 5 ضغطات وتوقّف = دخول الإدارة بعد لحظة
-                            }
+                            Icons.Default.Person, contentDescription = "ملفي", tint = Color(0xAAFFFFFF),
+                            modifier = Modifier.size(26.dp).clickable { profile = true }
                         )
                     }
                     Spacer(Modifier.height(10.dp))
@@ -239,6 +233,7 @@ fun HomeScreen(nav: Nav) {
         }
     }
     if (privacy) PrivacyDialog { privacy = false }
+    if (profile) ProfileDialog(onDismiss = { profile = false }, onAdmin = { login = true }, onRescue = { Rescue.show.value = true })
     if (login) AdminLoginDialog(onDismiss = { login = false }, onDone = { login = false; nav.push(Screen.Admin) })
 }
 
