@@ -26,6 +26,24 @@ class FilmkoApp : Application(), ImageLoaderFactory {
         }
         Repo.init(this)
         BgSchedule.ensure(this)
+        sweepTemp()
+    }
+
+    /** تنظيف ذاتي: أي ملفات مؤقتة أو أجزاء ناقصة فضت ورا تشغيل أو تحميل اتقطع بتتمسح من كاش التطبيق بعد 6 ساعات من آخر لمسة. الكاشات المُدارة (posters, media_cache) ليها حدودها الخاصة ومابتتلمسش. */
+    private fun sweepTemp() {
+        Thread {
+            try {
+                val cut = System.currentTimeMillis() - 6 * 3600_000L
+                val skip = setOf("posters", "media_cache")
+                fun sweep(dir: java.io.File) {
+                    dir.listFiles()?.forEach { f ->
+                        if (f.isDirectory) { if (f.name !in skip) sweep(f); if (f.listFiles()?.isEmpty() == true && f.name !in skip) f.delete() }
+                        else if (f.lastModified() < cut && (f.name.endsWith(".tmp") || f.name.endsWith(".part") || f.name.startsWith("flk_") || f.name.startsWith("care_") || f.name.startsWith("upd_"))) f.delete()
+                    }
+                }
+                sweep(cacheDir); sweep(filesDir)
+            } catch (_: Throwable) {}
+        }.start()
     }
 
     // كاش الصور مضبوط حسب قوة الجهاز. RGB_565 على الأجهزة الضعيفة بيقلل نص الذاكرة المستخدمة للصور
