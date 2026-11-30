@@ -47,6 +47,9 @@ sealed class Screen {
     data class Editor(val id: String?) : Screen()
     data class EpMgr(val id: String) : Screen()
     data object Chat : Screen()
+    data object Account : Screen()
+    data object Downloads : Screen()
+    data object Sections : Screen()
 }
 
 class Nav(val push: (Screen) -> Unit, val pop: () -> Unit, val replace: (Screen) -> Unit)
@@ -184,11 +187,15 @@ fun App(startId: String?) {
                 is Screen.Editor -> EditorScreen(s.id, nav)
                 is Screen.EpMgr -> EpisodesScreen(s.id, nav)
                 is Screen.Chat -> ChatScreen(nav)
+                is Screen.Account -> AccountScreen(nav)
+                is Screen.Downloads -> DownloadsScreen(nav)
+                is Screen.Sections -> HomeScreen(nav)
             }
         }
         ChatOverlay(nav, s, Modifier.align(Alignment.TopCenter))
         }
         SupportHost()
+        if (s is Screen.Home || s is Screen.Account || s is Screen.Downloads || s is Screen.Sections) BottomNav(s, nav)
         UpdateHost(stack.last() is Screen.Home)
         }
     }

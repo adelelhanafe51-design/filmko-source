@@ -205,7 +205,7 @@ fun AvatarB64(b64: String, size: Int = 40) {
 
 /** ملفي: اسم وصورة اختياريين بدل "ضيف"، بيظهروا للإدارة في الأجهزة. وفي آخره مساحة مخفية للدخول. */
 @Composable
-fun ProfileDialog(onDismiss: () -> Unit, onAdmin: () -> Unit, onRescue: () -> Unit) {
+fun ProfileDialog(onDismiss: () -> Unit, onAdmin: () -> Unit, onRescue: () -> Unit, hidden: Boolean = true) {
     val ctx = LocalContext.current
     val sp = remember { ctx.getSharedPreferences("profile", android.content.Context.MODE_PRIVATE) }
     var name by remember { mutableStateOf(sp.getString("name", "").orEmpty()) }
@@ -238,8 +238,8 @@ fun ProfileDialog(onDismiss: () -> Unit, onAdmin: () -> Unit, onRescue: () -> Un
                 } catch (_: Exception) { }
                 onDismiss()
             }, Modifier.fillMaxWidth())
-            Spacer(Modifier.height(30.dp))
-            Box(
+            if (hidden) Spacer(Modifier.height(30.dp))
+            if (hidden) Box(
                 Modifier.fillMaxWidth().height(48.dp).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {
                     val now = System.currentTimeMillis(); if (now - last > 2000) taps = 0; last = now; taps++
                 }
