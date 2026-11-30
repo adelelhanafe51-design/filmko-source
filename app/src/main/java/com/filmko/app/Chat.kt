@@ -279,7 +279,17 @@ fun ChatAdminTab() {
                     val last = l.maxByOrNull { (it.second["ts"] as? Number)?.toLong() ?: 0L }?.second
                     val txt = if (last == null) null else (last["t"] as? String) ?: k?.let { Chat.decrypt(it, last["e"] as? String ?: "", "$id|${last["id"]}") }
                     Column(Modifier.fillMaxWidth().background(C.Card, RoundedCornerShape(12.dp)).clickable { ChatAdmin.target.value = id }.padding(12.dp)) {
-                        Text((GhStore.doc("users/$id").getString("model") ?: GhStore.doc("users/$id").getString("device") ?: "جهاز") + " • ${id.take(8)}", fontWeight = FontWeight.SemiBold)
+                        val ud = GhStore.doc("users/$id")
+                        val nm = (ud.getString("name") ?: "").ifBlank { (ud.getString("model") ?: ud.getString("device") ?: "جهاز") }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            AvatarB64(ud.getString("photo") ?: "", 36)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(nm, fontWeight = FontWeight.SemiBold)
+                                Text("معرّف ${id.take(8)}", color = C.Muted, fontSize = 11.sp)
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
                         Text(txt ?: "مشفّرة", color = C.Muted, fontSize = 12.sp, maxLines = 1)
                     }
                 }
@@ -305,7 +315,10 @@ fun ChatAdminTab() {
     Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { ChatAdmin.target.value = null }) { Text("‹ رجوع") }
-            Text("${GhStore.doc("users/$uid").getString("model") ?: "جهاز"} • ${uid.take(8)}", Modifier.weight(1f), fontWeight = FontWeight.Bold)
+            val uh = GhStore.doc("users/$uid")
+            AvatarB64(uh.getString("photo") ?: "", 32)
+            Spacer(Modifier.width(8.dp))
+            Text((uh.getString("name") ?: "").ifBlank { (uh.getString("model") ?: "جهاز") } + " • ${uid.take(8)}", Modifier.weight(1f), fontWeight = FontWeight.Bold)
             TextButton(onClick = {
                 scope.launch {
                     try {
