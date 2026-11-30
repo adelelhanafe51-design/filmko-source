@@ -137,6 +137,7 @@ object Chat {
 @Composable
 fun ChatScreen(nav: Nav) {
     val th by Chat.thread.collectAsState()
+    val chatBan by Repo.chatBanned.collectAsState()
     val mine = remember { mutableStateListOf<Msg>() }          // رسائلي: بتختفي أول ما أخرج
     var text by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -158,7 +159,7 @@ fun ChatScreen(nav: Nav) {
     Column(Modifier.fillMaxSize().imePadding()) {
         TopBar(Chat.NAME, { nav.pop() })
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = st, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (Repo.chatBanned.collectAsState().value) item { Text("تم إيقاف المحادثة لحسابك من الإدارة. التطبيق يشتغل عادي لكن لا يمكنك إرسال رسائل.", color = C.Red, fontSize = 13.sp, modifier = Modifier.padding(8.dp)) }
+            if (chatBan) item { Text("تم إيقاف المحادثة لحسابك من الإدارة. التطبيق يشتغل عادي لكن لا يمكنك إرسال رسائل.", color = C.Red, fontSize = 13.sp, modifier = Modifier.padding(8.dp)) }
             if (all.isEmpty()) item { Text("ابعت مشكلتك أو سؤالك هنا وهيتم الرد عليك.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(8.dp)) }
             items(all) { m ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.fromAdmin) Arrangement.Start else Arrangement.End) {
