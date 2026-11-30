@@ -100,15 +100,6 @@ fun SourcesCard(svc: String, title: String) {
             Text("عملية", fontSize = 12.sp)
         }
 
-        // الحالي / البديل: الأول اللي مش مبرّد هو الحالي، والتاني اللي بعده هو البديل
-        val live = c.items.firstOrNull { it.enabled && !Sources.isCooling(it.id) }
-        val alt = if (live == null) null else c.items.dropWhile { it.id != live.id }.drop(1).firstOrNull { it.enabled && !Sources.isCooling(it.id) }
-        if (c.items.isNotEmpty()) {
-            Text("الحالي: " + (live?.name ?: "مفيش مصدر شغال دلوقتي"), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            Text("البديل: " + (alt?.name ?: "مفيش"), color = C.Muted, fontSize = 12.sp)
-            if (live == null || alt == null) Text("⚠ حط بديل جديد عشان الخدمة ماتقعش.", color = C.Red, fontSize = 12.sp)
-            else if (c.items.first().id != live.id) Text("⚠ الأول وقع مؤقتاً، شغال دلوقتي على (${live.name}). حط بديل جديد لما يهدى.", color = C.Red, fontSize = 12.sp)
-        }
         if (c.items.isEmpty()) Text("مفيش مصادر لسه. اضغط (＋ إضافة مصدر) وابدأ بأول واحد.", color = C.Muted, fontSize = 12.sp)
         c.items.forEachIndexed { i, s ->
             SourceRow(svc, i, s)

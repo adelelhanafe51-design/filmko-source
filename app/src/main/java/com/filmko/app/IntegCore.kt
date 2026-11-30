@@ -22,10 +22,6 @@ import java.util.Locale
 private fun JSONObject.s(k: String): String = if (isNull(k)) "" else optString(k)
 
 // ---------------------------------------------------------------- HTTP
-// رقم نسخة fetch.yml من السطر الأول "# filmko-wf: NN"؛ 0 لو مش موجود
-fun wfMarkOf(text: String): Int =
-    Regex("filmko-wf:\\s*(\\d+)").find(text.take(300))?.groupValues?.get(1)?.toIntOrNull() ?: 0
-
 object Http {
     class Res(val code: Int, val body: String, val scopes: String = "")
 
@@ -526,7 +522,6 @@ object VidLink {
                 sha = jo.optString("sha")
                 val remote = String(android.util.Base64.decode(jo.optString("content").replace("\n", ""), android.util.Base64.DEFAULT), Charsets.UTF_8)
                 if (remote == mine) { wfSynced = true; return }
-                if (wfMarkOf(remote) > 0 && wfMarkOf(remote) >= wfMarkOf(mine)) { wfSynced = true; return }
             } else if (cur.code != 404) return
             val body = JSONObject().put("message", "filmko: update fetch workflow").put("branch", "main")
                 .put("content", android.util.Base64.encodeToString(mine.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP))

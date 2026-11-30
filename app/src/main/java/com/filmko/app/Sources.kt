@@ -160,7 +160,6 @@ object Sources {
         val c = chain(svc)
         put(svc, c.copy(items = c.items + s))
         save(svc)
-        ChangeLog.add("توكنات", "إضافة مصدر", "$svc: ${s.name}")
         return s
     }
 
@@ -169,7 +168,6 @@ object Sources {
         val c = chain(svc)
         put(svc, c.copy(items = listOf(s) + c.items))
         save(svc)
-        ChangeLog.add("توكنات", "إضافة مصدر أولاً", "$svc: ${s.name}")
         return s
     }
 
@@ -177,7 +175,6 @@ object Sources {
         val c = chain(svc)
         put(svc, c.copy(items = c.items.map { if (it.id == s.id) s else it }))
         save(svc)
-        ChangeLog.add("توكنات", "تعديل مصدر", "$svc: ${s.name}")
     }
 
     suspend fun remove(svc: String, id: String) {
@@ -185,7 +182,6 @@ object Sources {
         put(svc, c.copy(items = c.items.filter { it.id != id }))
         cooldown.remove(id)
         save(svc)
-        ChangeLog.add("توكنات", "حذف مصدر", "$svc: id=$id")
     }
 
     // dir = -1 يطلع المصدر لفوق (أولوية أعلى)، dir = +1 ينزله
@@ -198,7 +194,6 @@ object Sources {
         java.util.Collections.swap(l, i, j)
         put(svc, c.copy(items = l))
         save(svc)
-        ChangeLog.add("توكنات", "ترتيب المصادر", "$svc: id=$id dir=$dir")
     }
 
     suspend fun setRotate(svc: String, every: Int) {
