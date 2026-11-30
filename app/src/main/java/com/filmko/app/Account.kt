@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -133,10 +134,12 @@ fun AccountScreen(nav: Nav) {
         }
         if (admin) Section("للمدير فقط") { Row3("لوحة التحكم", "إضافة الأفلام والإعلانات والإحصائيات", "≡", { nav.push(Screen.Admin) }) }
         Spacer(Modifier.height(40.dp))
-        // مساحة مخفية: بدون أي علامة. نفس الضغطات: 5 للإدارة و6 للطوارئ
-        Box(Modifier.fillMaxWidth().height(56.dp).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {
+        // علامة صغيرة شبه مخفية: بدون نص أو تلميح. 5 ضغطات للإدارة و6 للطوارئ
+        Box(Modifier.fillMaxWidth().height(44.dp).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {
             val now = System.currentTimeMillis(); if (now - last > 2000) taps = 0; last = now; taps++
-        })
+        }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(5.dp).clip(CircleShape).background(D.Beige.copy(alpha = 0.18f)))
+        }
         Spacer(Modifier.height(80.dp))
     }
     if (profile) ProfileDialog(onDismiss = { profile = false; name = ctx.getSharedPreferences("profile", android.content.Context.MODE_PRIVATE).getString("name", "").orEmpty() }, onAdmin = {}, onRescue = {}, hidden = false)
@@ -165,7 +168,10 @@ fun BottomNav(cur: Screen, nav: Nav) {
         items.forEach { (t, ic, s) ->
             val on = cur == s
             Column(Modifier.clickable { if (!on) nav.replace(s) }.padding(horizontal = 12.dp, vertical = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(ic, color = if (on) D.Beige else D.Dim, fontSize = 20.sp)
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                val ph = if (s == Screen.Account) androidx.compose.runtime.remember(cur) { ctx.getSharedPreferences("profile", android.content.Context.MODE_PRIVATE).getString("photo", "").orEmpty() } else ""
+                if (ph.isNotBlank()) Box(Modifier.size(24.dp).then(Modifier).let { it }.then(androidx.compose.ui.Modifier).border(if (on) 2.dp else 0.dp, D.Beige, androidx.compose.foundation.shape.CircleShape).padding(if (on) 2.dp else 0.dp)) { AvatarB64(ph, 24) }
+                else Text(ic, color = if (on) D.Beige else D.Dim, fontSize = 20.sp)
                 Text(t, color = if (on) D.Beige else D.Dim, fontSize = 11.sp)
             }
         }
