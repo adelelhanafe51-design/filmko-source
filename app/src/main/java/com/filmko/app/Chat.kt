@@ -151,13 +151,14 @@ fun ChatScreen(nav: Nav) {
         }
     }
     // المحادثة انتهت من عند الإدارة
-    LaunchedEffect(th == null) { if (th == null) { delay(400); if (Chat.thread.value == null) nav.pop() } }
+    // لا نقفل الشاشة لو مفيش محادثة من الإدارة: المستخدم يقدر يبدأ المحادثة بنفسه
     val all = ((th ?: emptyList()) + mine).sortedBy { it.ts }
     LaunchedEffect(all.size) { if (all.isNotEmpty()) st.animateScrollToItem(all.lastIndex) }
 
     Column(Modifier.fillMaxSize().imePadding()) {
         TopBar(Chat.NAME, { nav.pop() })
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = st, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (all.isEmpty()) item { Text("ابعت مشكلتك أو سؤالك هنا وهيتم الرد عليك.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(8.dp)) }
             items(all) { m ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.fromAdmin) Arrangement.Start else Arrangement.End) {
                     Column(
