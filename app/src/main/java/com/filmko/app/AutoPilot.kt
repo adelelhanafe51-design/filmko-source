@@ -225,6 +225,19 @@ object AutoPilot {
         }
         BgSchedule.soon(Repo.appCtx, 1)
         kick()
+        kickServer()
+    }
+
+    /** تشغيل فوري لسيرفر الخط (ext-watch) عند إضافة مهمة — الكرون كل 5 دقايق احتياطي بس */
+    private fun kickServer() {
+        val repo = VidLink.repo(); val tok = VidLink.cfg().key.trim()
+        if (repo.isBlank() || tok.isBlank()) return
+        scope.launch {
+            try {
+                Http.call("POST", "https://api.github.com/repos/$repo/actions/workflows/ext_watch.yml/dispatches", ghHdr(tok),
+                    JSONObject().put("ref", "main").toString())
+            } catch (_: Throwable) {}
+        }
     }
 
     // حالة كل عنصر من خط الأنابيب (مرحلة + سبب الفشل بالعربي): collection pjstatus/<id>
