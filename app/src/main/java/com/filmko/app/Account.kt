@@ -53,8 +53,8 @@ object D {
 object UserPrefs {
     private fun p() = Repo.appCtx.getSharedPreferences("userprefs", android.content.Context.MODE_PRIVATE)
     var dataSaver: Boolean
-        get() = p().getBoolean("data_saver", false)
-        set(v) { p().edit().putBoolean("data_saver", v).apply() }
+        get() = Perf.lowData(Repo.appCtx)
+        set(v) { Perf.setLowData(Repo.appCtx, v) }
     /** auto, 1080, 720, 480, 360 */
     var quality: String
         get() = p().getString("play_quality", "auto") ?: "auto"

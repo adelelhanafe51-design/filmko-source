@@ -149,7 +149,9 @@ fun PlayerBody(t: Title, ep: Episode?, eps: List<Episode>, nav: Nav) {
 
     var quality by remember(key) {
         mutableStateOf(
-            if (links.main.isNotBlank()) "main"
+            if (UserPrefs.quality != "auto" && links.play.containsKey(UserPrefs.quality)) UserPrefs.quality
+            else if (UserPrefs.dataSaver && links.play.keys.any { (it.toIntOrNull() ?: 9999) <= 480 }) links.play.keys.filter { (it.toIntOrNull() ?: 9999) <= 480 }.maxByOrNull { it.toInt() }!!
+            else if (links.main.isNotBlank()) "main"
             else QUALITIES.firstOrNull { links.play.containsKey(it.key) }?.key ?: "main"
         )
     }

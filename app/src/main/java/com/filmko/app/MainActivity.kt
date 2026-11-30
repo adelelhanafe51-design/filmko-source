@@ -189,7 +189,7 @@ fun App(startId: String?) {
                 is Screen.Chat -> ChatScreen(nav)
                 is Screen.Account -> AccountScreen(nav)
                 is Screen.Downloads -> DownloadsScreen(nav)
-                is Screen.Sections -> HomeScreen(nav)
+                is Screen.Sections -> SectionsScreen(nav)
             }
         }
         ChatOverlay(nav, s, Modifier.align(Alignment.TopCenter))

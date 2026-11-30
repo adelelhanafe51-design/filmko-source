@@ -68,14 +68,14 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 
 @Composable
-fun HomeScreen(nav: Nav) {
+fun HomeScreen(nav: Nav, startSel: Int = -1) {
     val ctx = LocalContext.current
     val si = rememberScreenInfo()
     val all by Repo.titles.collectAsState()
     val loaded by Repo.loaded.collectAsState()
     val cfg by Repo.appCfg.collectAsState()
     // -1 = الرئيسية (الأقسام الأربعة)، 0..3 = عرض قسم واحد كامل
-    var sel by rememberSaveable { mutableStateOf(-1) }
+    var sel by rememberSaveable { mutableStateOf(startSel) }
     var q by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(q) { if (q.trim().length >= 2) { kotlinx.coroutines.delay(1500); DevLog.bump("searches"); DevLog.event("search", q.trim().take(30)) } }
     var login by remember { mutableStateOf(false) }
@@ -141,8 +141,9 @@ fun HomeScreen(nav: Nav) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Film", fontSize = 30.sp, fontWeight = FontWeight.Black)
-                        Text("ko", fontSize = 30.sp, fontWeight = FontWeight.Black, color = C.Green)
+                        Text("سيما", fontSize = 28.sp, fontWeight = FontWeight.Black)
+                        Spacer(Modifier.width(6.dp))
+                        Text("ناو", fontSize = 28.sp, fontWeight = FontWeight.Black, color = C.Green)
                         Spacer(Modifier.weight(1f))
                         Icon(
                             Icons.Default.Person, contentDescription = "ملفي", tint = Color(0xAAFFFFFF),
@@ -270,5 +271,30 @@ fun SkeletonCard() {
             Modifier.padding(top = 6.dp, start = 2.dp).fillMaxWidth(0.6f)
                 .height(12.dp).clip(RoundedCornerShape(6.dp)).background(C.Card)
         )
+    }
+}
+
+
+@Composable
+fun SectionsScreen(nav: Nav) {
+    var pick by rememberSaveable { mutableStateOf(-1) }
+    if (pick >= 0) {
+        BackHandler { pick = -1 }
+        HomeScreen(nav, pick)
+        return
+    }
+    val all by Repo.titles.collectAsState()
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("الأقسام", fontSize = 24.sp, fontWeight = FontWeight.Black)
+        SECTIONS.forEachIndexed { i, s ->
+            val n = all.count { it.published && it.section == s.first }
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).clickable { pick = i }.padding(18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(s.second, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("$n", color = C.Muted, fontSize = 14.sp)
+            }
+        }
     }
 }
