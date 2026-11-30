@@ -14,6 +14,8 @@ object DevLog {
     // عدّادات تراكمية (بتتبعت كفرق وتتجمّع عند الإدارة)
     private val COUNTERS = listOf("opens", "sessions", "secs", "views", "plays", "downloads", "adTap", "adTapClick", "adPlayer", "adBanner", "adGate", "adGateClose", "adUnlock", "searches", "errors", "reports", "chatSent")
     private const val GAP = 6 * 3600_000L
+    // السجل بيتملى لحظيًا: أي حدث مهم بيبعت دفعة فورية (بحد أدنى 90 ثانية بين الإرسالات عشان الحصة)
+    private const val EVENT_FLUSH_GAP = 90_000L
     private const val MAX_EVENTS = 25
 
     private fun p() = Repo.prefs
@@ -63,6 +65,10 @@ object DevLog {
             for (i in maxOf(0, a.length() - MAX_EVENTS) until a.length()) out.put(a.get(i))
             p().edit().putString("dl_ev", out.toString()).apply()
         } catch (_: Exception) { }
+        // بث شبه لحظي: الأحداث المهمة (مشاهدة/تشغيل/تحميل/بحث/إعلان/بلاغ/رسالة) بتدفع الإرسال فورًا
+        try {
+            if (kind != "open" && System.currentTimeMillis() - p().getLong("dl_last", 0L) >= EVENT_FLUSH_GAP) flush(true)
+        } catch (_: Throwable) { }
     }
 
     fun flush(force: Boolean) {

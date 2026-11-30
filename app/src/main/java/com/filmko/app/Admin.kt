@@ -5,6 +5,7 @@ package com.filmko.app
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -373,15 +374,26 @@ fun UsersTab(onMsg: (String) -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
     var histFor by remember { mutableStateOf<String?>(null) }
+    var photoFor by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         histFor?.let { UserHistoryDialog(it) { histFor = null } }
+        photoFor?.let { b64 ->
+            androidx.compose.ui.window.Dialog(onDismissRequest = { photoFor = null }) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    AvatarB64(b64, 260)
+                    Spacer(Modifier.height(12.dp))
+                    TextButton(onClick = { photoFor = null }) { Text("إغلاق") }
+                }
+            }
+        }
         Text("الأجهزة المسجلة: ${rows.size} • المحظورون: ${rows.count { it.second["banned"] == true }}", color = C.Muted)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(rows, key = { it.first }) { (id, m) ->
                 val banned = m["banned"] == true
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Card).padding(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    AvatarB64((m["photo"] as? String).orEmpty(), 40)
+                    val ph = (m["photo"] as? String).orEmpty()
+                    Box(Modifier.clickable(enabled = ph.isNotBlank()) { photoFor = ph }) { AvatarB64(ph, 40) }
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text((m["name"] as? String).orEmpty().ifBlank { "ضيف" }, fontWeight = FontWeight.Bold)

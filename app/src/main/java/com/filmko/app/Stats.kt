@@ -92,6 +92,7 @@ object Stats {
         if (!on() || opened) return
         if (Repo.auth.currentUser == null) return
         opened = true
+        DevLog.bump("opens")
         val f = hashMapOf<String, Any>("opens" to inc())
         val today = day()
         if (Repo.prefs.getString("stats_day", "") != today) {

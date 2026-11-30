@@ -158,7 +158,6 @@ fun PlayerBody(t: Title, ep: Episode?, eps: List<Episode>, nav: Nav) {
         )
     }
     var full by remember { mutableStateOf(false) }
-    var dlOpen by remember { mutableStateOf(false) }
     var errMsg by remember { mutableStateOf("") }
     var errCode by remember { mutableStateOf("") }
     var retry by remember { mutableIntStateOf(0) }
@@ -556,30 +555,12 @@ fun PlayerBody(t: Title, ep: Episode?, eps: List<Episode>, nav: Nav) {
                     }
                 }
                 val dls = QUALITIES.filter { links.dl.containsKey(it.key) }
-                if (dls.isNotEmpty()) item(key = "dl_open") {
-                    GhostButton("تحميل", { dlOpen = true }, modifier = Modifier.fillMaxWidth())
-                }
-            }
-        }
-    }
-    if (dlOpen) {
-        val dls = QUALITIES.filter { links.dl.containsKey(it.key) }
-        val rec = dls.firstOrNull { it.key == "720" } ?: dls.filter { (it.key.toIntOrNull() ?: 0) <= 720 }.maxByOrNull { it.key.toIntOrNull() ?: 0 } ?: dls.firstOrNull()
-        androidx.compose.ui.window.Dialog(onDismissRequest = { dlOpen = false }) {
-            LazyColumn(
-                Modifier.fillMaxWidth().heightIn(max = 520.dp).clip(RoundedCornerShape(20.dp)).background(C.Card),
-                contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                item { Text("التحميل", fontWeight = FontWeight.Bold, fontSize = 20.sp) }
-                if (rec != null) {
-                    val higher = dls.filter { (it.key.toIntOrNull() ?: 0) > (rec.key.toIntOrNull() ?: 0) }
-                    val saver = dls.filter { it != rec && it !in higher }
-                    item { Text("موصى به", color = C.Muted, fontSize = 13.sp) }
-                    item(key = "dl_rec") { DownloadItem(t, ep, rec, links.dl[rec.key].orEmpty()) }
-                    if (higher.isNotEmpty()) item { Text("جودة أعلى", color = C.Muted, fontSize = 13.sp) }
-                    items(higher, key = { "h" + it.key }) { q -> DownloadItem(t, ep, q, links.dl[q.key].orEmpty()) }
-                    if (saver.isNotEmpty()) item { Text("توفير بيانات", color = C.Muted, fontSize = 13.sp) }
-                    items(saver, key = { "s" + it.key }) { q -> DownloadItem(t, ep, q, links.dl[q.key].orEmpty()) }
+                // خيارات التحميل تحت الفيديو مباشرة (زي ما كانت): الضغط يعدّي على الإعلان وبعدها يبدأ التحميل، ومفيش أي تحميل قبل الضغط
+                if (dls.isNotEmpty()) {
+                    item(key = "dl_head") { Text("خيارات التحميل", fontWeight = FontWeight.Bold, fontSize = 17.sp) }
+                    items(dls, key = { "dlq_" + it.key }) { q ->
+                        DownloadItem(t, ep, q, links.dl[q.key].orEmpty())
+                    }
                 }
             }
         }
