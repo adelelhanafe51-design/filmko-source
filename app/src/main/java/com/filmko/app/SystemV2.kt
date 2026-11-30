@@ -410,8 +410,8 @@ fun AltStatusCard() {
             val j = org.json.JSONObject(b)
             val age = System.currentTimeMillis() - j.optLong("at", 0L)
             if (j.optLong("at", 0L) == 0L) "شغال، بانتظار أول فحص"
-            else if (age > 10 * 60_000L) "الفحص التلقائي متأخر، بيكمّل GitHub بدله"
-            else "شغال، آخر فحص من " + (age / 60_000L) + " دقيقة"
+            else if (!j.optBoolean("main", true) || !j.optBoolean("alt", true)) "شغال، وفيه موقع من الاتنين واقع"
+            else "شغال، والاتنين سليمين"
         } } catch (_: Exception) { "واقع، بيكمّل GitHub بدله" }
     }
     fun st(p: Boolean?, a: Boolean?) = when {
