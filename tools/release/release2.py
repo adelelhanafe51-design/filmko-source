@@ -74,7 +74,7 @@ urllib.request.urlopen(r); print("config/app written: latestCode", a.code, "impo
 
 # 5 auto cleanup: only now that the new release, 3 links and config are verified, delete every older v* release (and tag) on filmko-app and any old apk-only release, so no stale or dead download link remains
 s, rels = call(f"https://api.github.com/repos/{APP}/releases?per_page=100")
-if s == 200:
+if s == 200 and os.environ.get("KEEP_OLD") != "1":
     for r_ in rels:
         if r_["tag_name"] != tag and (r_["tag_name"].startswith("v") or r_["tag_name"].startswith("test-")):
             call(f"https://api.github.com/repos/{APP}/releases/{r_['id']}", None, "DELETE")
