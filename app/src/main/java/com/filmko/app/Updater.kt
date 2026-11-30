@@ -58,7 +58,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object Updater {
     /** SHA-256 لشهادة توقيع Filmko (معلومة عامة، مش سر). */
-    const val PIN = "85cff198b073d89f3803dcaac49e6da6115437673a9017040c26629533172183"
+    const val PIN = "59b4ce7c7b5c230472888e229ec6eaf92e1a5ef60e6156b3a70d83458bdff117"
     const val OPEN_DELAY_MS = 60_000L
     const val RECHECK_MS = 6 * 3600_000L
     const val LATER_MS = 3 * 24 * 3600_000L
