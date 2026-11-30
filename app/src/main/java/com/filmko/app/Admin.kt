@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -177,7 +178,6 @@ fun AdminScreen(nav: Nav) {
             TextButton(onClick = { Repo.adminLogout() }) { Text("خروج") }
         }
         SysBar()
-        ProblemBanner()
         Row(
             Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -196,7 +196,7 @@ fun AdminScreen(nav: Nav) {
                 }
             }
         }
-        when (sel * 10 + sub) {
+        Box(Modifier.fillMaxWidth().weight(1f)) { when (sel * 10 + sub) {
             0 -> ContentTab(nav)
             1 -> QrTab(nav)
             10 -> TasksTab()
@@ -207,7 +207,7 @@ fun AdminScreen(nav: Nav) {
             51 -> ChatAdminTab()
             52 -> UsersTab { id -> ChatAdmin.target.value = id; sel = 5; sub = 1 }
             else -> ContentTab(nav)
-        }
+        } }
     }
 }
 

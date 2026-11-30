@@ -191,20 +191,26 @@ object DbSwitch {
     }
 
     // ------------------------------------------------ دخول الطوارئ (بدون قاعدة بيانات)
+    /** كلمة سر فاضية أو أي خطأ تشفير يرجّع نص فاضي (وبيتعامل معاه كفشل) بدل ما التطبيق يقفل */
     private fun hash(pin: String, salt: String): String {
-        val k = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-            .generateSecret(javax.crypto.spec.PBEKeySpec(pin.toCharArray(), salt.toByteArray(), 120_000, 256)).encoded
-        return k.joinToString("") { "%02x".format(it) }
+        if (pin.isEmpty()) return ""
+        return try {
+            val k = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                .generateSecret(javax.crypto.spec.PBEKeySpec(pin.toCharArray(), salt.toByteArray(), 120_000, 256)).encoded
+            k.joinToString("") { "%02x".format(it) }
+        } catch (_: Throwable) { "" }
     }
 
     /** بيتنادى بعد دخول إدارة ناجح: بيحفظ بصمة الرقم السري على الجهاز عشان الطوارئ */
     fun rememberPin(c: Context, pin: String) {
+        if (pin.isEmpty()) return
         val salt = java.lang.Long.toString(System.nanoTime(), 36)
         sp(c).edit().putString("pin_salt", salt).putString("pin_hash", hash(pin, salt)).apply()
     }
 
     /** كلمة سر طوارئ محلية يحطها المدير بنفسه من التطبيق (محفوظة كبصمة على الجهاز بس) */
     fun setLocalPass(c: Context, p: String) {
+        if (p.isEmpty()) return
         val salt = java.lang.Long.toString(System.nanoTime(), 36) + "L"
         sp(c).edit().putString("lp_salt", salt).putString("lp_hash", hash(p, salt)).apply()
     }
@@ -213,13 +219,14 @@ object DbSwitch {
 
     /** دخول الطوارئ: كلمة السر المحلية أو الرقم السري للإدارة اللي اتحفظ بصمته. فيه قفل بعد 5 محاولات غلط */
     fun emergencyOk(c: Context, p: String): String? {
+        if (p.isEmpty()) return "اكتب كلمة السر"
         val now = System.currentTimeMillis()
         val lock = sp(c).getLong("em_lock", 0L)
         if (now < lock) return "محاولات كتير. جرّب بعد ${(lock - now) / 60000 + 1} دقيقة"
         val ok = listOf("lp" to "lp", "pin" to "pin").any { (a, _) ->
             val salt = sp(c).getString(if (a == "lp") "lp_salt" else "pin_salt", null)
             val h = sp(c).getString(if (a == "lp") "lp_hash" else "pin_hash", null)
-            salt != null && h != null && hash(p, salt) == h
+            salt != null && h != null && h.isNotEmpty() && hash(p, salt) == h
         }
         if (ok) { sp(c).edit().putInt("em_fails", 0).apply(); return null }
         val f = sp(c).getInt("em_fails", 0) + 1

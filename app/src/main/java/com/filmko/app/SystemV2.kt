@@ -54,6 +54,7 @@ import org.json.JSONObject
 
 /** سجل أحداث النظام: إيه وقع وإيه اتبدّل (بيظهر في الشريط الأحمر وتبويب السجل). مخزّن محليًا على الجهاز. */
 object SysLog {
+    val dismissed = kotlinx.coroutines.flow.MutableStateFlow<Set<String>>(emptySet())
     val events = MutableStateFlow<List<Pair<Long, String>>>(emptyList())
     private fun p() = Repo.appCtx.getSharedPreferences("syslog", android.content.Context.MODE_PRIVATE)
 
@@ -88,7 +89,8 @@ fun SysBar() {
     LaunchedEffect(Unit) { SysLog.load() }
     val seen = remember(tick) { SysLog.seenAt() }
     val fresh = ev.filter { it.first > seen }.takeLast(3)
-    val bad = lines.filter { it.level == 2 }.map { it.text }.distinct().take(2)
+    val dis by SysLog.dismissed.collectAsState()
+    val bad = lines.filter { it.level == 2 }.map { it.text }.distinct().filter { it !in dis }.take(2)
     val fo = remember(tick) { DbSwitch.failNotice(ctx) }
     if (fresh.isEmpty() && bad.isEmpty() && fo.isBlank()) return
     Column(
@@ -98,7 +100,7 @@ fun SysBar() {
         if (fo.isNotBlank()) Text("وقعت قاعدة البيانات $fo وتحوّل النظام للبديل تلقائي وبقى هو الأساسي", fontSize = 12.sp, color = androidx.compose.ui.graphics.Color.White)
         fresh.forEach { Text(it.second, fontSize = 12.sp, color = androidx.compose.ui.graphics.Color.White) }
         bad.forEach { Text("⚠ $it", fontSize = 12.sp, color = androidx.compose.ui.graphics.Color.White) }
-        TextButton(onClick = { SysLog.markSeen(); DbSwitch.clearNotice(ctx); tick++ }) { Text("تمام", color = androidx.compose.ui.graphics.Color.White, fontSize = 12.sp) }
+        TextButton(onClick = { SysLog.markSeen(); DbSwitch.clearNotice(ctx); SysLog.dismissed.value = SysLog.dismissed.value + lines.filter { it.level == 2 }.map { it.text }; tick++ }) { Text("تمام", color = androidx.compose.ui.graphics.Color.White, fontSize = 12.sp) }
     }
 }
 
@@ -113,7 +115,6 @@ fun SystemV2() {
     var msg by remember { mutableStateOf("") }
     val token = remember { Integ.get(Integ.VIDLINK).key }
     Column(Modifier.fillMaxSize()) {
-        SysBar()
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             BrandButton(if (busy) "شغال…" else "رفع كل حاجة وتظبيط كل حاجة", {
                 if (!busy) scope.launch {
@@ -136,7 +137,6 @@ fun SystemV2() {
             when (sub) {
                 0 -> {
                     SourcesCard(Sources.VIDEO, "رفع الفيديو")
-                    SourcesCard(Sources.DOWNLOAD, "التحميل")
                 }
                 1 -> {
                     SourcesCard(Sources.BACKUP, "المرايا والنسخ")

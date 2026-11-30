@@ -68,23 +68,23 @@ import java.util.Date
 import java.util.Locale
 
 object C {
-    val BG = Color(0xFF000000)
-    val Card = Color(0xFF161616)
-    val Card2 = Color(0xFF1E1E1E)
-    val Border = Color(0xFF333333)
+    val BG = Color(0xFF101217)
+    val Card = Color(0xFF181B22)
+    val Card2 = Color(0xFF1F232B)
+    val Border = Color(0xFF2A2F39)
     // تم التحويل للأبيض والأسود (لا أخضر في التطبيق)
     // أبيض مُهدّأ: رمادي فاتح مريح للعين بدل الأبيض الفاقع
-    val Soft = Color(0xFFD2D2D2)
-    val Green = Color(0xFFCFCFCF)
-    val GreenLight = Color(0xFFDADADA)
-    val GreenDeep = Color(0xFF9C9C9C)
-    val GreenTint = Color(0xFF141414)
-    val GreenGlow = Color(0x30CFCFCF)
+    val Soft = Color(0xFFE6E6E6)
+    val Green = Color(0xFFE8D5A8)
+    val GreenLight = Color(0xFFF2E4C0)
+    val GreenDeep = Color(0xFFB9A676)
+    val GreenTint = Color(0xFF2A2518)
+    val GreenGlow = Color(0x30E8D5A8)
     val Ink = Color(0xFF000000)
     // تدرّج لون الموقع: يُستخدم في كل مكان بدل الأخضر المسطح
     val BrandBrush = Brush.linearGradient(listOf(GreenLight, Green, GreenDeep))
-    val Silver = Color(0xFFBEBEBE)
-    val Muted = Color(0xFF9A9A9A)
+    val Silver = Color(0xFFC4C7CD)
+    val Muted = Color(0xFF9AA0AA)
     val Red = Color(0xFFFF6B6B)
 }
 

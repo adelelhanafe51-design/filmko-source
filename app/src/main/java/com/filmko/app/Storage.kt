@@ -94,7 +94,14 @@ object Storage {
         try {
             val r = Request.Builder().url(url).header("Range", "bytes=0-0").header("User-Agent", Net.UA).get().build()
             Net.client.newCall(r).execute().use { it.code == 200 || it.code == 206 }
-        } catch (_: Exception) { false }
+        } catch (_: Exception) {
+            // محاولة ثانية: فشل لحظي في الشبكة مش معناه إن الرابط خرب
+            try {
+                kotlinx.coroutines.delay(1500)
+                val r2 = Request.Builder().url(url).header("Range", "bytes=0-0").header("User-Agent", Net.UA).get().build()
+                Net.client.newCall(r2).execute().use { it.code == 200 || it.code == 206 }
+            } catch (_: Exception) { false }
+        }
     }
 
     /** فحص صحة كامل. الأدمن بس. بيشغّل health_check.yml على السيرفر لو لقى نسخ أقل من الحد، لكن مش بيشغّل أي نشر. */
