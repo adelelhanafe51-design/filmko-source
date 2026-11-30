@@ -14,6 +14,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -125,15 +127,24 @@ fun DetailsBody(t: Title, all: List<Title>, nav: Nav) {
             contentPadding = PaddingValues(if (si.tv) 28.dp else 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.fillMaxWidth()) {
+                Box(Modifier.matchParentSize().clip(RoundedCornerShape(18.dp))) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(LocalContext.current).data(t.poster.ifBlank { null }).size(48, 72).crossfade(false).build(),
+                        contentDescription = null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth().height(200.dp).blur(20.dp).alpha(0.45f)
+                    )
+                    Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, C.BG))))
+                }
+                Column(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     val dctx = LocalContext.current
                     AsyncImage(
                         model = ImageRequest.Builder(dctx).data(t.poster.ifBlank { null }).size(Perf.detailW(dctx), Perf.detailH(dctx)).crossfade(false).build(),
                         contentDescription = t.name, contentScale = ContentScale.Crop,
-                        modifier = Modifier.width(if (si.wide) 220.dp else 170.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(16.dp)).background(C.Card)
+                        modifier = Modifier.width(if (si.wide) 260.dp else 200.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(16.dp)).background(C.Card)
                     )
                     Text(t.name, fontSize = 24.sp, fontWeight = FontWeight.Black, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    Text(listOf(t.year, t.genre, if (t.isSeries) "مسلسل" else "فيلم").filter { it.isNotBlank() }.joinToString(" · "), color = C.Muted, fontSize = 14.sp)
+                    Text(listOf(t.year, t.quality, t.genre).filter { it.isNotBlank() }.joinToString(" · "), color = C.Muted, fontSize = 14.sp)
                     if (t.rating > 0) ImdbBadge(t.rating)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         val playLabel = if (!t.isSeries) "تشغيل" else if (lastId != null && eps.any { it.id == lastId }) "متابعة المشاهدة" else "تشغيل"
@@ -141,6 +152,7 @@ fun DetailsBody(t: Title, all: List<Title>, nav: Nav) {
                         if (!t.isSeries || playEp != null) BrandButton(playLabel, { run { Support.gate(ctx, t.id) { nav.push(Screen.Play(t.id, playEp)) } } }, Modifier.weight(1f), icon = FIcons.Play, h = 50.dp)
                         GhostButton("تحميل", { run { Support.gate(ctx, t.id) { nav.push(Screen.Play(t.id, playEp)) } } }, modifier = Modifier.weight(1f))
                     }
+                }
                 }
             }
             item {
