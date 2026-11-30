@@ -163,12 +163,6 @@ fun AdminScreen(nav: Nav) {
         }
     }
 
-    // دعم الادمن: شاشة محادثة كاملة (من غير تبويبات الإدارة فوقها)، رجوع بيرجع للوحة الإدارة
-    if (sel == 5 && sub == 3) {
-        androidx.activity.compose.BackHandler { sub = 0 }
-        SupportChatScreen(false, onBack = { sub = 0 })
-        return
-    }
     val chips = listOf(
         "المحتوى" to listOf("المحتوى", "QR"),
         "المهام" to listOf("المهام"),
