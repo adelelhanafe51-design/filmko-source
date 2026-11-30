@@ -28,6 +28,7 @@ object DevLog {
 
     fun sessionStart() {
         sessionStart = System.currentTimeMillis(); bump("sessions"); event("open", "")
+        try { flush(false) } catch (_: Throwable) { }
         // خطأ/انهيار حصل في الجلسة السابقة: يتسجل مرة واحدة
         try {
             val last = CrashLog.last(Repo.appCtx)

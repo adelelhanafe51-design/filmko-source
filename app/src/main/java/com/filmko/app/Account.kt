@@ -1,5 +1,12 @@
 package com.filmko.app
 
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -64,19 +71,29 @@ object UserPrefs {
         set(v) { p().edit().putString("play_quality", v).apply() }
 }
 
+private fun rowIcon(k: String): androidx.compose.ui.graphics.vector.ImageVector = when (k) {
+    "⬇" -> FIcons.Download
+    "∿" -> androidx.compose.material.icons.Icons.Default.Star
+    "▭" -> FIcons.Settings
+    "✉" -> androidx.compose.material.icons.Icons.Default.Email
+    "ⓘ" -> androidx.compose.material.icons.Icons.Default.Info
+    "▦" -> androidx.compose.material.icons.Icons.Default.Menu
+    else -> androidx.compose.material.icons.Icons.Default.List
+}
+
 @Composable
 private fun Row3(title: String, sub: String, icon: String, onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
     Row(
         Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(D.Line), contentAlignment = Alignment.Center) { Text(icon, color = D.Beige, fontSize = 16.sp) }
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(D.Line), contentAlignment = Alignment.Center) { androidx.compose.material3.Icon(rowIcon(icon), contentDescription = null, tint = D.Beige, modifier = Modifier.size(22.dp)) }
         Spacer(Modifier.size(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = D.Text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             if (sub.isNotBlank()) Text(sub, color = D.Dim, fontSize = 12.sp)
         }
-        if (trailing != null) trailing() else if (onClick != null) Text("‹", color = D.Dim, fontSize = 20.sp)
+        if (trailing != null) trailing() else if (onClick != null) androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.KeyboardArrowLeft, contentDescription = null, tint = D.Dim, modifier = Modifier.size(22.dp))
     }
 }
 
@@ -108,7 +125,11 @@ fun AccountScreen(nav: Nav) {
     }
     val photo = remember(profile) { ctx.getSharedPreferences("profile", android.content.Context.MODE_PRIVATE).getString("photo", "").orEmpty() }
     Column(Modifier.fillMaxSize().background(D.Bg).verticalScroll(rememberScrollState()).padding(16.dp)) {
-        Text("حسابي", color = D.Text, fontWeight = FontWeight.Black, fontSize = 26.sp, modifier = Modifier.padding(top = 18.dp, bottom = 14.dp))
+        Row(Modifier.padding(top = 18.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.ArrowBack, contentDescription = "رجوع", tint = D.Text, modifier = Modifier.size(28.dp).clickable { nav.pop() })
+            Spacer(Modifier.size(12.dp))
+            Text("حسابي", color = D.Text, fontWeight = FontWeight.Black, fontSize = 26.sp)
+        }
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(D.Card).clickable { profile = true }.padding(18.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -122,7 +143,10 @@ fun AccountScreen(nav: Nav) {
                 Text("الجهاز: Android · الإصدار " + BuildConfig.VERSION_NAME, color = D.Dim, fontSize = 13.sp)
             }
         }
-        Section("المحتوى") { Row3("التحميلات", "الأفلام اللي نزّلتها على الجهاز", "⬇", { nav.replace(Screen.Downloads) }) }
+        Section("المحتوى") {
+            Row3("الأقسام", "تصفح الأفلام والمسلسلات حسب القسم", "▦", { nav.push(Screen.Sections) })
+            Row3("التحميلات", "الأفلام اللي نزّلتها على الجهاز", "⬇", { nav.push(Screen.Downloads) })
+        }
         Section("التشغيل والبيانات") {
             Row3("توفير البيانات", "صور أخف وجودة تلقائية أقل", "∿", null) {
                 Switch(checked = saver, onCheckedChange = { saver = it; UserPrefs.dataSaver = it })

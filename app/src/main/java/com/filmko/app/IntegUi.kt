@@ -585,14 +585,17 @@ private fun JobsCard() {
     val jobs0 by AutoPilot.jobs.collectAsState()
     var query by remember { mutableStateOf("") }
     val openIds = remember { androidx.compose.runtime.mutableStateListOf<String>() }
-    val jobs = jobs0.filter { query.isBlank() || (it.title + " " + it.query).contains(query.trim(), true) }
+    fun finished(j: PJob) = j.items.isNotEmpty() && j.items.all { it.state == "published" || it.state == "linked" } && j.items.none { it.state == "error" } && j.metaState != "error"
+    val jobsAct = jobs0.filter { !finished(it) }
+    val jobs = jobsAct.filter { query.isBlank() || (it.title + " " + it.query).contains(query.trim(), true) }
     val ctx = LocalContext.current
     val directLinks = Integ.get(Integ.PILOT).flag("direct", true)
     val pst by AutoPilot.pjStatus.collectAsState()
     var addTo by remember { mutableStateOf<PJob?>(null) }
     var del by remember { mutableStateOf<PJob?>(null) }
 
-    val sq by AutoPilot.pq.collectAsState()
+    val sqAll by AutoPilot.pq.collectAsState()
+    val sq = sqAll.filter { (it["state"] as? String) != "done" }
     if (sq.isNotEmpty()) Box2 {
         Text("مهام السيرفر (${sq.size})", fontWeight = FontWeight.Bold, fontSize = 16.sp)
         sq.forEach { q ->
@@ -616,7 +619,9 @@ private fun JobsCard() {
     }
 
     Box2 {
-        Text("المهام (${jobs0.size})", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text("المهام (${jobsAct.size})", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        val doneN = jobs0.size - jobsAct.size + (sqAll.size - sq.size)
+        if (doneN > 0) Text("المكتملة ($doneN) في تبويب السجل", color = C.Muted, fontSize = 12.sp)
         Field("بحث في المهام", query, { query = it })
         if (jobs.isEmpty()) Text("لا توجد مهام", color = C.Muted, fontSize = 12.sp)
         jobs.forEach { j ->
@@ -631,7 +636,7 @@ private fun JobsCard() {
                     Text(j.title.ifBlank { j.query }, Modifier.weight(1f), fontWeight = FontWeight.Bold, maxLines = 1)
                     Pill(if (j.type == "series") "مسلسل" else "فيلم")
                     TextButton(onClick = { if (j.id in openIds) openIds.remove(j.id) else openIds.add(j.id) }) {
-                        Text(if (j.id in openIds) "−" else "＋", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text(if (j.id in openIds) "−" else "+", fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 val total = j.items.size.coerceAtLeast(1)
@@ -689,7 +694,7 @@ private fun JobsCard() {
                     if (j.items.any { x -> x.qs.isNotEmpty() || x.legacy || x.state == "published" || x.state == "linked" }) {
                         TextButton(onClick = { AutoPilot.reapply(j.id); ctx.toast("جاري إعادة كتابة الروابط") }) { Text("إعادة كتابة الروابط") }
                     }
-                    if (j.type == "series") TextButton(onClick = { addTo = j }) { Text("＋ حلقات") }
+                    if (j.type == "series") TextButton(onClick = { addTo = j }) { Text("+ حلقات") }
                     TextButton(onClick = { del = j }) { Text("حذف من القائمة", color = C.Red) }
                 }
                 }

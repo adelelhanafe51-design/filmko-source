@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -409,7 +410,11 @@ fun DbSwitchPanel() {
 
         }
 
-        Text("خطوات إضافة قاعدة جديدة", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        var stepsOpen by remember { mutableStateOf(false) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text("خطوات إضافة قاعدة جديدة", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            OutlinedButton(onClick = { stepsOpen = !stepsOpen }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 0.dp)) { Text(if (stepsOpen) "−" else "+", fontSize = 20.sp) }
+        }
         fun cp(label: String, v: String, isAsset: Boolean = false) {
             val text = if (isAsset) try { ctx.assets.open(v).bufferedReader().use { it.readText() } } catch (_: Exception) { "" } else v
             if (text.isBlank()) { ctx.toast("مفيش محتوى للنسخ"); return }
@@ -421,6 +426,7 @@ fun DbSwitchPanel() {
                 if (btns.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { btns.forEach { (l, v, a) -> OutlinedButton(onClick = { cp(l, v, a) }) { Text(l, fontSize = 12.sp) } } }
             }
         }
+        if (stepsOpen) {
         Step("1) في console.firebase.google.com اعمل مشروع جديد.")
         Step("2) سجّل تطبيق Android بالاسم ده ونزّل google-services.json.", listOf(Triple("نسخ اسم الحزمة", "com.filmko.app", false)))
         Step("3) Authentication: فعّل Anonymous وفعّل Email/Password.")
@@ -428,6 +434,7 @@ fun DbSwitchPanel() {
         Step("5) Firestore: Create database (Production)، وبعدها Rules: الصق القواعد واضغط Publish.", listOf(Triple("نسخ قواعد Firestore", "firestore.rules", true)))
         Step("6) الصق google-services.json في «إنشاء بديل» فوق واحفظ، وبعدها «تثبيت وتفعيل».")
         Step("7) بعد التفعيل: ارجع واضغط «استعادة كل حاجة» من فوق.")
+        }
     }
 }
 
@@ -449,7 +456,7 @@ fun EmergencyDialog(pre: Boolean = false, onDismiss: () -> Unit) {
     ) {
         androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = C.BG) {
             Column(Modifier.fillMaxSize()) {
-                val chatFull = unlocked && tab == 2
+                val chatFull = false
                 if (!chatFull) Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Text("وضع الطوارئ (بدون Firebase)", Modifier.weight(1f), fontWeight = FontWeight.Bold)
                     TextButton(onClick = onDismiss) { Text("إغلاق") }
@@ -468,7 +475,12 @@ fun EmergencyDialog(pre: Boolean = false, onDismiss: () -> Unit) {
                         var rmsg by remember { mutableStateOf("") }
                         var rbusy by remember { mutableStateOf(false) }
                         var rconf by remember { mutableStateOf(false) }
-                        Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        var rOpen by remember { mutableStateOf(false) }
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Text("استعادة وتظبيط شامل", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            OutlinedButton(onClick = { rOpen = !rOpen }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 0.dp)) { Text(if (rOpen) "−" else "+", fontSize = 20.sp) }
+                        }
+                        if (rOpen) Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             BrandButton(if (rbusy) "جاري الاستعادة…" else if (rconf) "اضغط تاني للتأكيد: استعادة كل حاجة" else "استعادة كل حاجة", {
                                 if (!rconf) { rconf = true } else if (!rbusy) rs.launch {
                                     rconf = false; rbusy = true
@@ -481,9 +493,9 @@ fun EmergencyDialog(pre: Boolean = false, onDismiss: () -> Unit) {
                             if (rmsg.isNotBlank()) Text(rmsg, fontSize = 12.sp, color = C.Muted)
                         }
                     }
-                    if (!chatFull) Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("قاعدة البيانات") })
-                        listOf("الدومين وQR", "رفع الفيديو", "المرايا", "النسخ").forEachIndexed { k, n -> FilterChip(selected = tab == k + 1, onClick = { tab = k + 1 }, label = { Text(n) }) }
+                    if (!chatFull) Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("قاعدة البيانات", maxLines = 1, softWrap = false) })
+                        listOf("الدومين وQR", "رفع الفيديو", "المرايا", "النسخ").forEachIndexed { k, n -> FilterChip(selected = tab == k + 1, onClick = { tab = k + 1 }, label = { Text(n, maxLines = 1, softWrap = false) }) }
                     }
                     when (tab) {
                         0 -> ElementTab("قاعدة البيانات") { DbSwitchPanel() }

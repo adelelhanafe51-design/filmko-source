@@ -62,7 +62,7 @@ fun DayChip(text: String) {
 @Composable
 fun ChatInputBar(text: String, onText: (String) -> Unit, canSend: Boolean, busy: Boolean, onSend: () -> Unit, onAttach: (() -> Unit)?) {
     Row(Modifier.fillMaxWidth().background(C.Card).padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (onAttach != null) IconButton(onClick = onAttach, modifier = Modifier.size(44.dp)) { Text("📎", fontSize = 20.sp) }
+        if (onAttach != null) IconButton(onClick = onAttach, modifier = Modifier.size(44.dp)) { Text("+", fontSize = 22.sp) }
         OutlinedTextField(
             value = text, onValueChange = onText, modifier = Modifier.weight(1f), maxLines = 4,
             placeholder = { Text("اكتب رسالتك", color = C.Muted, fontSize = 14.sp) },

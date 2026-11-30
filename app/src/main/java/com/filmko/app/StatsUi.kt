@@ -2,6 +2,10 @@ package com.filmko.app
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -77,11 +81,10 @@ fun PrivacyDialog(onDismiss: () -> Unit) {
     )
 }
 
-// سجل جهاز واحد (للإدارة)
+// سجل جهاز واحد (للإدارة): رأس + بطاقات + خط زمني
 @Composable
 fun UserHistoryDialog(uid: String, onDismiss: () -> Unit) {
     var rows by remember { mutableStateOf<List<Map<String, Any?>>?>(null) }
-    var err by remember { mutableStateOf("") }
     var u by remember { mutableStateOf<Map<String, Any?>>(emptyMap()) }
     DisposableEffect(uid) {
         val ur = Repo.db.collection("users").document(uid).addSnapshotListener { s, _ -> u = s?.data ?: emptyMap() }
@@ -89,62 +92,81 @@ fun UserHistoryDialog(uid: String, onDismiss: () -> Unit) {
     }
     DisposableEffect(uid) {
         val r = Repo.db.collection("users").document(uid).collection("activity")
-            .orderBy("lastAt", Query.Direction.DESCENDING).limit(50)
-            .addSnapshotListener { s, e ->
-                if (s != null) rows = s.documents.map { it.data ?: emptyMap<String, Any?>() }
-                else if (e != null) err = "تعذر قراءة السجل (تأكد من نشر قواعد Firestore الجديدة)"
-            }
+            .orderBy("lastAt", Query.Direction.DESCENDING).limit(30)
+            .addSnapshotListener { s, _ -> rows = s?.documents?.map { it.data ?: emptyMap<String, Any?>() } ?: emptyList() }
         onDispose { r.remove() }
     }
+    @Suppress("UNCHECKED_CAST") val c = (u["c"] as? Map<String, Any?>).orEmpty()
+    fun n(k: String) = (c[k] as? Number)?.toLong() ?: 0L
+    val seen = u.num("lastSeen")
+    val inst = u.num("installedAt")
+    val days = if (seen > 0) (System.currentTimeMillis() - seen) / 86_400_000L else -1L
+    val (stTxt, stCol) = when { days < 0 -> "لسه ما ظهرش" to C.Muted; days < 2 -> "نشط" to C.Soft; days < 14 -> "غائب $days يوم" to C.Muted; else -> "غالبًا اتحذف" to C.Red }
+    @Suppress("UNCHECKED_CAST") val recent = (u["recent"] as? List<Map<String, Any?>>).orEmpty().asReversed()
+    val name = (u["name"] as? String).orEmpty().ifBlank { "ضيف" }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("سجل الجهاز ${uid.take(8)}") },
+        title = {
+            Column {
+                Text(name, fontWeight = FontWeight.Bold)
+                Text(stTxt, fontSize = 13.sp, color = stCol)
+            }
+        },
         text = {
-            val l = rows
-            @Suppress("UNCHECKED_CAST") val c = (u["c"] as? Map<String, Any?>).orEmpty()
-            fun n(k: String) = (c[k] as? Number)?.toLong() ?: 0L
-            val seen = (u["lastSeen"] as? Number)?.toLong() ?: 0L
-            val inst = (u["installedAt"] as? Number)?.toLong() ?: 0L
-            val days = if (seen > 0) (System.currentTimeMillis() - seen) / 86_400_000L else -1L
-            @Suppress("UNCHECKED_CAST") val recent = (u["recent"] as? List<Map<String, Any?>>).orEmpty().asReversed()
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-              item {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("📱 ${(u["model"] as? String).orEmpty()} • أندرويد SDK ${u.num("sdk")} • إصدار ${(u["ver"] as? String).orEmpty()}", fontSize = 12.sp)
-                    Text("التثبيت: " + (if (inst > 0) fmtDate(inst) else "—") + " • آخر ظهور: " + (if (seen > 0) fmtDate(seen) else "—"), fontSize = 12.sp, color = C.Muted)
-                    Text(
-                        when { days < 0 -> "الحالة: غير معروفة"; days < 2 -> "الحالة: 🟢 مثبّت ونشط"; days < 14 -> "الحالة: 🟡 غائب $days يوم"; else -> "الحالة: 🔴 غالبًا حُذف (غائب $days يوم)" },
-                        fontWeight = FontWeight.SemiBold, fontSize = 13.sp
-                    )
-                    Text("جلسات ${n("sessions")} • مرات الفتح ${n("opens")} • وقت داخل التطبيق ${n("secs") / 60} دقيقة", fontSize = 12.sp)
-                    Text("👁 مشاهدة ${n("views")}  ▶ تشغيل ${n("plays")}  ⬇ تحميل ${n("downloads")}  🚩 بلاغات ${n("reports")}", fontSize = 12.sp)
-                    Text("إعلانات: تبويب ${n("adTap")} (ضغط ${n("adTapClick")}) • مشغّل ${n("adPlayer")} • شريط ${n("adBanner")}", fontSize = 12.sp)
-                    val scr = (u["screen"] as? String).orEmpty()
-                    val tt = (u["title"] as? String).orEmpty()
-                    if (scr.isNotBlank() || tt.isNotBlank()) Text(
-                        "آخر مكان: $scr" + (if (tt.isNotBlank()) " • $tt ${(u["ep"] as? String).orEmpty()} (وقف عند ${u.num("pos") / 60000}:${"%02d".format(u.num("pos") / 1000 % 60)})" else ""),
-                        fontSize = 12.sp, color = C.Soft
-                    )
-                    if (recent.isNotEmpty()) {
-                        Text("آخر الأحداث", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        recent.take(12).forEach { e ->
-                            val k = when (e["k"]) { "open" -> "فتح التطبيق"; "view" -> "👁 شاهد صفحة"; "play" -> "▶ شغّل"; "download" -> "⬇ حمّل"; "ad" -> "📢 إعلان"; "report" -> "🚩 بلّغ"; else -> "${e["k"]}" }
-                            Text("• $k ${e["n"] ?: ""} — " + fmtDate((e["t"] as? Number)?.toLong() ?: 0L), fontSize = 11.sp, color = C.Muted)
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item {
+                    Text(((u["model"] as? String).orEmpty().ifBlank { (u["device"] as? String).orEmpty() }.ifBlank { "جهاز" }) +
+                        " • أندرويد " + (if (u.num("sdk") > 0) u.num("sdk").toString() else "-") + " • إصدار " + ((u["ver"] as? String).orEmpty().ifBlank { "-" }), fontSize = 12.sp, color = C.Muted)
+                    Text("التثبيت: " + (if (inst > 0) fmtDate(inst) else "-") + " • آخر ظهور: " + (if (seen > 0) fmtDate(seen) else "-"), fontSize = 12.sp, color = C.Muted)
+                }
+                item {
+                    val cells = listOf("الجلسات" to n("sessions"), "مرات الفتح" to n("opens"), "الدقائق" to n("secs") / 60,
+                        "مشاهدة" to n("views"), "تشغيل" to n("plays"), "تحميل" to n("downloads"),
+                        "بلاغات" to n("reports"), "بحث" to n("searches"), "إعلانات" to (n("adTap") + n("adPlayer") + n("adBanner")))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        cells.chunked(3).forEach { r ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                r.forEach { (k, v) ->
+                                    Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(C.Card).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(v.toString(), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                        Text(k, fontSize = 11.sp, color = C.Muted)
+                                    }
+                                }
+                            }
                         }
                     }
-                    Text("المشاهدة والتحميل لكل عمل:", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
-              }
-              if (err.isNotEmpty()) item { Text(err, color = C.Red) }
-              else if (l == null) item { Text("جاري التحميل...") }
-              else if (l.isEmpty()) item { Text("مفيش سجل مشاهدة تفصيلي", color = C.Muted) }
-              else items(l.size) { i ->
-                val m = l[i]
-                Column {
-                    Text(((m["name"] as? String).orEmpty()) + (m["lastEp"] as? String).orEmpty().let { if (it.isBlank()) "" else " • $it" }, fontWeight = FontWeight.SemiBold)
-                    Text("👁 ${m.num("views")}  ▶ ${m.num("plays")}  ⬇ ${m.num("downloads")} • " + fmtDate(m.num("lastAt")), fontSize = 12.sp, color = C.Muted)
+                val scr = (u["screen"] as? String).orEmpty(); val tt = (u["title"] as? String).orEmpty()
+                if (scr.isNotBlank() || tt.isNotBlank()) item {
+                    Text("آخر مكان: $scr" + (if (tt.isNotBlank()) " • $tt ${(u["ep"] as? String).orEmpty()}" else ""), fontSize = 12.sp, color = C.Soft)
                 }
-              }
+                if (recent.isNotEmpty()) {
+                    item { Text("النشاط", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+                    items(recent.take(25).size) { i ->
+                        val e = recent[i]
+                        val k = when (e["k"]) { "open" -> "فتح التطبيق"; "view" -> "فتح صفحة"; "play" -> "تشغيل"; "download" -> "تحميل"; "ad" -> "إعلان"; "report" -> "بلاغ"; "search" -> "بحث"; "error" -> "خطأ"; else -> "${e["k"]}" }
+                        val ic = when (e["k"]) { "play" -> Icons.Filled.PlayArrow; "download" -> Icons.Filled.KeyboardArrowDown; "report" -> Icons.Filled.Info; "search" -> Icons.Filled.Search; "view" -> Icons.Filled.List; else -> Icons.Filled.Star }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(ic, null, Modifier.size(18.dp), tint = C.Soft)
+                            Column(Modifier.weight(1f)) {
+                                Text(k + (if ((e["n"] as? String).orEmpty().isNotBlank()) ": " + e["n"] else ""), fontSize = 13.sp, maxLines = 1)
+                                Text(fmtDate((e["t"] as? Number)?.toLong() ?: 0L), fontSize = 11.sp, color = C.Muted)
+                            }
+                        }
+                    }
+                }
+                val l = rows
+                if (!l.isNullOrEmpty()) {
+                    item { Text("المشاهدة لكل عمل", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+                    items(l.size) { i ->
+                        val m = l[i]
+                        Column {
+                            Text(((m["name"] as? String).orEmpty()) + (m["lastEp"] as? String).orEmpty().let { if (it.isBlank()) "" else " • $it" }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text("مشاهدة ${m.num("views")} • تشغيل ${m.num("plays")} • تحميل ${m.num("downloads")} • " + fmtDate(m.num("lastAt")), fontSize = 11.sp, color = C.Muted)
+                        }
+                    }
+                }
+                if (recent.isEmpty() && l.isNullOrEmpty()) item { Text("لسه مفيش نشاط مسجل. بيتسجل تلقائي أول ما الجهاز يفتح التطبيق بالإصدار الجديد.", fontSize = 12.sp, color = C.Muted) }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("إغلاق") } }
@@ -217,7 +239,7 @@ fun StatsTab() {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(nameOf(e.key), Modifier.weight(1f), maxLines = 1)
-                Text("👁 ${e.value[0]}  ▶ ${e.value[1]}  ⬇ ${e.value[2]}", fontSize = 12.sp, color = C.Muted)
+                Text("مشاهدة ${e.value[0]} • تشغيل ${e.value[1]} • تحميل ${e.value[2]}", fontSize = 12.sp, color = C.Muted)
             }
         }
         item { Text("اليومي", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp)) }

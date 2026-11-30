@@ -362,7 +362,7 @@ private fun AddAlt(svc: String) {
     var url by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     if (!open) {
-        OutlinedButton(onClick = { open = true }) { Text("＋ أضف بديل جديد") }
+        OutlinedButton(onClick = { open = true }) { Text("+ أضف بديل جديد") }
         return
     }
     Card(modifier = Modifier.fillMaxWidth()) {

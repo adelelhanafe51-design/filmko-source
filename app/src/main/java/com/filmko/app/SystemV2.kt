@@ -22,8 +22,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -88,13 +90,13 @@ fun SysBar() {
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { SysLog.load() }
     val seen = remember(tick) { SysLog.seenAt() }
-    val fresh = ev.filter { it.first > seen }.takeLast(3)
+    val fresh = emptyList<Pair<Long, String>>()
     val dis by SysLog.dismissed.collectAsState()
     val bad = lines.filter { it.level == 2 }.map { it.text }.distinct().filter { it !in dis }.take(2)
     val fo = remember(tick) { DbSwitch.failNotice(ctx) }
     if (fresh.isEmpty() && bad.isEmpty() && fo.isBlank()) return
     Column(
-        Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Color(0xFF7A1111)).padding(10.dp),
+        Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Color(0xFF1B1F27)).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         if (fo.isNotBlank()) Text("وقعت قاعدة البيانات $fo وتحوّل النظام للبديل تلقائي وبقى هو الأساسي", fontSize = 12.sp, color = androidx.compose.ui.graphics.Color.White)
@@ -108,13 +110,20 @@ fun SysBar() {
 @Composable
 fun SystemV2() {
     var sub by remember { mutableIntStateOf(0) }
-    val names = listOf("قاعدة البيانات", "الدومين وQR", "رفع الفيديو", "المرايا", "النسخ", "الخدمات")
+    val names = listOf("قاعدة البيانات", "الدومين وQR", "رفع الفيديو", "المرايا", "النسخ")
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     val token = remember { Integ.get(Integ.VIDLINK).key }
     Column(Modifier.fillMaxSize()) {
+        var open by remember { mutableStateOf(false) }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("نظرة عامة وتظبيط شامل", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            OutlinedButton(onClick = { open = !open }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 0.dp)) { Text(if (open) "−" else "+", fontSize = 20.sp) }
+        }
+        if (open) {
+            Column(Modifier.verticalScroll(rememberScrollState()).heightIn(max = 360.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             BrandButton(if (busy) "شغال…" else "رفع كل حاجة وتظبيط كل حاجة", {
                 if (!busy) scope.launch {
@@ -130,9 +139,11 @@ fun SystemV2() {
             }, Modifier.fillMaxWidth())
         }
         if (msg.isNotBlank()) Text(msg, Modifier.padding(horizontal = 14.dp), fontSize = 12.sp, color = C.Muted)
-        Box(Modifier.padding(horizontal = 12.dp)) { AltStatusCard() }
+                Box(Modifier.padding(horizontal = 12.dp)) { AltStatusCard() }
+            }
+        }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            names.forEachIndexed { i, n -> FilterChip(selected = sub == i, onClick = { sub = i }, label = { Text(n) }) }
+            names.forEachIndexed { i, n -> FilterChip(selected = sub == i, onClick = { sub = i }, label = { Text(n, maxLines = 1, softWrap = false) }) }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (sub) {
@@ -145,7 +156,7 @@ fun SystemV2() {
                 2 -> ElementTab("رفع الفيديو", scroll = true) { SourcesCard(Sources.VIDEO, "رفع الفيديو") }
                 3 -> ElementTab("المرايا", scroll = true) { SourcesCard(Sources.BACKUP, "المرايا") }
                 4 -> ElementTab("النسخ") { BackupSimple() }
-                else -> ConnectHubScreen(onOpen = { })
+                else -> ElementTab("النسخ") { BackupSimple() }
             }
         }
     }
@@ -170,15 +181,34 @@ fun ElementTab(name: String, scroll: Boolean = false, content: @Composable () ->
                         busy = true; msg = "بيجهّز البديل…"
                         msg = try {
                             when (name) {
-                                "قاعدة البيانات" -> { DbSwitch.autoFailover(ctx); "✓ اتراجع البديل" }
+                                "قاعدة البيانات" -> if (DbSwitch.alts(ctx).isNotEmpty()) "✓ البديل جاهز، والتبديل بينه وبين الأساسي تلقائي" else "مفيش بديل لسه. الصق إعداداته في الخانة تحت واضغط إضافة مختصرة"
                                 "المرايا", "رفع الفيديو" -> "✓ " + VideoMirror.startCopyJob().take(80)
                                 "النسخ" -> "✓ " + CloudBackup.run("manual").take(80)
                                 else -> "الدومين والـQR: البديل filmko-alt.web.app مربوط تلقائي"
                             }
                         } catch (e: Exception) { "✗ " + (e.message ?: "فشل") }
-                        SysLog.add("$name: " + msg.take(60)); busy = false
+                        busy = false
                     }
                 }) { Text("إنشاء بديل") }
+            }
+            var qk by remember { mutableStateOf("") }
+            if (name != "الدومين وQR") {
+                OutlinedTextField(value = qk, onValueChange = { qk = it.trim() }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    label = { Text(if (name == "قاعدة البيانات") "إعدادات Firebase للبديل (الصقها)" else "المفتاح الأساسي فقط") })
+                BrandButton(if (busy) "شغال…" else "إضافة مختصرة", {
+                    if (!busy && qk.isNotBlank()) scope.launch {
+                        busy = true; msg = "بيتحقق ويجهّز…"
+                        msg = try {
+                            if (name == "قاعدة البيانات") {
+                                val cfg = DbSwitch.parse(qk, "بديل")
+                                if (cfg == null) "✗ الإعدادات مش مفهومة"
+                                else { val r = DbSwitch.test(ctx, cfg); if (r.startsWith("✓")) { DbSwitch.addAlt(ctx, cfg); "✓ اتضاف البديل. $r" } else "✗ $r" }
+                            } else CloudBackup.createAndLink("بديل", qk, "filmko-backup-" + (Sources.items(Sources.BACKUP).size + 1))
+                        } catch (e: Exception) { "✗ " + (e.message ?: "فشل") }
+                        if (!msg.startsWith("✗")) qk = ""
+                        busy = false
+                    }
+                }, Modifier.fillMaxWidth(), h = 40.dp)
             }
             var delAsk by remember { mutableStateOf(false) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -196,7 +226,7 @@ fun ElementTab(name: String, scroll: Boolean = false, content: @Composable () ->
                                 else CloudBackup.createAndLink("بديل", base.key, "filmko-backup-" + (Sources.items(svc).size + 1))
                             }
                         } catch (e: Exception) { "✗ " + (e.message ?: "فشل") }
-                        SysLog.add("بديل سريع $name: " + msg.take(60)); busy = false
+                        busy = false
                     }
                 }) { Text("إضافة بديل سريعة") }
             }
@@ -220,7 +250,7 @@ fun ElementTab(name: String, scroll: Boolean = false, content: @Composable () ->
                                 if (dead.isEmpty() || dead.size >= items.size) "مفيش عنصر واقع للحذف" else { dead.forEach { Sources.remove(svc, it.id) }; "✓ اتحذف ${dead.size}" }
                             }
                         } catch (e: Exception) { "✗ " + (e.message ?: "فشل") }
-                        SysLog.add("حذف الواقع $name: " + msg.take(60))
+                        
                     }
                 }) { Text("حذف", color = C.Red) } },
                 dismissButton = { TextButton(onClick = { delAsk = false }) { Text("إلغاء") } }

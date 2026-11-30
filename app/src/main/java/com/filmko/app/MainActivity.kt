@@ -169,7 +169,6 @@ fun App(startId: String?) {
         val holder = rememberSaveableStateHolder()
         val railOn = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 720 && (s is Screen.Home || s is Screen.Account || s is Screen.Downloads || s is Screen.Sections)
         androidx.compose.foundation.layout.Row(Modifier.fillMaxSize()) {
-        if (railOn) NavRail(s, nav)
         androidx.compose.foundation.layout.Column(Modifier.weight(1f).fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth().pointerInput(Unit) {
             awaitPointerEventScope {
@@ -198,7 +197,6 @@ fun App(startId: String?) {
         ChatOverlay(nav, s, Modifier.align(Alignment.TopCenter))
         }
         SupportHost()
-        if (!railOn && (s is Screen.Home || s is Screen.Account || s is Screen.Downloads || s is Screen.Sections)) BottomNav(s, nav)
         UpdateHost(stack.last() is Screen.Home)
         }
         }

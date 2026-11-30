@@ -14,7 +14,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -130,9 +129,9 @@ fun DetailsBody(t: Title, all: List<Title>, nav: Nav) {
                 Box(Modifier.fillMaxWidth()) {
                 Box(Modifier.matchParentSize().clip(RoundedCornerShape(18.dp))) {
                     AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current).data(t.poster.ifBlank { null }).size(48, 72).crossfade(false).build(),
-                        contentDescription = null, contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxWidth().height(200.dp).blur(20.dp).alpha(0.45f)
+                        model = ImageRequest.Builder(LocalContext.current).data(t.poster.ifBlank { null }).size(24, 36).crossfade(false).build(),
+                        contentDescription = null, contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
+                        modifier = Modifier.fillMaxWidth().height(200.dp).alpha(0.4f)
                     )
                     Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, C.BG))))
                 }
@@ -150,7 +149,6 @@ fun DetailsBody(t: Title, all: List<Title>, nav: Nav) {
                         val playLabel = if (!t.isSeries) "تشغيل" else if (lastId != null && eps.any { it.id == lastId }) "متابعة المشاهدة" else "تشغيل"
                         val playEp = if (!t.isSeries) null else if (lastId != null && eps.any { it.id == lastId }) lastId else eps.firstOrNull()?.id
                         if (!t.isSeries || playEp != null) BrandButton(playLabel, { run { Support.gate(ctx, t.id) { nav.push(Screen.Play(t.id, playEp)) } } }, Modifier.weight(1f), icon = FIcons.Play, h = 50.dp)
-                        GhostButton("تحميل", { run { Support.gate(ctx, t.id) { nav.push(Screen.Play(t.id, playEp)) } } }, modifier = Modifier.weight(1f))
                     }
                 }
                 }

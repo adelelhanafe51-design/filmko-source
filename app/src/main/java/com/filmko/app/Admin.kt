@@ -233,7 +233,7 @@ fun ContentTab(nav: Nav) {
         Button(
             onClick = { nav.push(Screen.Editor(null)) }, modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(containerColor = C.Green, contentColor = Color.Black)
-        ) { Text("＋ إضافة فيلم / مسلسل", fontWeight = FontWeight.Bold) }
+        ) { Text("+ إضافة فيلم / مسلسل", fontWeight = FontWeight.Bold) }
         Field("بحث في المحتوى", q, { q = it })
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(list, key = { it.id }) { t ->
@@ -385,14 +385,14 @@ fun UsersTab(onMsg: (String) -> Unit = {}) {
                 ) {
                     AvatarB64((m["photo"] as? String).orEmpty(), 40)
                     Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text((m["name"] as? String).orEmpty().ifBlank { "ضيف" }, fontWeight = FontWeight.Bold)
-                        Text((m["device"] as? String).orEmpty().ifBlank { "جهاز غير معروف" }, fontWeight = FontWeight.SemiBold)
                         val seen = (m["lastSeen"] as? Number)?.toLong() ?: 0L
                         val days = if (seen > 0) (System.currentTimeMillis() - seen) / 86_400_000L else -1L
-                        val st = when { days < 0 -> "—"; days < 2 -> "🟢 نشط"; days < 14 -> "🟡 غائب $days يوم"; else -> "🔴 غالبًا حُذف ($days يوم)" }
-                        Text("آخر ظهور: " + fmtDate(seen) + " • " + st, fontSize = 12.sp, color = C.Muted)
-                        Text("ID: ${id}", fontSize = 11.sp, color = C.Muted)
+                        val st = when { days < 0 -> "لسه ما ظهرش"; days < 2 -> "نشط"; days < 14 -> "غائب $days يوم"; else -> "غالبًا اتحذف ($days يوم)" }
+                        val dev = (m["device"] as? String).orEmpty()
+                        Text((if (dev.isBlank()) "" else "$dev • ") + st + (if (seen > 0) " • " + fmtDate(seen) else ""), fontSize = 12.sp, color = C.Muted)
+                        Text(id.take(10), fontSize = 11.sp, color = C.Muted)
                     }
                     TextButton(onClick = { histFor = id }) { Text("السجل") }
                     TextButton(onClick = { onMsg(id) }) { Text("رسالة") }

@@ -100,7 +100,7 @@ fun SourcesCard(svc: String, title: String) {
             Text("عملية", fontSize = 12.sp)
         }
 
-        if (c.items.isEmpty()) Text("مفيش مصادر لسه. اضغط (＋ إضافة مصدر) وابدأ بأول واحد.", color = C.Muted, fontSize = 12.sp)
+        if (c.items.isEmpty()) Text("مفيش مصادر لسه. اضغط (+ إضافة مصدر) وابدأ بأول واحد.", color = C.Muted, fontSize = 12.sp)
         c.items.forEachIndexed { i, s ->
             SourceRow(svc, i, s)
         }
@@ -110,7 +110,7 @@ fun SourcesCard(svc: String, title: String) {
         }
 
         if (!adding) {
-            BrandButton("＋ إضافة مصدر", { adding = true }, h = 38.dp)
+            BrandButton("+ إضافة مصدر", { adding = true }, h = 38.dp)
         } else {
             Text("مصدر جديد", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             Field("اسم المصدر", nName, { nName = it })

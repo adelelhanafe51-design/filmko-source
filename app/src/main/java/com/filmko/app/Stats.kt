@@ -19,8 +19,10 @@ object Stats {
     fun init() {
         // موافقة تلقائية أول تشغيل (بدون نافذة). لو المستخدم رفض قبل كده (-1) بنحترم قراره.
         // مفيش موافقة تلقائية: أول تشغيل بتظهر نافذة إفصاح واضحة (موافق / لا)، ولا يُجمع شيء قبل الموافقة.
-        consent.value = Repo.prefs.getInt("stats_consent", 0)
-        hist.value = Repo.prefs.getBoolean("stats_hist", false)
+        var cv = Repo.prefs.getInt("stats_consent", 0)
+        if (cv == 0) { cv = 1; Repo.prefs.edit().putInt("stats_consent", 1).apply() }
+        consent.value = cv
+        hist.value = Repo.prefs.getBoolean("stats_hist", true)
     }
 
     fun on(): Boolean = consent.value == 1

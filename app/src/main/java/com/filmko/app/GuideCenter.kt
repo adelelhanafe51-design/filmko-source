@@ -237,7 +237,7 @@ fun GuideCenterTab() {
                 val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("filmko", text))
                 android.widget.Toast.makeText(ctx, "اتنسخ", android.widget.Toast.LENGTH_SHORT).show()
-            }) { Text("📋 $label") }
+            }) { Text(label) }
         }
         (s.links + GuideData.extraLinks[s.title].orEmpty()).forEach { (label, url) ->
             OutlinedButton(onClick = { try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { } }) { Text(label) }
@@ -246,7 +246,7 @@ fun GuideCenterTab() {
         if (mine.isNotEmpty()) {
             Text("وسائط الشرح (بتتحمّل عند الضغط)", fontWeight = FontWeight.Bold)
             mine.forEach { m ->
-                val kind = when (m["kind"]?.toString()) { "video" -> "🎬 "; "audio" -> "🔊 "; else -> "🖼 " }
+                val kind = when (m["kind"]?.toString()) { "video" -> "فيديو: "; "audio" -> "صوت: "; else -> "صورة: " }
                 val url = m["url"]?.toString().orEmpty()
                 OutlinedButton(enabled = url.startsWith("https://"), onClick = { try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { } }) { Text(kind + m["title"]?.toString().orEmpty()) }
             }

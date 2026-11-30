@@ -360,7 +360,7 @@ fun EpisodesScreen(id: String, nav: Nav) {
             onClick = { adding = true },
             colors = ButtonDefaults.buttonColors(containerColor = C.Green, contentColor = Color.Black),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
-        ) { Text("＋ إضافة حلقة", fontWeight = FontWeight.Bold) }
+        ) { Text("+ إضافة حلقة", fontWeight = FontWeight.Bold) }
         LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(eps, key = { it.id }) { e ->
                 Row(

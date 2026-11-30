@@ -2,6 +2,8 @@
 
 package com.filmko.app
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.focusRequester
@@ -156,6 +158,7 @@ fun PlayerBody(t: Title, ep: Episode?, eps: List<Episode>, nav: Nav) {
         )
     }
     var full by remember { mutableStateOf(false) }
+    var dlOpen by remember { mutableStateOf(false) }
     var errMsg by remember { mutableStateOf("") }
     var errCode by remember { mutableStateOf("") }
     var retry by remember { mutableIntStateOf(0) }
@@ -553,9 +556,22 @@ fun PlayerBody(t: Title, ep: Episode?, eps: List<Episode>, nav: Nav) {
                     }
                 }
                 val dls = QUALITIES.filter { links.dl.containsKey(it.key) }
-                if (dls.isNotEmpty()) {
-                    item { Text("التحميل", fontWeight = FontWeight.Bold, fontSize = 20.sp) }
-                    val rec = dls.firstOrNull { it.key == "720" } ?: dls.filter { (it.key.toIntOrNull() ?: 0) <= 720 }.maxByOrNull { it.key.toIntOrNull() ?: 0 } ?: dls.first()
+                if (dls.isNotEmpty()) item(key = "dl_open") {
+                    GhostButton("تحميل", { dlOpen = true }, modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+    }
+    if (dlOpen) {
+        val dls = QUALITIES.filter { links.dl.containsKey(it.key) }
+        val rec = dls.firstOrNull { it.key == "720" } ?: dls.filter { (it.key.toIntOrNull() ?: 0) <= 720 }.maxByOrNull { it.key.toIntOrNull() ?: 0 } ?: dls.firstOrNull()
+        androidx.compose.ui.window.Dialog(onDismissRequest = { dlOpen = false }) {
+            LazyColumn(
+                Modifier.fillMaxWidth().heightIn(max = 520.dp).clip(RoundedCornerShape(20.dp)).background(C.Card),
+                contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item { Text("التحميل", fontWeight = FontWeight.Bold, fontSize = 20.sp) }
+                if (rec != null) {
                     val higher = dls.filter { (it.key.toIntOrNull() ?: 0) > (rec.key.toIntOrNull() ?: 0) }
                     val saver = dls.filter { it != rec && it !in higher }
                     item { Text("موصى به", color = C.Muted, fontSize = 13.sp) }

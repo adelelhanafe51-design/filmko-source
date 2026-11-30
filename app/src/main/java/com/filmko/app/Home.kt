@@ -145,10 +145,15 @@ fun HomeScreen(nav: Nav, startSel: Int = -1) {
                         Spacer(Modifier.width(6.dp))
                         Text("ناو", fontSize = 28.sp, fontWeight = FontWeight.Black, color = C.Green)
                         Spacer(Modifier.weight(1f))
-                        Icon(
-                            Icons.Default.Person, contentDescription = "ملفي", tint = Color(0xAAFFFFFF),
-                            modifier = Modifier.size(26.dp).clickable { profile = true }
-                        )
+                        val pctx = LocalContext.current
+                        val pph = remember { pctx.getSharedPreferences("profile", android.content.Context.MODE_PRIVATE) }
+                        val pphoto = pph.getString("photo", "").orEmpty()
+                        val pname = pph.getString("name", "").orEmpty()
+                        Box(Modifier.size(36.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable { nav.push(Screen.Account) }, contentAlignment = Alignment.Center) {
+                            if (pphoto.isNotBlank()) AvatarB64(pphoto, 36)
+                            else if (pname.isNotBlank()) Box(Modifier.fillMaxSize().background(Color(0xFF3A3326)), contentAlignment = Alignment.Center) { Text(pname.take(1), color = C.Green, fontWeight = FontWeight.Black, fontSize = 16.sp) }
+                            else Icon(Icons.Default.Person, contentDescription = "حسابي", tint = Color(0xAAFFFFFF), modifier = Modifier.size(26.dp))
+                        }
                     }
                     Spacer(Modifier.height(10.dp))
                     if (o.search) OutlinedTextField(

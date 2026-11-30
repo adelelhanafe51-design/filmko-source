@@ -206,7 +206,7 @@ fun ChatOverlay(nav: Nav, s: Screen, modifier: Modifier = Modifier) {
             .clickable { nav.push(Screen.Chat) }.padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("💬", fontSize = 18.sp)
+        Text("رد", fontSize = 13.sp, color = C.Muted)
         Spacer(Modifier.width(8.dp))
         Column(Modifier.widthIn(max = 260.dp)) {
             Text(Chat.NAME + if (un) " • رسالة جديدة" else "", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (un) C.Green else C.Soft)
@@ -276,7 +276,7 @@ fun ChatAdminTab() {
                     val txt = if (last == null) null else (last["t"] as? String) ?: k?.let { Chat.decrypt(it, last["e"] as? String ?: "", "$id|${last["id"]}") }
                     Column(Modifier.fillMaxWidth().background(C.Card, RoundedCornerShape(12.dp)).clickable { ChatAdmin.target.value = id }.padding(12.dp)) {
                         Text((GhStore.doc("users/$id").getString("model") ?: GhStore.doc("users/$id").getString("device") ?: "جهاز") + " • ${id.take(8)}", fontWeight = FontWeight.SemiBold)
-                        Text(txt ?: "🔒", color = C.Muted, fontSize = 12.sp, maxLines = 1)
+                        Text(txt ?: "مشفّرة", color = C.Muted, fontSize = 12.sp, maxLines = 1)
                     }
                 }
             }

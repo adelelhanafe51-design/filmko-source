@@ -69,7 +69,7 @@ fun ConnectHubScreen(onOpen: (String) -> Unit) {
                 onClick = { Hub.fullRepair(cloud = true) },
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("🛟 الإصلاح الشامل: فحص + إصلاح + نسخة سحابية") }
+            ) { Text("الإصلاح الشامل: فحص + إصلاح + نسخة سحابية") }
 
             Text("اختصارات سريعة", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
