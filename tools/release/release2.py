@@ -66,7 +66,7 @@ print("3 links verified")
 # 4 config LAST
 from tok import token
 t = token('/downloads/filmko-main service account key.json'); t = t[0] if isinstance(t, tuple) else t
-f = {"latestCode": {"integerValue": str(a.code)}, "latestName": {"stringValue": a.name}, "important": {"booleanValue": bool(a.important)},
+f = {"latestCode": {"integerValue": str(a.code)}, "latestName": {"stringValue": a.name}, "important": {"booleanValue": bool(a.important)}, "minCode": {"integerValue": str(a.code)},
      "notesAr": {"stringValue": a.notes}, "apkSha256": {"stringValue": sha}, "apkSize": {"integerValue": str(size)}, "certSha256": {"stringValue": PIN}, "apkUrl": {"stringValue": LINKS[0]}}
 q = "&".join("updateMask.fieldPaths=" + k for k in f)
 r = urllib.request.Request("https://firestore.googleapis.com/v1/projects/filmko-main/databases/(default)/documents/config/app?" + q, json.dumps({"fields": f}).encode(), {"Authorization": "Bearer " + t, "Content-Type": "application/json"}, method="PATCH")

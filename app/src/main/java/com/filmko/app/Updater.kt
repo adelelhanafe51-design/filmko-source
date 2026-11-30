@@ -125,7 +125,7 @@ object Updater {
         // إشارة تنظيف عن بُعد: config/app.cleanupJobsAt (وقت بالمللي ثانية). بتتطبق مرة لكل قيمة جديدة
         val cu = num(cfg, "cleanupJobsAt")
         if (cu > p().getLong("cleanup_done", 0L)) { try { AutoPilot.pruneDead() } catch (_: Throwable) {}; p().edit().putLong("cleanup_done", cu).apply() }
-        if (cfg["important"] != true || code <= cur) {
+        if ((cfg["important"] != true && num(cfg, "minCode") <= cur) || code <= cur) {
             if (ready.value != null || needData.value != null) { ready.value = null; needData.value = null }
             if (code <= cur) clean(ctx, null)
             return
@@ -235,14 +235,16 @@ fun UpdateHost(onHome: Boolean) {
     val cfg by Repo.appCfg.collectAsState()
     var armed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(Updater.OPEN_DELAY_MS); armed = true }
-    LaunchedEffect(armed, cfg) { if (armed) Updater.check(ctx, cfg) }
+    LaunchedEffect(armed, cfg) { if (armed || ((cfg["minCode"] as? Number)?.toInt() ?: 0) > Updater.installedCode(ctx)) Updater.check(ctx, cfg) }
     val rd by Updater.ready.collectAsState()
     val nd by Updater.needData.collectAsState()
     val allow by Updater.needAllow.collectAsState()
     var hidden by remember { mutableStateOf(false) }
     val code = rd?.code ?: nd?.code ?: return
-    if (!armed || !onHome || hidden || !Updater.canShow(code) || Repo.isAdmin.value) return
-    Dialog(onDismissRequest = { Updater.later(code); hidden = true }) {
+    // حد أدنى إجباري: لو النسخة المثبّتة أقدم من minCode، الشاشة بتطلع من أي صفحة وما فيهاش «لاحقًا»
+    val force = (((cfg["minCode"] as? Number)?.toInt() ?: 0) > Updater.installedCode(ctx))
+    if (!force && (!armed || !onHome || hidden || !Updater.canShow(code)) || Repo.isAdmin.value) return
+    Dialog(onDismissRequest = { if (!force) { Updater.later(code); hidden = true } }, properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = !force, dismissOnClickOutside = !force)) {
         (LocalView.current.parent as? DialogWindowProvider)?.window?.let { w -> w.setGravity(Gravity.BOTTOM); w.setDimAmount(0.45f) }
         Column(
             Modifier.fillMaxWidth().background(C.Card, RoundedCornerShape(22.dp)).padding(20.dp),
@@ -263,7 +265,8 @@ fun UpdateHost(onHome: Boolean) {
                 Text("هيتحمّل تلقائيًا لما تكون على واي فاي. لو عايز دلوقتي بالبيانات (حوالي $mb ميجا):", color = C.Muted, fontSize = 12.sp)
                 Button(onClick = { Updater.allowDataOnce(ctx); hidden = true }, modifier = Modifier.fillMaxWidth().height(48.dp), colors = ButtonDefaults.buttonColors()) { Text("حمّل بالبيانات") }
             }
-            TextButton(onClick = { Updater.later(code); hidden = true }, modifier = Modifier.fillMaxWidth()) { Text("لاحقًا", color = C.Muted) }
+            if (force) Text("لازم تحدّث التطبيق عشان تكمّل.", color = C.Muted, fontSize = 12.sp)
+            else TextButton(onClick = { Updater.later(code); hidden = true }, modifier = Modifier.fillMaxWidth()) { Text("لاحقًا", color = C.Muted) }
         }
     }
 }
