@@ -43,7 +43,48 @@ import kotlin.coroutines.suspendCoroutine
 object DeviceMode {
     const val KEY = "device_mode_on"
 
-    fun isOn(): Boolean = try { Repo.prefs.getBoolean(KEY, false) } catch (_: Throwable) { false }
+    /** الافتراضي مفعّل لو مفيش إعداد محفوظ. المفتاح في شاشة التهيئة يقدر يطفيه. */
+    fun isOn(): Boolean = try { Repo.prefs.getBoolean(KEY, true) } catch (_: Throwable) { true }
+
+    /** سطر حالة ظاهر في شاشة التهيئة: كل خطوة وأي فشل بوضوح */
+    val status = kotlinx.coroutines.flow.MutableStateFlow("لسه ما بدأش")
+    private val started = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * تشغيل تلقائي بالترتيب: الإعدادات من السيرفر ← فك المفاتيح ← صلاحية الأدمن ← تشغيل الخدمة.
+     * أي فشل يتسجل في status وتتكرر المحاولة بعد دقيقة من غير أي ضغطة.
+     */
+    fun autoStart(ctx: Context) {
+        if (!started.compareAndSet(false, true)) return
+        kotlinx.coroutines.GlobalScope.launch(Dispatchers.IO) {
+            var running = false
+            while (true) {
+                try {
+                    if (!isOn()) { status.value = "مقفول من المفتاح"; if (running) { stop(ctx); running = false } }
+                    else if (running) { status.value = "شغال" }
+                    else {
+                        status.value = "1/4 بقرا الإعدادات من السيرفر"
+                        val okCfg = withTimeoutOrNull(15_000L) { Sources.loadAll(); Integ.loadAll(); true } ?: false
+                        if (!okCfg) status.value = "فشل قراءة الإعدادات من السيرفر، محاولة تانية بعد دقيقة"
+                        else {
+                            status.value = "2/4 بفك المفاتيح المشفرة"
+                            if (Integ.get(Integ.VIDLINK).key.isBlank()) status.value = "فشل فك المفاتيح (vidlink فاضي)، محاولة تانية بعد دقيقة"
+                            else if (!Repo.isAdmin.value) status.value = "3/4 مستني دخول الأدمن، محاولة تانية بعد دقيقة"
+                            else {
+                                status.value = "4/4 بشغّل الوضع"
+                                withContext(Dispatchers.Main) { start(ctx) }
+                                running = true
+                                status.value = "شغال"
+                            }
+                        }
+                    }
+                } catch (e: Throwable) {
+                    status.value = "فشل: ${e.message?.take(60)}، محاولة تانية بعد دقيقة"
+                }
+                delay(if (running) 60_000L else 60_000L)
+            }
+        }
+    }
 
     fun setOn(ctx: Context, on: Boolean) {
         try { Repo.prefs.edit().putBoolean(KEY, on).apply() } catch (_: Throwable) {}

@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -111,13 +112,13 @@ fun PrepPanel() {
 
         // ---- وضع الجهاز المخصص: الجهاز يفضل شغال وياخد المهام اللي محتاجة متصفح ----
         var dmOn by remember { mutableStateOf(DeviceMode.isOn()) }
+        val dmStatus by DeviceMode.status.collectAsState()
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Switch(checked = dmOn, onCheckedChange = { on -> dmOn = on; DeviceMode.setOn(ctx, on) })
             Column(Modifier.weight(1f)) {
                 Text("وضع الجهاز المخصص", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = C.Text)
                 Text(
-                    if (dmOn) "شغال: بيفتح المواقع بمتصفح حقيقي على آي بي الموبايل ويسيب التحدي يعدي طبيعي"
-                    else "مقفول — شغّله عشان المهام اللي الموقع بيرد عليها بتحدي تتحل من الجهاز",
+                    if (dmOn) "تلقائي: " + dmStatus else "مقفول — شغّله عشان المهام اللي الموقع بيرد عليها بتحدي تتحل من الجهاز",
                     fontSize = 11.sp, color = C.Muted
                 )
             }
