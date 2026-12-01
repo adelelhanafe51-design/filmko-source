@@ -8,33 +8,50 @@ async function sha1hex(s) {
 }
 function b64url(b) { return btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
 function b64urlDec(s) { s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "="; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); }
-// caller must prove they are a signed-in app user (anonymous Firebase Auth); verified with Google's public certs, no service account needed
-async function validUser(env, t) {
-  try {
-    const [h, p, sig] = (t || "").split(".");
-    if (!h || !p || !sig) return false;
-    const head = JSON.parse(new TextDecoder().decode(b64urlDec(h)));
-    let jwks = JSON.parse((await env.STATE.get("gjwks")) || "null");
-    if (!jwks) {
-      const r = await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
-      jwks = (await r.json()).keys || [];
-      await env.STATE.put("gjwks", JSON.stringify(jwks), { expirationTtl: 3000 });
-    }
-    let jwk = jwks.find(k => k.kid === head.kid);
-    if (!jwk) { // key rotated: drop cache and refetch once
-      const r = await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
-      jwks = (await r.json()).keys || [];
-      await env.STATE.put("gjwks", JSON.stringify(jwks), { expirationTtl: 3000 });
-      jwk = jwks.find(k => k.kid === head.kid); if (!jwk) return false;
-    }
-    const key = await crypto.subtle.importKey("jwk", { kty: jwk.kty, n: jwk.n, e: jwk.e, alg: "RS256", ext: true }, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
-    const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64urlDec(sig), new TextEncoder().encode(h + "." + p));
-    if (!ok) return false;
-    const claims = JSON.parse(new TextDecoder().decode(b64urlDec(p)));
-    const now = Math.floor(Date.now() / 1000);
-    return claims.aud === "filmko-main" && claims.iss === "https://securetoken.google.com/filmko-main" && claims.exp > now;
-  } catch { return false; }
+// ---- app-user check: verify a Firebase ID token against Google's public JWKS ----
+// The key set is cached in memory per isolate with a TTL. Authentication never reads KV: a stale,
+// missing or malformed KV value must not be able to turn into a permanent 401. If the verifier
+// itself is unavailable we throw, and the caller answers 502 with a reason. 401 means one thing only:
+// this token is not a valid, unexpired app user token.
+const JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
+const JWKS_TTL = 10 * 60 * 1000;
+let JWKS = { at: 0, keys: [] };
+async function jwks(force) {
+  const now = Date.now();
+  if (!force && JWKS.keys.length && now - JWKS.at < JWKS_TTL) return JWKS.keys;
+  const r = await fetch(JWKS_URL, { cf: { cacheTtl: 600, cacheEverything: true } });
+  if (!r.ok) throw new Error("jwks HTTP " + r.status);
+  const j = await r.json().catch(() => null);
+  if (!j || !Array.isArray(j.keys) || j.keys.length === 0) throw new Error("jwks empty");
+  JWKS = { at: now, keys: j.keys };
+  return JWKS.keys;
 }
+async function verifySig(keys, h, p, sig) {
+  let head;
+  try { head = JSON.parse(new TextDecoder().decode(b64urlDec(h))); } catch { return "bad"; }
+  const jwk = keys.find(k => k.kid === head.kid);
+  if (!jwk) return "nokid";
+  const key = await crypto.subtle.importKey("jwk", { kty: jwk.kty, n: jwk.n, e: jwk.e, alg: "RS256", ext: true }, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+  const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64urlDec(sig), new TextEncoder().encode(h + "." + p));
+  return ok ? "ok" : "bad";
+}
+// "ok" | "bad". Throws only when the verifier itself cannot run.
+async function checkUser(t) {
+  const [h, p, sig] = (t || "").split(".");
+  if (!h || !p || !sig) return "bad";
+  let v = await verifySig(await jwks(false), h, p, sig);
+  if (v === "nokid") v = await verifySig(await jwks(true), h, p, sig); // key rotation: refetch once
+  if (v !== "ok") return "bad";
+  let c;
+  try { c = JSON.parse(new TextDecoder().decode(b64urlDec(p))); } catch { return "bad"; }
+  const now = Math.floor(Date.now() / 1000);
+  if (c.aud !== "filmko-main" || c.iss !== "https://securetoken.google.com/filmko-main" || !(c.exp > now)) return "bad";
+  return "ok";
+}
+function deny(reason, status) {
+  return new Response(JSON.stringify({ error: reason }), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+}
+
 async function resolveRef(env, ref) {
   if (ref.startsWith("tg://")) {
     const fid = ref.split("/").pop();
@@ -111,7 +128,10 @@ export default {
       const ref = u.searchParams.get("ref") || "";
       try {
         if (!(ref.startsWith("tg://") || ref.startsWith("kd://") || ref.startsWith("mf://"))) return new Response("bad ref", { status: 400 });
-        if (!(await validUser(env, u.searchParams.get("t")))) return new Response("unauthorized", { status: 401 });
+        let who;
+        try { who = await checkUser(u.searchParams.get("t")); }
+        catch (e) { return deny("verifier_unavailable: " + String((e && e.message) || e), 502); }
+        if (who !== "ok") return new Response("unauthorized", { status: 401 });
         const direct = await resolveRef(env, ref);
         return direct ? Response.redirect(direct, 302) : new Response("resolve failed", { status: 502 });
       } catch { return new Response("resolve error", { status: 502 }); }
