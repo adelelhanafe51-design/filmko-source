@@ -307,8 +307,19 @@ return t+'||'+b+'||'+ua;}catch(e){return 'ERR||'+(e&&e.message?e.message:'')+'||
                 target = target.replace(" ", "%2B")
                 d("فيه مسافات في الرابط — رجّعت الـ+ كـ%2B: " + target.take(300))
             }
+            // قاعدة الـloadon: الـbase64 لازم يوصل سليم — + مش مسافة، وpadding كامل
+            if (target.contains("/loadon/?link=")) {
+                val pre = target.substringBefore("/loadon/?link=") + "/loadon/?link="
+                val tail0 = target.substringAfter("/loadon/?link=")
+                val b = tail0.substringBefore("&").replace(" ", "+").trim()
+                val rest = if (tail0.contains("&")) "&" + tail0.substringAfter("&") else ""
+                val pad = if (b.length % 4 == 0) b else b + "=".repeat(4 - b.length % 4)
+                val fixed = pre + pad + rest
+                if (fixed != target) { d("تصليح قاعدة الـloadon: + بدل المسافة وpadding — " + fixed.take(300)); target = fixed }
+                else d("قاعدة الـloadon سليمة (طول " + b.length + "، padding كامل)")
+            }
             showUrl(target)
-            d("المطلوب: " + target.take(200))
+            d("المطلوب: " + target.take(300))
             if (refUrl.isNotBlank() && refUrl != target) {
                 stage = 0
                 d("الصفحة اللي قبل البوابة هتفتح الأول: " + refUrl.take(160))

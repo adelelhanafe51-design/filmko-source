@@ -135,6 +135,8 @@ class WebSession(ctx: Context) {
     @Volatile var gateRef: String? = null
     /** آخر /watching/?token= عدّت في الجلسة — بيتحفظ للمهمة عشان المرة الجاية تبدأ منه على طول */
     @Volatile var tokenUrl: String? = null
+    /** الرابط اللي البوابة اتفتحت بيه (loadon/?link=) — هو اللي يتحفظ، مش الصفحة اللي وقفت عليها */
+    @Volatile var gateEntryUrl: String? = null
     /** الموقع طلب تحقق بشري: بننبّه المستخدم يعمله بنفسه في نفس الجلسة */
     var onNeedUser: ((String) -> Unit)? = null
 
@@ -507,6 +509,8 @@ return out.join('\n');})()"""
     suspend fun gateFlow(pageUrl: String, maxMs: Long = 120_000): Out {
         t0 = System.currentTimeMillis()
         steps.clear()
+        gateEntryUrl = pageUrl
+        note("رابط البوابة الكامل: " + pageUrl.take(400))
         note("بداية على " + pageUrl.take(90))
         // تسخين الجلسة: الموقع بيرجّع اللينك العميق للرئيسية لو الجلسة عمرها ما فتحت الموقع نفسه.
         // بنفتح الجذر الأول ونستنى شوية، وبعدين نروح للّينك العميق — زي أي زائر عادي.

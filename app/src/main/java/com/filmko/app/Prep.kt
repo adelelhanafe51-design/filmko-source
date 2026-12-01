@@ -379,7 +379,7 @@ fun PrepPanel() {
                                         for (x in ses.steps) log.add(x); ses.steps.clear()
                                         if (gateDbg.isEmpty() && !ses.gateHtml.isNullOrBlank()) {
                                             gateDbg = DeviceHunt.capHtml(ses.gateHtml)
-                                            gateUrl = ses.gateUrl.orEmpty()
+                                            gateUrl = ses.gateEntryUrl.orEmpty().ifBlank { ses.gateUrl.orEmpty() }
                                             log.add("صفحة البوابة اتحفظت: " + gateDbg.length + " حرف على " + gateUrl.take(80))
                                         }
                                         DeviceHunt.GateResult(g.links, ses.gateHtml.orEmpty(), ses.gateUrl.orEmpty())
@@ -774,7 +774,13 @@ fun PrepPanel() {
                 val needsHuman = st == "needs-session" || nbSite.isNotBlank() ||
                     (st == "searching" && (logTxt.contains("كابتشا") || logTxt.contains("ممريرة بشرية") || logTxt.contains("تمريرة بشرية")))
                 val openUrl = gateU.ifBlank { searchU }.ifBlank { if (nbSite.isNotBlank()) "https://$nbSite/" else "" }
-                if (needsHuman && openUrl.isNotBlank()) {
+                // البوابة بتشتغل بس من رابط loadon/?link= اللي زرار صفحة الفيلم بينتجه.
+                // أي رابط قديم شكله blog-post.html مجرد بيتمسح ومش بيتعرض (مش بيفتح ولا في Chrome).
+                val okGate = openUrl.contains("/loadon/?link=")
+                if (needsHuman && openUrl.isNotBlank() && !okGate) {
+                    Text("رابط البوابة القديم (blog-post) اتشال — الدورة الجاية بتجيب رابط loadon الجديد", fontSize = 11.sp, color = C.Muted)
+                }
+                if (needsHuman && openUrl.isNotBlank() && okGate) {
                     BrandButton("افتح الصفحة وأنا أعدّي التحقق", {
                         try {
                             val refU = (j["gateRef"] as? String).orEmpty()

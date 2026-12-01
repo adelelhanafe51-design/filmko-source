@@ -57,6 +57,8 @@ object DeviceHunt {
     private val INPRX by lazy { Regex("""<input[^>]+name=["'](q|s|search|query|keyword|keys)["']""", RegexOption.IGNORE_CASE) }
     // رابط البوابة اللي على صفحة العنوان: loadon/?link=<base64> وبيفك لرابط /watching/
     private val LOADONRX by lazy { Regex("""freex2line\.online/loadon/\?link=([^"'<>\s&]+)""", RegexOption.IGNORE_CASE) }
+    // نفس الرابط بس مطلق (بالهوست كامل) — ده اللي بيتفتح بالحرف زي ما الزرار بينتجه
+    private val LOADONABS by lazy { Regex("""https?://[^\s"'<>]*?freex2line\.online/loadon/\?link=[^\s"'<>&]+""", RegexOption.IGNORE_CASE) }
     // مدخل سيرفر jetload: jetload.top/Jetloadon4/?link=<base64> — الباراميتر بيفك لرابط mp4 مباشر على CDN
     private val JETRX by lazy { Regex("""https?://[A-Za-z0-9.-]*jetload\.[a-z]{2,6}/[^\s"'<>]*?[?&]link=([A-Za-z0-9_\-=%]+)""", RegexOption.IGNORE_CASE) }
     private val JETANY by lazy { Regex("""https?://[A-Za-z0-9.-]*jetload\.[a-z]{2,6}/[^\s"'<>\\]+""", RegexOption.IGNORE_CASE) }
@@ -524,11 +526,16 @@ object DeviceHunt {
 
     /** رابط البوابة: loadon?link=<base64> في صفحة العنوان بيتفك لرابط /watching/ */
     fun gateEntry(html: String, pageUrl: String): String {
+        // البوابة بتشتغل من رابط loadon/?link=<base64> اللي زرار «شاهد وحمل الان» بينتجه،
+        // مش من فك الـbase64 وفتح /watching/ على طول: الفتح المباشر بيرجّع صفحة المقال
+        // المجردة (blog-post.html) ومبيوصلش لزرار التحميل — حتى في Chrome.
+        val abs = LOADONABS.find(html)?.value?.replace("&amp;", "&")?.trim()
+        if (!abs.isNullOrBlank()) return abs
         val m = LOADONRX.find(html) ?: return pageUrl
-        val raw = m.groupValues[1].replace("&amp;", "&")
-        val dec = try { URLDecoder.decode(raw, "UTF-8") } catch (_: Throwable) { raw }
-        val out = b64http(dec).ifBlank { b64http(raw) }
-        return if (out.startsWith("http")) out else pageUrl
+        val raw = m.groupValues[1].replace("&amp;", "&").trim()
+        if (raw.isBlank()) return pageUrl
+        val host = try { java.net.URI(pageUrl).let { (it.scheme ?: "https") + "://" + (it.host ?: "rm.freex2line.online") } } catch (_: Throwable) { "https://rm.freex2line.online" }
+        return host + "/loadon/?link=" + raw
     }
 
     private fun anchors(pageUrl: String, html: String): List<Pair<String, String>> {
@@ -681,7 +688,7 @@ object DeviceHunt {
             val g = c.gate
             if (g != null) {
                 val gurl = gateEntry(page.html, page.url)
-                if (gurl != page.url) c.log.add("رابط البوابة من loadon: " + gurl.take(90))
+                if (gurl != page.url) c.log.add("رابط البوابة (loadon) بالحرف: " + gurl.take(400))
                 delay(900)   // وقفة قبل البوابة
                 c.log.add("بمشي مسار البوابة على ${gurl.take(60)}")
                 val gr = try { g(gurl) } catch (t: Throwable) { c.log.add("البوابة فشلت: ${t.message?.take(50)}"); GateResult(emptyList()) }
