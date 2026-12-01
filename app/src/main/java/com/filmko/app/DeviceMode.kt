@@ -1,0 +1,225 @@
+package com.filmko.app
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.google.firebase.firestore.FieldValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
+
+/**
+ * وضع الجهاز المخصص: الجهاز يفضل شغال وياخد مهام التهيئة اللي محتاجة متصفح.
+ * بيفتح صفحة الموقع في WebView حقيقي (محرك كروم اللي على الموبايل، نفس آي بي الجهاز)،
+ * بيسيب تحدي الحماية يعدي طبيعي بالـJS، وبعدين يدّي HTML النهائي لنفس محللات DeviceHunt.
+ * ممنوع أي تخطي: كابتشا أو تحدي بشري = يتسجل ونقف على المهمة دي.
+ */
+object DeviceMode {
+    const val KEY = "device_mode_on"
+
+    fun isOn(): Boolean = try { Repo.prefs.getBoolean(KEY, false) } catch (_: Throwable) { false }
+
+    fun setOn(ctx: Context, on: Boolean) {
+        try { Repo.prefs.edit().putBoolean(KEY, on).apply() } catch (_: Throwable) {}
+        if (on) start(ctx) else stop(ctx)
+    }
+
+    fun start(ctx: Context) {
+        try { ContextCompat.startForegroundService(ctx, Intent(ctx, DeviceModeService::class.java)) } catch (_: Throwable) {}
+    }
+
+    fun stop(ctx: Context) {
+        try { ctx.stopService(Intent(ctx, DeviceModeService::class.java)) } catch (_: Throwable) {}
+    }
+}
+
+/** عرض صفحة في WebView حقيقي وترجيع HTML بعد ما تستقر. واحد في المرة عشان الذاكرة. */
+object WebRender {
+    data class Out(val html: String?, val challenged: Boolean, val captcha: Boolean)
+
+    private val CHALLENGE = listOf(
+        "just a moment", "cf-chl", "challenge-platform", "attention required",
+        "verify you are human", "checking your browser", "ddos protection"
+    )
+    private val CAPTCHA = listOf("g-recaptcha", "hcaptcha.com", "cf-turnstile", "recaptcha/api", "captcha-container")
+
+    private val lock = Mutex()
+
+    suspend fun render(ctx: Context, url: String, settleMs: Long = 7000, maxMs: Long = 30000): Out = lock.withLock {
+        withContext(Dispatchers.Main) {
+            suspendCoroutine<Out> { cont ->
+                val app = ctx.applicationContext
+                val wv = try { WebView(app) } catch (_: Throwable) { null }
+                if (wv == null) { cont.resume(Out(null, false, false)); return@suspendCoroutine }
+                var done = false
+                val finish: (Out) -> Unit = { o ->
+                    if (!done) {
+                        done = true
+                        try { wv.stopLoading() } catch (_: Throwable) {}
+                        try { wv.loadUrl("about:blank") } catch (_: Throwable) {}
+                        try { wv.destroy() } catch (_: Throwable) {}
+                        cont.resume(o)
+                    }
+                }
+                try {
+                    val s = wv.settings
+                    s.javaScriptEnabled = true
+                    s.domStorageEnabled = true
+                    s.loadsImagesAutomatically = false
+                    s.blockNetworkImage = true
+                    wv.webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView?, u: String?) {
+                            Handler(Looper.getMainLooper()).postDelayed({ grab(wv, finish) }, settleMs)
+                        }
+                        override fun onReceivedError(view: WebView?, r: WebResourceRequest?, e: WebResourceError?) {}
+                    }
+                    Handler(Looper.getMainLooper()).postDelayed({ finish(Out(null, false, false)) }, maxMs)
+                    wv.loadUrl(url)
+                } catch (_: Throwable) { finish(Out(null, false, false)) }
+            }
+        }
+    }
+
+    private fun grab(wv: WebView, done: (Out) -> Unit) {
+        try {
+            wv.evaluateJavascript("(function(){try{return document.documentElement.outerHTML}catch(e){return ''}})()") { raw ->
+                val html = decodeJs(raw)
+                val low = html.take(120000).lowercase()
+                val ch = CHALLENGE.any { it in low }
+                val cap = CAPTCHA.any { it in low }
+                done(Out(if (ch || cap) null else html, ch, cap))
+            }
+        } catch (_: Throwable) { done(Out(null, false, false)) }
+    }
+
+    private fun decodeJs(raw: String?): String {
+        if (raw.isNullOrBlank() || raw == "null") return ""
+        return try { org.json.JSONTokener(raw).nextValue() as? String ?: "" } catch (_: Throwable) { "" }
+    }
+}
+
+class DeviceModeService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val busy = AtomicBoolean(false)
+    private val CH = "device_mode"
+    private val FG_ID = 4407
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun channel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.createNotificationChannel(NotificationChannel(CH, "وضع الجهاز المخصص", NotificationManager.IMPORTANCE_LOW))
+        }
+    }
+
+    private fun note(text: String): Notification = NotificationCompat.Builder(this, CH)
+        .setSmallIcon(android.R.drawable.stat_notify_sync)
+        .setContentTitle("وضع الجهاز المخصص")
+        .setContentText(text)
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .build()
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        channel()
+        val n = note("شغال — مستني مهام محتاجة متصفح")
+        if (Build.VERSION.SDK_INT >= 29) startForeground(FG_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        else startForeground(FG_ID, n)
+        scope.launch { loop() }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        try { scope.cancel() } catch (_: Throwable) {}
+        super.onDestroy()
+    }
+
+    private suspend fun loop() {
+        while (scope.isActive) {
+            try { tick() } catch (_: Throwable) {}
+            delay(20_000)
+        }
+    }
+
+    private fun nm(): NotificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+    private suspend fun tick() {
+        if (!busy.compareAndSet(false, true)) return
+        try {
+            val qs = Repo.db.collection("prepjobs").whereEqualTo("state", "searching").get().await()
+            for (d in qs.documents) {
+                val site = (d.getString("needsBrowser") ?: "").trim()
+                if (site.isBlank()) continue
+                val names = listOfNotNull(d.getString("name"), d.getString("title"), d.getString("otitle"), d.getString("atitle"))
+                    .map { it.trim() }.filter { it.isNotBlank() }.distinct()
+                if (names.isEmpty()) continue
+                try { nm().notify(FG_ID, note("بيدور: ${names.first().take(30)}")) } catch (_: Throwable) {}
+                val log = mutableListOf<String>()
+                DeviceHunt.renderer = { url: String ->
+                    val r = WebRender.render(this@DeviceModeService, url)
+                    when {
+                        r.captcha -> { log.add("كابتشا على $url — محتاج تدخل، وقفت"); null }
+                        r.challenged -> { log.add("تحدي حماية على $url — لسه واقف"); null }
+                        else -> r.html
+                    }
+                }
+                val found = try {
+                    withTimeoutOrNull(180_000) {
+                        DeviceHunt.hunt(names, d.getString("kind") ?: "", listOf(site to ""), log)
+                    }
+                } finally {
+                    DeviceHunt.renderer = null
+                }
+                if (found.isNullOrEmpty()) {
+                    try { d.reference.update(mapOf("log" to log.takeLast(20))).await() } catch (_: Throwable) {}
+                    continue
+                }
+                val verified = try { DeviceHunt.verifyOnDevice(found, log) } catch (_: Throwable) { emptyList() }
+                if (verified.isEmpty()) {
+                    try {
+                        d.reference.update(mapOf("log" to (log.takeLast(19) + "لاقى ${found.size} لينك بس ولا واحد رد من الجهاز"))).await()
+                    } catch (_: Throwable) {}
+                    continue
+                }
+                try {
+                    d.reference.update(mapOf(
+                        "state" to "found",
+                        "links" to verified.take(1000).map { mapOf("u" to it.u, "q" to it.q, "s" to it.s, "e" to it.e) },
+                        "dv" to true,
+                        "needsBrowser" to FieldValue.delete(),
+                        "log" to log.takeLast(20),
+                        "foundAt" to System.currentTimeMillis(),
+                    )).await()
+                    try { nm().notify(FG_ID, note("لاقى ${verified.size} لينك لـ${names.first().take(24)}")) } catch (_: Throwable) {}
+                } catch (_: Throwable) {}
+            }
+        } finally { busy.set(false) }
+    }
+}

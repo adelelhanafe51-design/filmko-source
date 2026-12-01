@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -107,6 +108,20 @@ fun PrepPanel() {
     }
 
     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+
+        // ---- وضع الجهاز المخصص: الجهاز يفضل شغال وياخد المهام اللي محتاجة متصفح ----
+        var dmOn by remember { mutableStateOf(DeviceMode.isOn()) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Switch(checked = dmOn, onCheckedChange = { on -> dmOn = on; DeviceMode.setOn(ctx, on) })
+            Column(Modifier.weight(1f)) {
+                Text("وضع الجهاز المخصص", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = C.Text)
+                Text(
+                    if (dmOn) "شغال: بيفتح المواقع بمتصفح حقيقي على آي بي الموبايل ويسيب التحدي يعدي طبيعي"
+                    else "مقفول — شغّله عشان المهام اللي الموقع بيرد عليها بتحدي تتحل من الجهاز",
+                    fontSize = 11.sp, color = C.Muted
+                )
+            }
+        }
 
         // ---- مواقع المصادر ----
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

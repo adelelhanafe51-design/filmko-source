@@ -66,7 +66,8 @@ object FlkAdmin {
         val d = withTimeoutOrNull(20_000L) {
             Repo.db.collection("secrets").document(Integ.ENC).get(Source.SERVER).await()
         }
-        d != null && d.exists() && d.getString("key") == priv
+        if (d == null || !d.exists()) false
+        else Seal.open("secrets/${Integ.ENC}", d.data ?: emptyMap())["key"] == priv
     } catch (e: Exception) {
         false
     }

@@ -86,7 +86,7 @@ object Sources {
                     Repo.db.collection("secrets").document(docName(svc)).get().await()
                 }
                 if (d != null && d.exists()) {
-                    val data = d.data ?: emptyMap()
+                    val data = Seal.open("secrets/${docName(svc)}", d.data ?: emptyMap())
                     val list = (data["items"] as? List<*>).orEmpty().mapNotNull { parseSrc(it as? Map<*, *>) }
                     val rot = ((data["rotateEvery"] as? Number)?.toInt() ?: 1).coerceIn(1, 2)
                     val cnt = (data["counter"] as? Number)?.toInt() ?: 0
@@ -139,8 +139,11 @@ object Sources {
             "rotateEvery" to c.rotateEvery,
             "counter" to c.counter
         )
+        // ختم المستند: التوكنات ما تتخزنش نص عادي. القارئ Seal.open بيقبل المختوم والنص العادي مع بعض
+        val blob = Seal.seal("secrets/${docName(svc)}", data)
+        val body: Map<String, Any> = if (blob != null) mapOf("_c" to blob) else data
         withTimeoutOrNull(15_000L) {
-            Repo.db.collection("secrets").document(docName(svc)).set(data).await()
+            Repo.db.collection("secrets").document(docName(svc)).set(body).await()
         }
     }
 

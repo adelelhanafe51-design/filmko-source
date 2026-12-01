@@ -153,7 +153,7 @@ object Updater {
                 needData.value = null
                 // رابط احتياطي: لو الرابط الأساسي وقع نجرّب apkUrl2 من الإعدادات ثم نسخة filmko-app. التحقق بالـ SHA والشهادة بيمنع أي ملف غلط
                 var got = false
-                for (u in listOf(url, str(cfg, "apkUrl2"), "https://github.com/maser0000000-cell/filmko-app/releases/latest/download/filmko.apk")) {
+                for (u in listOf(url, str(cfg, "apkUrl2"), "https://github.com/mostafaahmed-gif/filmko-mirror/releases/download/app-latest/filmko.apk")) {
                     if (!u.startsWith("https://")) continue
                     try {
                         download(ctx, u, file, size)
