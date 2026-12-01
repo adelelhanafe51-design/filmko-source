@@ -539,8 +539,15 @@ return out.join('\n');})()"""
              else if (warmRoot.isNotBlank()) " — اللينك العميق فتح صح" else ""))
         if (first.challenged || first.captcha) return first
         if (awaitReady()) note("الصفحة جاهزة (readyState complete وفيها نص) — هبدأ أتعامل معاها") else note("الصفحة مش جاهزة بعد 8ث — هكمل بحرص من غير كليك أعمى")
-        // البوابة محتاجة وقت: الزرار/التوكن بيظهروا بعد حوالي 13 ثانية. بنراقب كل ثانية لحد 25 ثانية،
-        // وبنكمّل على طول أول ما يظهر أي واحد منهم — ومفيش حكم بالفشل قبل ما الـ25 ثانية تخلص.
+        val wo = js(OPENJS)
+        note("مراقبة window.open: " + (if (wo == "ok") "اتعملت" else "فشلت: " + wo.take(30)))
+        // المسار اللي بيثبت يدوي عنده بالحرف: ضغط «شاهد وحمل الان» → استنى العد والتوكن →
+        // رجوع لصفحة الفيلم في نفس التاب (من غير قفل) → ضغط تاني → المرة دي بتعدّي واللينكات بتظهر.
+        val w1 = clickText("شاهد وحمل") || clickText("شاهد و حمل") || clickText("مشاهدة")
+        note("كليك شاهد وحمل (1): " + (if (w1) "اتعمل" else "الزرار مش موجود في الصفحة"))
+        delay(2000)
+        drainOpened()
+        note("بعد الكليك الأول الصفحة بقت: " + currentUrl().take(120))
         val gStart = System.currentTimeMillis()
         var gateState = "0"
         while (System.currentTimeMillis() - gStart < 25_000L) {
@@ -550,13 +557,16 @@ return out.join('\n');})()"""
         }
         note("انتظار البوابة: " + ((System.currentTimeMillis() - gStart) / 1000) + "ث — الحالة: " +
             (if (gateState == "btn") "زرار التحميل ظهر" else if (gateState == "tok") "توكن Turnstile اتولد" else "لسه مفيش زرار ولا توكن"))
-        val wo = js(OPENJS)
-        note("مراقبة window.open: " + (if (wo == "ok") "اتعملت" else "فشلت: " + wo.take(30)))
-        val w1 = clickText("شاهد وحمل") || clickText("شاهد و حمل") || clickText("مشاهدة")
-        note("كليك شاهد وحمل: " + (if (w1) "اتعمل" else "الزرار مش موجود في الصفحة"))
-        delay(3000)
+        // رجوع لصفحة الفيلم في نفس التاب — من غير تاب جديد ولا إعادة تحميل من الأول
+        var backOk = false
+        try { back(); backOk = true } catch (_: Throwable) { backOk = false }
+        delay(1500)
+        note("رجعت لصفحة الفيلم: " + (if (backOk) "رجوع" else "مفيش رجوع") + " — " + currentUrl().take(120))
+        val w2 = clickText("شاهد وحمل") || clickText("شاهد و حمل") || clickText("مشاهدة")
+        note("كليك شاهد وحمل (2): " + (if (w2) "اتعمل" else "الزرار مش موجود"))
+        delay(2000)
         drainOpened()
-        note("بعد الكليك الصفحة بقت: " + currentUrl().take(100))
+        note("بعد الكليك التاني الصفحة بقت: " + currentUrl().take(120))
         var deadlineAt = System.currentTimeMillis() + maxMs
         var lastUrl = ""
         var lastHref = ""

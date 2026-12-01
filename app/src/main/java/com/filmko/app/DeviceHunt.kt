@@ -691,7 +691,9 @@ object DeviceHunt {
                 if (gurl != page.url) c.log.add("رابط البوابة (loadon) بالحرف: " + gurl.take(400))
                 delay(900)   // وقفة قبل البوابة
                 c.log.add("بمشي مسار البوابة على ${gurl.take(60)}")
-                val gr = try { g(gurl) } catch (t: Throwable) { c.log.add("البوابة فشلت: ${t.message?.take(50)}"); GateResult(emptyList()) }
+                // المسار اليدوي اللي بيثبت: البوابة بتتفتح من زرار صفحة الفيلم نفسه — فبنبعت صفحة الفيلم
+                // لخطوة البوابة (وهي بتضغط، تستنى، ترجع، تضغط تاني)، ورابط loadon بيتسجّل للدليل والكارت
+                val gr = try { g(page.url) } catch (t: Throwable) { c.log.add("البوابة فشلت: ${t.message?.take(50)}"); GateResult(emptyList()) }
                 val extra = gr.links
                 if (extra.isNotEmpty()) {
                     for (u in extra) if (found.none { it.u == u }) found.add(Link(u, qualityOf(u), 0, 0))

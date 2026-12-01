@@ -379,7 +379,10 @@ fun PrepPanel() {
                                         for (x in ses.steps) log.add(x); ses.steps.clear()
                                         if (gateDbg.isEmpty() && !ses.gateHtml.isNullOrBlank()) {
                                             gateDbg = DeviceHunt.capHtml(ses.gateHtml)
-                                            gateUrl = ses.gateEntryUrl.orEmpty().ifBlank { ses.gateUrl.orEmpty() }
+                                            // رابط loadon بالحرف من اللوج هو اللي يتحفظ للكارت (هو مدخل البوابة الشغال)
+                                        val loadon = log.lastOrNull { it.contains("رابط البوابة (loadon) بالحرف:") }
+                                            ?.substringAfter("بالحرف:").orEmpty().trim()
+                                        gateUrl = loadon.ifBlank { ses.gateEntryUrl.orEmpty().ifBlank { ses.gateUrl.orEmpty() } }
                                             log.add("صفحة البوابة اتحفظت: " + gateDbg.length + " حرف على " + gateUrl.take(80))
                                         }
                                         DeviceHunt.GateResult(g.links, ses.gateHtml.orEmpty(), ses.gateUrl.orEmpty())
