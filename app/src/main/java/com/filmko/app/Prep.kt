@@ -292,6 +292,7 @@ fun PrepPanel() {
                             )
                         }
                         matches = ms
+                        }
                     } catch (e: Exception) { msg = "مقدرتش أجيب العنوان: ${e.message?.take(60)}" }
                     busy = false
                 }
