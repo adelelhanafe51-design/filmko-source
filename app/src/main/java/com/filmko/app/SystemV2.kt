@@ -403,27 +403,19 @@ fun LogTab() {
     }
 }
 
-/** صورة المستخدم كنص base64: بتتخزن بجودة كاملة (512 بكسل على الضلع الأطول، JPEG 90) عشان تظهر واضحة مش مبكسلة */
+/** صورة صغيرة (96 بكسل) كنص base64 عشان تتخزن في بيانات الجهاز */
 fun thumbB64(ctx: android.content.Context, uri: android.net.Uri): String? = try {
     val bmp = ctx.contentResolver.openInputStream(uri).use { BitmapFactory.decodeStream(it) } ?: return null
-    val s = 512f / maxOf(bmp.width, bmp.height)
-    val sm = if (s >= 1f) bmp else Bitmap.createScaledBitmap(bmp, (bmp.width * s).toInt().coerceAtLeast(1), (bmp.height * s).toInt().coerceAtLeast(1), true)
-    val bo = java.io.ByteArrayOutputStream(); sm.compress(Bitmap.CompressFormat.JPEG, 90, bo)
+    val s = 96f / maxOf(bmp.width, bmp.height)
+    val sm = Bitmap.createScaledBitmap(bmp, (bmp.width * s).toInt().coerceAtLeast(1), (bmp.height * s).toInt().coerceAtLeast(1), true)
+    val bo = java.io.ByteArrayOutputStream(); sm.compress(Bitmap.CompressFormat.JPEG, 70, bo)
     Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP)
 } catch (_: Exception) { null }
 
 @Composable
 fun AvatarB64(b64: String, size: Int = 40) {
-    val bmp = remember(b64) {
-        try {
-            val b = Base64.decode(b64, Base64.DEFAULT)
-            val o = BitmapFactory.Options()
-            o.inScaled = false
-            o.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
-            BitmapFactory.decodeByteArray(b, 0, b.size, o)?.asImageBitmap()
-        } catch (_: Exception) { null }
-    }
-    if (bmp != null) Image(bmp, null, Modifier.size(size.dp).clip(CircleShape), contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
+    val bmp = remember(b64) { try { val b = Base64.decode(b64, Base64.DEFAULT); BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() } catch (_: Exception) { null } }
+    if (bmp != null) Image(bmp, null, Modifier.size(size.dp).clip(CircleShape), contentScale = ContentScale.Crop)
     else Box(Modifier.size(size.dp).clip(CircleShape).background(C.Card2), contentAlignment = Alignment.Center) { Text("؟", color = C.Muted) }
 }
 
