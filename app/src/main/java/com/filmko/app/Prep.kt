@@ -188,41 +188,6 @@ fun PrepPanel() {
 
         // التهيئة منتج نقي: اختيار العنوان الصح = بدء المهمة فورًا، مفيش زر تأكيد ولا خطوة بشرية.
         // مسلسل = حلقة ورا حلقة، كل واحدة صف لوحدها وجلسة لوحدها.
-        fun startPrep(pc: Map<String, Any?>) {
-            if (busy) return
-            if ((pc["kind"] as? String) != "series") { startPrepOne(pc + mapOf("season" to 1, "episode" to 1)); return }
-            val s = seasonS.toIntOrNull() ?: 1
-            val f = (epFrom.toIntOrNull() ?: 1).coerceAtLeast(1)
-            val t = (epTo.toIntOrNull() ?: f).coerceAtLeast(f)
-            if (t - f > 199) { msg = "عدد الحلقات كبير — أقل من 200"; return }
-            val tvId = (pc["tmdbId"] as? Number)?.toLong() ?: 0L
-            busy = true
-            prepScope.launch {
-                val base = (pc["name"] as? String).orEmpty()
-                val ttl = (pc["title"] as? String).orEmpty().ifBlank { base }
-                // قائمة المسلسل الكاملة من TMDb (كل المواسم وكل الحلقات) — لو مش متاحة نرجع للمدى اليدوي
-                val all = if (tvId > 0L) tmdbAllEpisodes(tvId) else emptyList()
-                val list = if (all.isNotEmpty()) all else (f..t).map { Triple(s, it, "") }
-                // كل حلقة بتتعلّم في المهام من الأول — اللي مش هيتجاب بيفضل معلّم إنه مش موجود
-                for (e in list) {
-                    try {
-                        AutoPilot.upsertEpisode(tvId, ttl, "series", e.first, e.second, "",
-                            (base + " م" + e.first + " ح" + e.second).trim(), state = "error", err = "لسه — لسه ما اتجابتش")
-                    } catch (_: Throwable) {}
-                }
-                for (e in list) {
-                    val pcc = pc + mapOf(
-                        "season" to e.first, "episode" to e.second,
-                        "name" to (base + " م" + e.first + " ح" + e.second + " " + e.third).trim(),
-                    )
-                    try { startPrepOne(pcc).join() } catch (_: Throwable) {}
-                    kotlinx.coroutines.delay(2000)
-                }
-                busy = false
-                msg = "المسلسل دخل: " + list.size + " حلقة في المهام (اللي مش موجود على الموقع بيفضل معلّم)"
-            }
-        }
-
         fun startPrepOne(pc: Map<String, Any?>): kotlinx.coroutines.Job = prepScope.launch {
                     busy = true; msg = ""
                     try {
@@ -476,6 +441,42 @@ fun PrepPanel() {
                     } catch (e: Exception) { msg = "مقدرتش أبدأ: ${e.message?.take(60)}" }
                     busy = false
             }
+
+        fun startPrep(pc: Map<String, Any?>) {
+            if (busy) return
+            if ((pc["kind"] as? String) != "series") { startPrepOne(pc + mapOf("season" to 1, "episode" to 1)); return }
+            val s = seasonS.toIntOrNull() ?: 1
+            val f = (epFrom.toIntOrNull() ?: 1).coerceAtLeast(1)
+            val t = (epTo.toIntOrNull() ?: f).coerceAtLeast(f)
+            if (t - f > 199) { msg = "عدد الحلقات كبير — أقل من 200"; return }
+            val tvId = (pc["tmdbId"] as? Number)?.toLong() ?: 0L
+            busy = true
+            prepScope.launch {
+                val base = (pc["name"] as? String).orEmpty()
+                val ttl = (pc["title"] as? String).orEmpty().ifBlank { base }
+                // قائمة المسلسل الكاملة من TMDb (كل المواسم وكل الحلقات) — لو مش متاحة نرجع للمدى اليدوي
+                val all = if (tvId > 0L) tmdbAllEpisodes(tvId) else emptyList()
+                val list = if (all.isNotEmpty()) all else (f..t).map { Triple(s, it, "") }
+                // كل حلقة بتتعلّم في المهام من الأول — اللي مش هيتجاب بيفضل معلّم إنه مش موجود
+                for (e in list) {
+                    try {
+                        AutoPilot.upsertEpisode(tvId, ttl, "series", e.first, e.second, "",
+                            (base + " م" + e.first + " ح" + e.second).trim(), state = "error", err = "لسه — لسه ما اتجابتش")
+                    } catch (_: Throwable) {}
+                }
+                for (e in list) {
+                    val pcc = pc + mapOf(
+                        "season" to e.first, "episode" to e.second,
+                        "name" to (base + " م" + e.first + " ح" + e.second + " " + e.third).trim(),
+                    )
+                    try { startPrepOne(pcc).join() } catch (_: Throwable) {}
+                    kotlinx.coroutines.delay(2000)
+                }
+                busy = false
+                msg = "المسلسل دخل: " + list.size + " حلقة في المهام (اللي مش موجود على الموقع بيفضل معلّم)"
+            }
+        }
+
 
     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
 
