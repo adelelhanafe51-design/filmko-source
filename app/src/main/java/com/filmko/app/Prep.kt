@@ -4,6 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -139,6 +144,21 @@ fun PrepPanel() {
                             hit = org.json.JSONObject(txt).optJSONArray("results")?.optJSONObject(0)
                             if (hit != null) break
                         }
+                        var posterPath = hit?.optString("poster_path").orEmpty()
+                        if (hit != null && (posterPath.isBlank() || posterPath == "null")) {
+                            // نتيجة العربي ممكن تيجي من غير بوستر: جرّب كل النتايج ثم الإنجليزي
+                            for (lang in listOf("ar", "en-US")) {
+                                if (posterPath.isNotBlank() && posterPath != "null") break
+                                try {
+                                    val arr = org.json.JSONObject(httpGet("https://api.themoviedb.org/3/search/$k?api_key=$key&language=$lang&query=" +
+                                        java.net.URLEncoder.encode(name.trim(), "UTF-8"))).optJSONArray("results")
+                                    for (ix in 0 until (arr?.length() ?: 0)) {
+                                        val pp = arr!!.getJSONObject(ix).optString("poster_path")
+                                        if (pp.isNotBlank() && pp != "null") { posterPath = pp; break }
+                                    }
+                                } catch (_: Exception) {}
+                            }
+                        }
                         if (hit == null) msg = "مش لاقي الاسم ده — جرب تكتبه بطريقة تانية"
                         else {
                             val t = hit.optString(if (kind == "series") "name" else "title").ifBlank {
@@ -148,7 +168,7 @@ fun PrepPanel() {
                                 "name" to name.trim(), "title" to t, "tmdbId" to hit.optInt("id"),
                                 "kind" to kind, "type" to if (kind == "series") "series" else "movie",
                                 "year" to hit.optString(if (kind == "series") "first_air_date" else "release_date").take(4),
-                                "poster" to hit.optString("poster_path").let { if (it.isBlank()) "" else "https://image.tmdb.org/t/p/w500$it" },
+                                "poster" to posterPath.let { if (it.isBlank() || it == "null") "" else "https://image.tmdb.org/t/p/w500$it" },
                             )
                         }
                     } catch (e: Exception) { msg = "مقدرتش أجيب العنوان: ${e.message?.take(60)}" }
@@ -160,8 +180,15 @@ fun PrepPanel() {
         pending?.let { pc ->
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("تأكيد العنوان", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = C.Soft)
-                Text((pc["title"] as? String).orEmpty() + " " + (pc["year"] as? String).orEmpty(), fontSize = 14.sp, color = C.Soft)
-                Text(if (pc["type"] == "series") "مسلسل" else "فيلم", fontSize = 11.sp, color = C.Muted)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val pu = (pc["poster"] as? String).orEmpty()
+                    if (pu.isNotBlank()) AsyncImage(model = pu, contentDescription = null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.width(90.dp).height(135.dp).clip(RoundedCornerShape(10.dp)).background(C.Card2))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text((pc["title"] as? String).orEmpty() + " " + (pc["year"] as? String).orEmpty(), fontSize = 14.sp, color = C.Soft)
+                        Text(if (pc["type"] == "series") "مسلسل" else "فيلم", fontSize = 11.sp, color = C.Muted)
+                    }
+                }
                 BrandButton(if (busy) "شغال…" else "تأكيد وابدأ تلقائي", {
                     if (!busy) scope.launch {
                         busy = true; msg = ""

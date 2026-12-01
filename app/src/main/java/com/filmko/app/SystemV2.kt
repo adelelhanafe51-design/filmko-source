@@ -111,7 +111,7 @@ fun SysBar() {
 @Composable
 fun SystemV2() {
     var sub by remember { mutableIntStateOf(0) }
-    val names = listOf("قاعدة البيانات", "الدومين وQR", "رفع الفيديو", "المرايا", "النسخ", "المزودين", "التهيئة")
+    val names = listOf("قاعدة البيانات", "الدومين وQR", "رفع الفيديو", "المرايا", "النسخ", "المزودين")
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -138,7 +138,6 @@ fun SystemV2() {
                 3 -> ElementTab("المرايا", scroll = true) { SourcesCard(Sources.BACKUP, "المرايا", showAdd = false) }
                 4 -> ElementTab("النسخ") { BackupSimple() }
                 5 -> ElementTab("المزودين", scroll = true) { ProvidersPanel() }
-                6 -> ElementTab("التهيئة", scroll = true) { PrepPanel() }
                 else -> ElementTab("النسخ") { BackupSimple() }
             }
         }
