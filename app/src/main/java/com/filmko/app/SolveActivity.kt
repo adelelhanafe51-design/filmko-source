@@ -23,13 +23,14 @@ import android.widget.TextView
 
 /**
  * صفحة بيفتحها المستخدم بنفسه لما موقع يطلب كابتشا. المستخدم هو اللي يحلها،
- * والتطبيق مش بيحلها ولا بيتخطاها. أول ما التحقق يعدّي فعلاً (توكن Turnstile،
- * أو href حقيقي لزرار التحميل، أو لينك اتلقط من الجلسة) بنحفظ اللحظة والكوكيز،
- * والتهيئة تكمل لوحدها من نفس النقطة من غير ما ترجع من الأول.
+ * والتطبيق مش بيحلها ولا بيتخطاها ومش بيتحايل على أي حماية: نفس الـUA ونفس الإعدادات.
  *
- * كل حاجة بتحصل في الصفحة بتتكتب على الشاشة وفي prefs "solve_diag": الرابط اللي
- * وصل، بداية التحميل، نهايته وطوله، أي خطأ تحميل أو HTTP أو SSL. صفحة بيضا من
- * غير سبب مكتوب مش بتعدّي تاني.
+ * كل حاجة بتحصل بتتكتب في لوج حقيقي (prepjobs/{job}.solveDiag في Firestore + prefs:solve_diag):
+ * الرابط اللي وصل، طلب مباشر بكوده وأول 200 حرف من الـbody، عنوان الصفحة ونصها،
+ * الـnavigator.userAgent، وأي خطأ تحميل أو HTTP أو SSL. عشان السبب يبقى في اللوج مش في صورة.
+ *
+ * لو الرابط جاي من صفحة فيلم قبله، الصفحة دي بتتفتح الأول في نفس الـWebView وبعدها البوابة
+ * (نفس الجلسة والكوكيز والـreferer الطبيعي) — مش البوابة على طول.
  */
 class SolveActivity : Activity() {
     private val hits = java.util.Collections.synchronizedList(mutableListOf<String>())
@@ -38,6 +39,10 @@ class SolveActivity : Activity() {
     private var status: TextView? = null
     private var urlLine: TextView? = null
     private var target = ""
+    private var refUrl = ""
+    private var jobId = ""
+    private var stage = 0
+    private var lastPush = 0L
     private val diag = StringBuilder()
     @Volatile private var done = false
 
@@ -53,14 +58,61 @@ var a=document.querySelector('a[href^="http"][href*="bysetayico"],a[href^="http"
 if(a)return '1';
 return '0';}catch(e){return '0'}})()"""
 
-    /** آخر خطوة على الشاشة + في الـprefs، عشان الصورة نفسها تقول السبب */
+    /** عنوان الصفحة + أول 600 حرف من نصها + UA الحقيقي اللي الموقع شايفه */
+    private val SNAP = """(function(){try{
+var t=document.title||'';
+var b=document.body?(document.body.innerText||''):'';
+b=b.replace(/\s+/g,' ').slice(0,600);
+var ua=(navigator.userAgent||'');
+return t+'||'+b+'||'+ua;}catch(e){return 'ERR||'+(e&&e.message?e.message:'')+'||';}})()"""
+
+    private fun markers(s: String): String {
+        val x = s.lowercase()
+        val out = mutableListOf<String>()
+        if (x.contains("just a moment")) out.add("Just a moment")
+        if (x.contains("attention required")) out.add("Attention Required")
+        if (x.contains("enable javascript")) out.add("Enable JavaScript")
+        if (x.contains("checking your browser")) out.add("Checking your browser")
+        if (x.contains("verify you are human") || x.contains("are you human")) out.add("verify you are human")
+        if (x.contains("cloudflare") || x.contains("cf-chl") || x.contains("cf_chl")) out.add("Cloudflare")
+        if (x.contains("access denied") || x.contains("forbidden")) out.add("Access denied")
+        if (x.contains("403")) out.add("403")
+        return out.joinToString("+")
+    }
+
+    /** اللوج: على الشاشة + في prefs + في مستند المهمة في Firestore */
     private fun d(s: String) {
-        val line = s.take(300)
+        val line = s.take(400)
         try { android.util.Log.i("FilmkoSolve", line) } catch (_: Throwable) {}
         diag.append(line).append('\n')
-        val all = diag.toString()
-        try { Repo.prefs.edit().putString("solve_diag", all.takeLast(4000)).apply() } catch (_: Throwable) {}
+        try { Repo.prefs.edit().putString("solve_diag", diag.toString().takeLast(4000)).apply() } catch (_: Throwable) {}
         status?.text = line
+        push(false)
+    }
+
+    /** دفع اللوج لمستند المهمة: أقدم قيمة بتتحفظ، والكتابة بmerge، وبعدها قراءة تأكيد */
+    private fun push(force: Boolean) {
+        val j = jobId
+        if (j.isBlank()) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastPush < 2000) return
+        lastPush = now
+        val txt = diag.toString().takeLast(3000)
+        try {
+            val ref = Repo.db.collection("prepjobs").document(j)
+            ref.get().addOnCompleteListener { t ->
+                try {
+                    val old = t.result?.getString("solveDiag").orEmpty()
+                    if (old.isNotBlank()) Repo.prefs.edit().putString("solve_diag_old", old).apply()
+                    ref.set(mapOf("solveDiag" to txt, "solveAt" to now),
+                        com.google.firebase.firestore.SetOptions.merge())
+                        .addOnCompleteListener { w ->
+                            val ok = w.isSuccessful
+                            try { Repo.prefs.edit().putString("solve_push", if (ok) "ok " + now else "fail " + (w.exception?.message ?: "")).apply() } catch (_: Throwable) {}
+                        }
+                } catch (_: Throwable) {}
+            }
+        } catch (_: Throwable) {}
     }
 
     private fun showUrl(u: String) {
@@ -74,6 +126,12 @@ return '0';}catch(e){return '0'}})()"""
         val fromExtra = intent?.getStringExtra("url").orEmpty().ifBlank { intent?.dataString.orEmpty() }
         val fromPrefs = try { Repo.prefs.getString("solve_url", "").orEmpty() } catch (_: Throwable) { "" }
         target = fromExtra.ifBlank { fromPrefs }
+        refUrl = intent?.getStringExtra("ref").orEmpty().ifBlank {
+            try { Repo.prefs.getString("solve_ref", "").orEmpty() } catch (_: Throwable) { "" }
+        }
+        jobId = intent?.getStringExtra("job").orEmpty().ifBlank {
+            try { Repo.prefs.getString("solve_job", "").orEmpty() } catch (_: Throwable) { "" }
+        }
         diag.setLength(0)
         try { Repo.prefs.edit().putString("solve_diag", "").apply() } catch (_: Throwable) {}
 
@@ -115,7 +173,9 @@ return '0';}catch(e){return '0'}})()"""
             s.mediaPlaybackRequiresUserGesture = false
         } catch (_: Throwable) {}
         try { CookieManager.getInstance().setAcceptCookie(true); CookieManager.getInstance().setAcceptThirdPartyCookies(w, true) } catch (_: Throwable) {}
-        // بنسجّل أي رابط تحميل/ستريم يوصله المستخدم بنفسه في الجلسة دي، عشان التهيئة تكمّل بيه
+        d("إعدادات: JS=" + w.settings.javaScriptEnabled + " DOM=" + w.settings.domStorageEnabled +
+            " thirdPartyCookies=" + (try { CookieManager.getInstance().acceptThirdPartyCookies(w) } catch (_: Throwable) { false }) +
+            " UA=" + w.settings.userAgentString.orEmpty().take(160))
         w.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView?, req: WebResourceRequest?): WebResourceResponse? {
                 val u = try { req?.url?.toString() ?: "" } catch (_: Throwable) { "" }
@@ -136,13 +196,25 @@ return '0';}catch(e){return '0'}})()"""
                 if (u.isNullOrBlank()) return
                 showUrl(u)
                 try {
-                    view?.evaluateJavascript("(function(){try{return (document.title||'')+' | '+(document.body?document.body.innerText.length:0);}catch(e){return '? | ?';}})()") { raw ->
+                    view?.evaluateJavascript(SNAP) { raw ->
                         val v = (raw ?: "").trim().trim('"')
-                        val parts = v.split("|")
+                        val parts = v.split("||")
                         val title = parts.getOrNull(0)?.trim().orEmpty()
-                        val len = parts.getOrNull(1)?.trim().orEmpty()
-                        d("خلص التحميل: «" + title.take(40) + "» — نص " + len + " حرف")
-                        if ((len.toIntOrNull() ?: 0) < 20) d("الصفحة فاضية فعلاً: الموقع رد صفحة شبه بيضا — مفيش حاجة تتحل هنا")
+                        val body = parts.getOrNull(1)?.trim().orEmpty()
+                        val ua = parts.getOrNull(2)?.trim().orEmpty()
+                        d("خلص التحميل: «" + title.take(60) + "» — نص " + body.length + " حرف")
+                        if (ua.isNotBlank()) d("navigator.userAgent: " + ua.take(200))
+                        if (body.isNotBlank()) d("نص الصفحة: " + body.take(400))
+                        val mk = markers(title + " " + body)
+                        if (mk.isNotBlank()) d("الصفحة دي رد الموقع نفسه: " + mk)
+                        if (body.length < 20 && mk.isBlank()) d("نص شبه فاضي — الموقع رد صفحة من غير محتوى")
+                        // المرحلة الأولى (صفحة الفيلم) خلصت: نروح للبوابة في نفس الجلسة
+                        if (stage == 0 && target.isNotBlank() && target != u) {
+                            stage = 1
+                            d("هروح للبوابة في نفس الجلسة بعد الصفحة اللي قبلها")
+                            h.postDelayed({ try { w.loadUrl(target) } catch (_: Throwable) {} }, 1200)
+                        }
+                        push(false)
                     }
                 } catch (_: Throwable) { d("خلص التحميل: " + u.take(120)) }
             }
@@ -151,7 +223,7 @@ return '0';}catch(e){return '0'}})()"""
                 val u = try { req?.url?.toString() ?: "" } catch (_: Throwable) { "" }
                 val desc = try { err?.description?.toString() ?: "" } catch (_: Throwable) { "" }
                 val code = try { err?.errorCode ?: 0 } catch (_: Throwable) { 0 }
-                if (u.isBlank() || u == target || (req?.isForMainFrame == true)) d("خطأ تحميل " + code + ": " + desc + " — " + u.take(120))
+                if (req?.isForMainFrame == true || u == target) d("خطأ تحميل " + code + ": " + desc + " — " + u.take(120))
             }
 
             @Deprecated("old")
@@ -193,11 +265,12 @@ return '0';}catch(e){return '0'}})()"""
         root.addView(w, lp)
         setContentView(root)
         try { w.setKeepScreenOn(true) } catch (_: Throwable) {}
-        // الزرار اليدوي: خطة بديلة لو الإشارة اتأخرت
         btn.setOnClickListener {
             if (done) return@setOnClickListener
             done = true
             save(synchronized(hits) { hits.toList() })
+            d("خلصت يدوي — اللوج اتحفظ")
+            push(true)
             finish()
         }
         re.setOnClickListener {
@@ -208,10 +281,42 @@ return '0';}catch(e){return '0'}})()"""
             d("الرابط مش وصل — مفيش url في الطلب ولا في prefs:solve_url")
         } else {
             showUrl(target)
-            d("هفتح: " + target.take(160))
-            try { w.loadUrl(target) } catch (_: Throwable) { d("loadUrl وقع: " + target.take(100)) }
+            d("المطلوب: " + target.take(200))
+            if (refUrl.isNotBlank() && refUrl != target) {
+                stage = 0
+                d("الصفحة اللي قبل البوابة هتفتح الأول: " + refUrl.take(160))
+                try { w.loadUrl(refUrl) } catch (_: Throwable) { d("loadUrl وقع على صفحة الفيلم") }
+            } else {
+                stage = 1
+                d("هفتح البوابة على طول (مفيش صفحة قبلها)")
+                try { w.loadUrl(target) } catch (_: Throwable) { d("loadUrl وقع: " + target.take(100)) }
+            }
+            directGet(target)
         }
         watch()
+    }
+
+    /** طلب مباشر بره الـWebView: الكود الحقيقي وأول 200 حرف من الـbody — دليل في اللوج */
+    private fun directGet(u: String) {
+        Thread {
+            try {
+                val r = kotlinx.coroutines.runBlocking {
+                    Http.call("GET", u, mapOf(
+                        "User-Agent" to "Mozilla/5.0 (Linux; Android 8.0.0; SM-J600F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+                        "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                        "Accept-Language" to "ar,en-US;q=0.9,en;q=0.8"
+                    ))
+                }
+                val body = r.body.replace(Regex("\\s+"), " ").take(200)
+                h.post {
+                    d("طلب مباشر: كود " + r.code + " — " + body)
+                    val mk = markers(r.body.take(3000))
+                    if (mk.isNotBlank()) d("نفس الرد في الطلب المباشر: " + mk)
+                }
+            } catch (e: Throwable) {
+                h.post { d("طلب مباشر وقع: " + (e.message ?: "").take(120)) }
+            }
+        }.start()
     }
 
     private fun save(links: List<String>) {
@@ -229,6 +334,8 @@ return '0';}catch(e){return '0'}})()"""
         done = true
         save(links)
         status?.text = "التحقق عدّى ✓ — التهيئة بتكمل لوحدها"
+        d("التحقق عدّى — رابط اتلقط: " + links.firstOrNull().orEmpty().take(120))
+        push(true)
         h.postDelayed({ try { finish() } catch (_: Throwable) {} }, 1000)
     }
 
@@ -256,6 +363,7 @@ return '0';}catch(e){return '0'}})()"""
 
     override fun onDestroy() {
         try { h.removeCallbacksAndMessages(null) } catch (_: Throwable) {}
+        try { push(true) } catch (_: Throwable) {}
         try { wv?.destroy() } catch (_: Throwable) {}
         super.onDestroy()
     }

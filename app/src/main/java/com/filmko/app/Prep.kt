@@ -302,9 +302,15 @@ fun PrepPanel() {
                                 val ses = WebSession(ctx)
                                 ses.onNeedUser = { u ->
                                     try {
-                                        Repo.prefs.edit().putString("solve_url", u).apply()
+                                        val refU = ses.gateRef.orEmpty()
+                                        Repo.prefs.edit().putString("solve_url", u)
+                                            .putString("solve_ref", refU).putString("solve_job", jid).apply()
+                                        if (jid.isNotBlank() && refU.isNotBlank()) {
+                                            try { Repo.db.collection("prepjobs").document(jid).update(mapOf("gateRef" to refU)) } catch (_: Throwable) {}
+                                        }
                                         ctx.startActivity(android.content.Intent(ctx, SolveActivity::class.java)
-                                            .putExtra("url", u).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                                            .putExtra("url", u).putExtra("ref", refU).putExtra("job", jid)
+                                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                                     } catch (_: Throwable) {}
                                 }
                                 try {
@@ -725,9 +731,12 @@ fun PrepPanel() {
                 if (needsHuman && openUrl.isNotBlank()) {
                     BrandButton("افتح الصفحة وأنا أعدّي التحقق", {
                         try {
-                            Repo.prefs.edit().putString("solve_url", openUrl).apply()
+                            val refU = (j["gateRef"] as? String).orEmpty()
+                            Repo.prefs.edit().putString("solve_url", openUrl)
+                                .putString("solve_ref", refU).putString("solve_job", id).apply()
                             ctx.startActivity(android.content.Intent(ctx, SolveActivity::class.java)
-                                .putExtra("url", openUrl).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                                .putExtra("url", openUrl).putExtra("ref", refU).putExtra("job", id)
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                         } catch (_: Throwable) {}
                     }, Modifier.fillMaxWidth())
                 }

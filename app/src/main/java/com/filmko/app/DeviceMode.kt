@@ -131,6 +131,8 @@ class WebSession(ctx: Context) {
     // آخر صفحة وقفت عليها البوابة ونصّها، عشان المستند يحمل الدليل من أول تشغيل
     @Volatile var gateHtml: String? = null
     @Volatile var gateUrl: String? = null
+    /** الصفحة اللي قبل البوابة (صفحة الفيلم) — البوابة بتتفتح بعدها في نفس الجلسة، مش على طول */
+    @Volatile var gateRef: String? = null
     /** الموقع طلب تحقق بشري: بننبّه المستخدم يعمله بنفسه في نفس الجلسة */
     var onNeedUser: ((String) -> Unit)? = null
 
@@ -551,6 +553,7 @@ return out.join('\n');})()"""
             }
             val cur = currentUrl()
             if (cur != lastUrl) {
+                if (lastUrl.startsWith("http") && lastUrl != cur) gateRef = lastUrl
                 lastUrl = cur
                 lastBtn = ""
                 sameClicks = 0
@@ -568,6 +571,7 @@ return out.join('\n');})()"""
                     humanAt = System.currentTimeMillis()
                     note("تحقق بشري: الصفحة بتطلب تحقق (Turnstile/أنا إنسان) — وقفت الكليك وبستنى المستخدم على " + cur.take(80))
                     try { Repo.prefs.edit().putString("solved_links", "").apply() } catch (_: Throwable) {}
+                    try { Repo.prefs.edit().putString("solve_ref", gateRef.orEmpty()).apply() } catch (_: Throwable) {}
                     try { onNeedUser?.invoke(cur) } catch (_: Throwable) {}
                     deadlineAt = maxOf(deadlineAt, System.currentTimeMillis() + 300_000L)
                 }
