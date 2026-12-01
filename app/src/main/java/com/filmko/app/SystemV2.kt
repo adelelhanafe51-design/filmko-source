@@ -348,6 +348,42 @@ fun LogTab() {
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("السجل", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        // ---- لايف: كل خطوة في التهيئة (بحث، كابتشا، لينكات) وخط الأنابيب (طابور، تنزيل، تشفير، رفع، نشر) من غير تحديث يدوي ----
+        var pjs by remember { mutableStateOf<List<Map<String, Any?>>>(emptyList()) }
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            val reg = try {
+                Repo.db.collection("prepjobs").addSnapshotListener { qs, _ ->
+                    if (qs != null) pjs = qs.documents.map { (it.data ?: emptyMap()) + ("id" to it.id) }
+                        .sortedByDescending { (it["created"] as? Number)?.toLong() ?: 0L }.take(8)
+                }
+            } catch (_: Throwable) { null }
+            onDispose { try { reg?.remove() } catch (_: Throwable) {} }
+        }
+        fun hhmm(iso: String): String = try {
+            val f = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US); f.timeZone = java.util.TimeZone.getTimeZone("UTC")
+            java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(f.parse(iso)!!)
+        } catch (_: Throwable) { "" }
+        if (pjs.isNotEmpty()) {
+            Text("التهيئة (لحظي)", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = C.Soft)
+            pjs.forEach { j ->
+                val st = (j["state"] as? String).orEmpty()
+                val stAr = when (st) { "searching" -> "بيدور"; "found" -> "لاقى لينكات"; "confirm" -> "لاقى لينكات"; "queued", "approved" -> "دخل المهام"; "failed" -> "وقف"; else -> st }
+                val n = (j["links"] as? List<*>)?.size ?: 0
+                Text((j["name"] as? String).orEmpty() + ": " + stAr + (if (n > 0) " ($n لينك)" else ""), fontSize = 12.sp, color = if (st == "failed") C.Red else C.Soft, fontWeight = FontWeight.SemiBold)
+                ((j["log"] as? List<*>).orEmpty()).takeLast(6).forEach { l -> Text("   " + l.toString(), fontSize = 11.sp, color = C.Muted) }
+            }
+        }
+        val allSt = pst.values.sortedByDescending { (it["at"] as? String).orEmpty() }.take(40)
+        if (allSt.isNotEmpty()) {
+            Text("خط الأنابيب (لحظي)", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = C.Soft)
+            allSt.forEach { m ->
+                val stg = AutoPilot.stageAr(m["stage"] as? String ?: "")
+                val ok = m["state"] as? String
+                val res = when (ok) { "ok" -> "تم"; "running" -> "شغال"; "failed" -> "فشل: " + (m["reasonAr"] as? String).orEmpty(); else -> ok.orEmpty() }
+                val doc = ((m["docPath"] as? String).orEmpty()).substringAfterLast('/')
+                Text(hhmm((m["at"] as? String).orEmpty()) + "  " + stg + "  " + res + (if (doc.isNotBlank()) "  " + doc else ""), fontSize = 11.sp, color = if (ok == "failed") C.Red else C.Soft)
+            }
+        }
         ev.reversed().forEach { (t, m) -> Text(buildAnnotatedString { withStyle(SpanStyle(color = C.Red, fontWeight = FontWeight.Bold)) { append("سيرفر") }; append("  " + fmtDate(t) + "  " + m) }, fontSize = 12.sp, color = C.Soft) }
         sq.forEach { q ->
             val st = (q["state"] as? String).orEmpty()
@@ -363,7 +399,7 @@ fun LogTab() {
                 if (m?.get("state") == "failed") Text("   " + AutoPilot.stageAr(m["stage"] as? String ?: "") + ": " + (m["reasonAr"] as? String).orEmpty(), fontSize = 11.sp, color = C.Red)
             }
         }
-        if (ev.isEmpty() && sq.isEmpty() && jobs.isEmpty()) Text("مفيش سجل لسه", color = C.Muted, fontSize = 12.sp)
+        if (ev.isEmpty() && sq.isEmpty() && jobs.isEmpty() && pjs.isEmpty() && allSt.isEmpty()) Text("مفيش سجل لسه", color = C.Muted, fontSize = 12.sp)
     }
 }
 
