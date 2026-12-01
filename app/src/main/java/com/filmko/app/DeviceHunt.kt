@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
@@ -299,16 +300,25 @@ object DeviceHunt {
     }
 
     private suspend fun huntSite(site: String, pat: String, names: List<String>, c: Ctx): List<Link> {
-        for (nm in names) {
-            val r = huntSiteAs(site, pat, nm, c)
-            if (r.isNotEmpty()) return r
-        }
-        return emptyList()
+        // محاولتين بحث بالكتير: الاسم الإنجليزي الأول بفورم الموقع، وبعدها صيغة احتياطية واحدة
+        val first = names.firstOrNull() ?: return emptyList()
+        val second = names.drop(1).firstOrNull { it.isNotBlank() && it != first } ?: first
+        val form = try { searchUrlsLive(site, pat, first, c).firstOrNull() } catch (_: Throwable) { null }
+        val fb = searchUrls(site, pat, second).firstOrNull()
+        val pairs = mutableListOf<Pair<String, String>>()
+        if (form != null) pairs.add(first to form)
+        if (fb != null && fb != form) pairs.add(second to fb)
+        if (pairs.isEmpty()) return emptyList()
+        c.log.add("محاولات البحث على $site: ${pairs.size} بس (الحد 2)")
+        return huntSiteAs(site, pairs, c)
     }
 
-    private suspend fun huntSiteAs(site: String, pat: String, name: String, c: Ctx): List<Link> {
+    private suspend fun huntSiteAs(site: String, pairs: List<Pair<String, String>>, c: Ctx): List<Link> {
         val found = mutableListOf<Link>()
-        for (su in searchUrlsLive(site, pat, name, c)) {
+        var n = 0
+        for ((name, su) in pairs) {
+            if (n > 0) { c.log.add("فاصل 8 ثواني قبل المحاولة التانية — مش هنضرب الموقع"); delay(8000) }
+            n++
             val p = get(su, 2, c)
             if (p == null) { c.log.add("search fail $su"); continue }
             if (p.challenged) { c.log.add("تحدي حماية على $site — اتخطّى"); return emptyList() }
@@ -332,7 +342,7 @@ object DeviceHunt {
             if (found.isNotEmpty()) { c.log.add("site $site: ${found.size} links"); break }
             c.log.add("صفحة العنوان ${page.url.take(70)} (${page.html.length} حرف): مفيش لينكات اتستخرجت منها")
         }
-        if (found.isEmpty()) found += feedFallback(site, name, c)
+        if (found.isEmpty()) found += feedFallback(site, pairs.first().first, c)
         val seen = mutableSetOf<String>(); val out = mutableListOf<Link>()
         for (f in found.sortedByDescending { it.q }) if (seen.add(f.u)) out.add(f)
         return out
