@@ -166,7 +166,7 @@ object DeviceHunt {
 
     private fun qualityOf(v: String) = QRX.find(v)?.groupValues?.get(1)?.toIntOrNull() ?: 0
 
-    /** لينكات نمط uploads/*.mp4 على cimanowtv: بعد فك الشرطات المهروبة وإضافة https للي من غير بروتوكول. إضافة بس جنب VIDRX. */
+    /** لينكات نمط لينكات mp4 تحت uploads على cimanowtv: بعد فك الشرطات المهروبة وإضافة https للي من غير بروتوكول. إضافة بس جنب VIDRX. */
     private fun revaLinks(html: String): List<String> {
         val flat = html.replace("\\/", "/")
         return REVARX.findAll(flat).map { m -> val v = m.value; if (v.startsWith("//")) "https:" + v else v }.distinct().toList()
