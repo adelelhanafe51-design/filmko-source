@@ -790,13 +790,19 @@ return out.join('\n');})()"""
         return Out(first.html, false, false, currentUrl(), first.nav, "gate-timeout", got)
     }
 
-    private fun grab(web: WebView, want: String, landed: () -> String, nav: List<String>, done: (Out) -> Unit) {
+    private fun grab(web: WebView, want: String, landed: () -> String, nav: List<String>, done: (Out) -> Unit, tries: Int = 0) {
         try {
             web.evaluateJavascript("(function(){try{return document.documentElement.outerHTML}catch(e){return ''}})()") { raw ->
                 val html = decodeJs(raw)
                 val low = html.take(120000).lowercase()
                 val ch = CHALLENGE.any { it in low }
                 val cap = CAPTCHA.any { it in low }
+                // صفحة فاضية مش حكم: بنستنى 3 ثواني ونعيد القراءة مرتين قبل ما نقول فاضية
+                if (html.trim().length < 200 && !ch && !cap && tries < 2) {
+                    note("إعادة قراءة الصفحة (محاولة " + (tries + 1) + ") — رجعت فاضية على " + want.take(70))
+                    Handler(Looper.getMainLooper()).postDelayed({ grab(web, want, landed, nav, done, tries + 1) }, 3000)
+                    return@evaluateJavascript
+                }
                 val fin = landed().ifBlank { try { web.url ?: want } catch (_: Throwable) { want } }
                 val how = try { DeviceHunt.redirectKind(html, fin, want) } catch (_: Throwable) { "" }
                 val got = synchronized(hits) { hits.toList() }
