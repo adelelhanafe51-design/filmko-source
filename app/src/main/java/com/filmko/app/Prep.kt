@@ -690,6 +690,22 @@ fun PrepPanel() {
                         Text("معرّف: " + id.take(10), fontSize = 11.sp, color = C.Muted)
                     }
                 }
+                // بوابة/كابتشا محتاجة تدخله: زرار يفتح نفس الصفحة اللي اتحدّت (مش جذر الموقع) ويكمّل بنفسه
+                val gateU = (j["gateUrl"] as? String).orEmpty()
+                val searchU = (j["searchUrl"] as? String).orEmpty()
+                val nbSite = (j["needsBrowser"] as? String).orEmpty()
+                val logTxt = (j["log"] as? List<*>)?.joinToString(" ") { it.toString() }.orEmpty()
+                val needsHuman = st == "needs-session" || nbSite.isNotBlank() ||
+                    (st == "searching" && (logTxt.contains("كابتشا") || logTxt.contains("ممريرة بشرية") || logTxt.contains("تمريرة بشرية")))
+                val openUrl = gateU.ifBlank { searchU }.ifBlank { if (nbSite.isNotBlank()) "https://$nbSite/" else "" }
+                if (needsHuman && openUrl.isNotBlank()) {
+                    BrandButton("افتح الصفحة وأنا أعدّي التحقق", {
+                        try {
+                            ctx.startActivity(android.content.Intent(ctx, SolveActivity::class.java)
+                                .putExtra("url", openUrl).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (_: Throwable) {}
+                    }, Modifier.fillMaxWidth())
+                }
             }
         }
     }
