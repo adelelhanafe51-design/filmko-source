@@ -90,11 +90,20 @@ object Support {
         return now - p().getLong("sup_first", now) >= 24 * 3600_000L   // مش في أول يوم
     }
 
-    fun due(ctx: Context): Boolean {
-        if (cfg.value["enabled"] != true || link(ctx).isBlank() || Ctl.adsOff) return false
+    private fun log(m: String) { try { android.util.Log.i("FilmkoAd", m) } catch (_: Throwable) {} }
+
+    /** سبب القرار بالظبط: ok أو سبب التخطي — بيتسجل في اللوج لكل ضغطة */
+    fun why(ctx: Context): String {
+        if (cfg.value["enabled"] != true) return "disabled"
+        if (link(ctx).isBlank()) return "nolink"
+        if (Ctl.adsOff) return "adsoff"
         val now = System.currentTimeMillis()
-        return now - p().getLong("sup_last", 0L) >= gapMs()
+        val left = gapMs() - (now - p().getLong("sup_last", 0L))
+        if (left > 0) return "gap_" + (left / 1000) + "s"
+        return "ok"
     }
+
+    fun due(ctx: Context): Boolean = why(ctx) == "ok"
 
     /** يشتغل عند ضغط التحميل أو التشغيل. لو مش وقته بيكمل علطول من غير أي نافذة. */
     const val TITLE_GAP_MS = 12 * 3600_000L  // نفس العنوان: مرة لكل مرحلة كل 12 ساعة
@@ -103,7 +112,11 @@ object Support {
 
     /** عند فتح العنوان (تشغيل أو تحميل). مرة لكل عنوان كل 12 ساعة. المتابعة تشتغل دايمًا. */
     fun gate(ctx: Context, titleId: String = "", dl: Boolean = false, go: () -> Unit) {
-        if (!due(ctx) || req.value != null || (titleId.isNotEmpty() && !titleOk("s", titleId))) { go(); return }
+        val w = why(ctx)
+        if (w != "ok") { log("gate dl=" + dl + " skip=" + w); go(); return }
+        if (req.value != null) { log("gate dl=" + dl + " skip=busy"); go(); return }
+        if (titleId.isNotEmpty() && !titleOk("s", titleId)) { log("gate dl=" + dl + " skip=title_gap"); go(); return }
+        log("gate dl=" + dl + " FIRED title=" + titleId.take(20))
         p().edit().putLong("sup_last", System.currentTimeMillis()).putLong("sup_s_$titleId", System.currentTimeMillis()).apply()
         DevLog.bump("supportShown")
         req.value = Req(go, dl = dl)
@@ -113,7 +126,11 @@ object Support {
 
     /** منتصف الفيلم: يرجّع true لو عرض البطاقة (المشغل يكون وقف، و go بتكمّله). مرة لكل عنوان كل 12 ساعة. */
     fun midGate(ctx: Context, titleId: String, go: () -> Unit): Boolean {
-        if (!due(ctx) || req.value != null || !titleOk("m", titleId)) return false
+        val w = why(ctx)
+        if (w != "ok") { log("mid skip=" + w); return false }
+        if (req.value != null) { log("mid skip=busy"); return false }
+        if (!titleOk("m", titleId)) { log("mid skip=title_gap"); return false }
+        log("mid FIRED title=" + titleId.take(20))
         p().edit().putLong("sup_last", System.currentTimeMillis()).putLong("sup_m_$titleId", System.currentTimeMillis()).apply()
         DevLog.bump("supportShownMid")
         req.value = Req(go, mid = true)
@@ -136,6 +153,9 @@ object Support {
 fun SupportHost() {
     val r by Support.req.collectAsState()
     val cur = r ?: return
+    androidx.compose.runtime.LaunchedEffect(cur) {
+        try { android.util.Log.i("FilmkoAd", "host show dl=" + cur.dl + " mid=" + cur.mid) } catch (_: Throwable) {}
+    }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var phase by androidx.compose.runtime.remember(cur) { androidx.compose.runtime.mutableStateOf(1) } // الإعلان فورًا جوه التطبيق
     val adSecs = Support.secs("adSecs", 5)
