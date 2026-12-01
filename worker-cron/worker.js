@@ -52,6 +52,26 @@ function deny(reason, status) {
   return new Response(JSON.stringify({ error: reason }), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 }
 
+// A multi-part Telegram ref is tg://<chat>/m:<manifest file id>. The manifest is a small JSON document
+// uploaded after the parts; it lists each part's file id, size and sha256.
+async function partsOf(env, ref) {
+  const tail = ref.split("/").pop() || "";
+  if (!tail.startsWith("m:")) return null;
+  const manUrl = await resolveRef(env, "tg://" + tail.slice(2));
+  if (!manUrl) throw new Error("manifest not resolvable");
+  const r = await fetch(manUrl);
+  if (!r.ok) throw new Error("manifest HTTP " + r.status);
+  const man = await r.json().catch(() => null);
+  if (!man || !Array.isArray(man.parts) || man.parts.length === 0) throw new Error("manifest malformed");
+  const parts = [];
+  for (const p of man.parts) {
+    const url = await resolveRef(env, "tg://" + p.file_id);
+    if (!url) throw new Error("part " + p.i + " not resolvable");
+    parts.push({ i: p.i, url, size: p.size, sha256: p.sha256 });
+  }
+  return { v: man.v || 1, name: man.name || "", size: man.size || 0, part: man.part || 0, sha256: man.sha256 || "", parts };
+}
+
 async function resolveRef(env, ref) {
   if (ref.startsWith("tg://")) {
     const fid = ref.split("/").pop();
@@ -140,10 +160,24 @@ export default {
           { headers: { "content-type": "application/json", "cache-control": "no-store" } });
       } catch (e) { return deny("verifier_unavailable: " + String((e && e.message) || e), 502); }
     }
+    if (u.pathname === "/parts") { // multi-part Telegram refs: the app assembles them into one stream
+      const ref = u.searchParams.get("ref") || "";
+      if (!ref.startsWith("tg://")) return new Response("bad ref", { status: 400 });
+      let who;
+      try { who = await checkUser(u.searchParams.get("t")); }
+      catch (e) { return deny("verifier_unavailable: " + String((e && e.message) || e), 502); }
+      if (who !== "ok") return new Response("unauthorized", { status: 401 });
+      try {
+        const out = await partsOf(env, ref);
+        if (!out) return deny("not_a_parts_ref", 409);
+        return new Response(JSON.stringify(out), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+      } catch (e) { return deny("parts_failed: " + String((e && e.message) || e), 502); }
+    }
     if (u.pathname === "/resolve") {
       const ref = u.searchParams.get("ref") || "";
       try {
         if (!(ref.startsWith("tg://") || ref.startsWith("kd://") || ref.startsWith("mf://"))) return new Response("bad ref", { status: 400 });
+        if (ref.startsWith("tg://") && (ref.split("/").pop() || "").startsWith("m:")) return deny("multipart_use_parts", 409);
         let who;
         try { who = await checkUser(u.searchParams.get("t")); }
         catch (e) { return deny("verifier_unavailable: " + String((e && e.message) || e), 502); }
