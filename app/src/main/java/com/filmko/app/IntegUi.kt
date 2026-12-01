@@ -678,6 +678,13 @@ private fun JobsCard() {
                         "$lab: ${stLabel(it.state)}$qs" + if (it.state == "error" && it.err.isNotBlank()) " — ${it.err}" else "",
                         fontSize = 12.sp, color = if (it.state == "error") C.Red else C.Silver
                     )
+                    // الحلقة بتوري اسمها ولينكها لوحدها — الموسم ورقم الحلقة فوق، واللينك تحت
+                    if (it.src.isNotBlank()) {
+                        Text(
+                            (if (it.name.isNotBlank() && !it.name.contains("ح")) it.name + " • " else "") + it.src,
+                            fontSize = 11.sp, color = C.Muted, maxLines = 2
+                        )
+                    }
                     pst[it.id]?.let { m ->
                         val st = m["state"] as? String
                         if (st == "failed") {
