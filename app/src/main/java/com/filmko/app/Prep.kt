@@ -120,15 +120,23 @@ fun PrepPanel() {
                         val nm = (s["name"] as? String).orEmpty()
                         if (nm.isNotBlank()) Text(nm, fontSize = 12.sp, color = if (on) C.Soft else C.Muted, fontWeight = FontWeight.SemiBold)
                         Text((s["u"] as? String).orEmpty(), fontSize = 11.sp, color = C.Muted, maxLines = 1)
+                        val stv = (s["st"] as? String).orEmpty()
                         Text(when {
-                            on -> "شغال"
-                            (s["st"] as? String) == "checking" -> "بيتحقق…"
-                            (s["st"] as? String) == "fail" -> "فشل التحقق — اتوقف"
+                            stv == "checking" -> "بيتحقق…"
+                            on && stv == "ok" -> "شغال ✓"
+                            on && stv == "fail" -> "مفعل — فشل آخر تحقق"
+                            on -> "مفعل"
+                            stv == "fail" -> "متوقف — فشل التحقق"
                             else -> "متوقف"
-                        }, fontSize = 10.sp, color = if (on) C.Green else C.Muted)
+                        }, fontSize = 10.sp, color = if (on && stv != "fail") C.Green else C.Muted)
                     }
                     androidx.compose.material3.Switch(checked = on, onCheckedChange = { v ->
-                        saveSites(sites.mapIndexed { j, x -> if (j == i) x + mapOf("on" to v) else x })
+                        val host = normSite((s["u"] as? String).orEmpty())
+                        saveSites(sites.mapIndexed { j, x -> if (j == i) x + mapOf("on" to v, "st" to (if (v) "checking" else (x["st"] ?: ""))) else x })
+                        if (v && host.isNotBlank()) scope.launch {
+                            val ok = try { Http.call("GET", "https://$host").code in 200..399 } catch (e: Exception) { false }
+                            saveSites(sites.map { x -> if (normSite((x["u"] as? String).orEmpty()) == host) x + mapOf("st" to (if (ok) "ok" else "fail")) else x })
+                        }
                     })
                     TextButton(onClick = { saveSites(sites.filterIndexed { j, _ -> j != i }) }) { Text("حذف", color = C.Red, fontSize = 12.sp) }
                 }
