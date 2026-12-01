@@ -111,11 +111,15 @@ async function health(env) {
 
 // publish/video-add event: latest successful publish run on the videos repo is newer than the last backup mark
 async function needBackup(env) {
+  // A backup is due when the newest successful publish is newer than the last one we backed up, and in any
+  // case once a day. Scanning the last few runs of the whole repo was wrong: apk and panel runs push the
+  // publish runs out of that window, so a real publish never triggered a backup.
+  if (await due(env, "t_backup", 24 * 3600 * 1000)) return true;
   const h = { Authorization: "Bearer " + env.GH_TOKEN, "User-Agent": "filmko-cron", Accept: "application/vnd.github+json" };
-  const r = await fetch(`https://api.github.com/repos/${REPO}/actions/runs?status=success&per_page=5`, { headers: h });
+  const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/publish_apk.yml/runs?status=success&per_page=1`, { headers: h });
   if (!r.ok) return false;
   const runs = (await r.json()).workflow_runs || [];
-  const pub = runs.find(x => /publish|ext/i.test(x.name || ""));
+  const pub = runs[0];
   if (!pub) return false;
   const last = Number(await env.STATE.get("last_pub") || 0);
   const t = Date.parse(pub.updated_at);
@@ -159,13 +163,20 @@ export default {
       const j = JSON.stringify({ main: s.main, alt: s.alt });
       if (prev !== j) await env.STATE.put("health", JSON.stringify({ ...s })); // write only on change
     } else {
-      if (await needBackup(env)) await triggerBackup(env);
+      try { await env.STATE.put("tick5", String(Date.now())); } catch (e) {}
+      try { if (await needBackup(env)) await triggerBackup(env); } catch (e) {}
       try { await maintenance(env); } catch (e) { /* a failed dispatch must not kill the tick */ }
     }
   },
   async fetch(req, env) {
     const u = new URL(req.url);
-    if (u.pathname === "/status") return new Response((await env.STATE.get("health")) || "{}", { headers: { "content-type": "application/json" } });
+    if (u.pathname === "/status") {
+      const h = (await env.STATE.get("health")) || "{}";
+      const t5 = (await env.STATE.get("tick5")) || "0";
+      const o = JSON.parse(h);
+      o.tick5 = Number(t5);
+      return new Response(JSON.stringify(o), { headers: { "content-type": "application/json" } });
+    }
     if (u.pathname === "/whoami") { // diagnostic: reports only what is wrong with the caller's own token
       const t = u.searchParams.get("t") || "";
       const [h, p, sig] = t.split(".");
