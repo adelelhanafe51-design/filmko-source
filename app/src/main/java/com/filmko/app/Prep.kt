@@ -302,6 +302,7 @@ fun PrepPanel() {
                                 val ses = WebSession(ctx)
                                 ses.onNeedUser = { u ->
                                     try {
+                                        Repo.prefs.edit().putString("solve_url", u).apply()
                                         ctx.startActivity(android.content.Intent(ctx, SolveActivity::class.java)
                                             .putExtra("url", u).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                                     } catch (_: Throwable) {}
@@ -724,6 +725,7 @@ fun PrepPanel() {
                 if (needsHuman && openUrl.isNotBlank()) {
                     BrandButton("افتح الصفحة وأنا أعدّي التحقق", {
                         try {
+                            Repo.prefs.edit().putString("solve_url", openUrl).apply()
                             ctx.startActivity(android.content.Intent(ctx, SolveActivity::class.java)
                                 .putExtra("url", openUrl).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                         } catch (_: Throwable) {}

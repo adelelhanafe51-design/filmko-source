@@ -793,6 +793,7 @@ class DeviceModeService : Service() {
             val exact = if (url.startsWith("http")) url else try { java.net.URI(url).let { it.scheme + "://" + it.host + "/" } } catch (_: Throwable) { url }
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel("device_ask", "محتاج تدخلك", NotificationManager.IMPORTANCE_HIGH))
+            try { Repo.prefs.edit().putString("solve_url", exact).apply() } catch (_: Throwable) {}
             val i = Intent(this, SolveActivity::class.java).putExtra("url", exact).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try { startActivity(i) } catch (_: Throwable) {}
             val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) android.app.PendingIntent.FLAG_IMMUTABLE else 0)
