@@ -319,7 +319,25 @@ fun PrepPanel() {
                                     try { ses.freshSession() } catch (_: Throwable) {}
                                     ses.open()
                                     log.add("جلسة جديدة ${ses.id} للحلقة «" + (pc["name"] as? String).orEmpty().take(40) + "»: كوكيز وتخزين المتصفح ممسوحين — التوكن والانتظار للحلقة دي بس")
-                                    withTimeoutOrNull(600_000) {
+                                    // المسار المباشر الأول: توكن /watching/?token= محفوظ لنفس الفيلم من حصاد سابق.
+                                    // لو رجّع پيلز خلاص — مفيش بوابة ولا تحقق. لو منتهي أو فاضي بنرجع للمسار العادي.
+                                    var directLinks: List<DeviceHunt.Link>? = null
+                                    val savedTok = (pc["tokenUrl"] as? String).orEmpty()
+                                    if (savedTok.isNotBlank()) {
+                                        try {
+                                            log.add("مسار مباشر أولاً: توكن محفوظ للفيلم ده — " + savedTok.take(100))
+                                            val dr = ses.render(savedTok)
+                                            log.add("جلسة ${ses.id} خطوة ${ses.hopCount()}: ${savedTok.take(60)} ← ${(dr.finalUrl ?: savedTok).take(60)}")
+                                            if (dr.links.isNotEmpty()) {
+                                                directLinks = dr.links.mapIndexed { i, u -> DeviceHunt.Link(u, 0, i + 1, 0) }
+                                                log.add("المسار المباشر: ${dr.links.size} رابط من غير بوابة — هيتحقق منهم على الجهاز")
+                                            } else {
+                                                log.add("التوكن المحفوظ مش جاب پيلز (" + (if (dr.html.isNullOrBlank()) "صفحة فاضية" else "مفيش لينكات") + ") — برجع للمسار العادي")
+                                            }
+                                            pushLog()
+                                        } catch (_: Throwable) { log.add("المسار المباشر وقع — برجع للمسار العادي") }
+                                    }
+                                    if (directLinks != null) directLinks else withTimeoutOrNull(600_000) {
                                         val renderOne: suspend (String, Boolean) -> DeviceHunt.Rendered = { url, pressIt ->
                                             val r = if (pressIt) ses.renderClick(url) else ses.render(url)
                                             log.add("جلسة ${ses.id} خطوة ${ses.hopCount()}: ${url.take(60)} ← ${(r.finalUrl ?: url).take(60)}")
@@ -359,7 +377,17 @@ fun PrepPanel() {
                                     }
                                 }, click = { href: String -> renderOne(href, true) })
                                     }
-                                } finally { try { ses.close() } catch (_: Throwable) {} }
+                                } finally {
+                                    try {
+                                        val tk = ses.tokenUrl.orEmpty()
+                                        if (tk.isNotBlank()) {
+                                            Repo.db.collection("prepjobs").document(jid)
+                                                .update(mapOf("tokenUrl" to tk, "tokenAt" to System.currentTimeMillis())).await()
+                                            log.add("التوكن اتحفظ للمرة الجاية: " + tk.take(100))
+                                        }
+                                    } catch (_: Throwable) {}
+                                    try { ses.close() } catch (_: Throwable) {}
+                                }
                             }
                         } catch (_: Throwable) { null }
                         // موقع رد بتحدي؟ يتسجّل needsBrowser والدورة تكمل أوتوماتيك من غير أي عنصر واجهة

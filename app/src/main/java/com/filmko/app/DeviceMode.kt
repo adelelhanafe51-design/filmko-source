@@ -133,6 +133,8 @@ class WebSession(ctx: Context) {
     @Volatile var gateUrl: String? = null
     /** الصفحة اللي قبل البوابة (صفحة الفيلم) — البوابة بتتفتح بعدها في نفس الجلسة، مش على طول */
     @Volatile var gateRef: String? = null
+    /** آخر /watching/?token= عدّت في الجلسة — بيتحفظ للمهمة عشان المرة الجاية تبدأ منه على طول */
+    @Volatile var tokenUrl: String? = null
     /** الموقع طلب تحقق بشري: بننبّه المستخدم يعمله بنفسه في نفس الجلسة */
     var onNeedUser: ((String) -> Unit)? = null
 
@@ -562,6 +564,7 @@ return out.join('\n');})()"""
                 cdLogged = -1
                 note("الصفحة بقت: " + cur.take(100))
                 note("نص الصفحة: " + js(TXTJS).take(150))
+                if (cur.contains("/watching/")) tokenUrl = cur
                 if (cur.contains("/watching/") && watched.add(cur)) watchStep()
             }
             // تحقق بشري = ممنوع أي كليك أو تخطي: بنعرض الصفحة للمستخدم ونستنى «خلصت»
