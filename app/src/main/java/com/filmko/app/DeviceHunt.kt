@@ -151,14 +151,19 @@ object DeviceHunt {
 
     private class Page(val url: String, val html: String, val challenged: Boolean, val links: List<String> = emptyList())
 
-    /** ترتيب السيرفرات المتفق عليه: jetload الأول، ثم vk، ثم reva، ثم الباقي */
+    /** ترتيب السيرفرات المتفق عليه: jetload، vk، وبعدهم Filesunny-play، Bysetayico، Streamhls، Forafile، Frdl */
     fun srvRank(u: String): Int {
         val x = u.lowercase()
         return when {
             x.contains("jetload") -> 0
             x.contains("vk.com") || x.contains("vk.ru") || x.contains("vkuser") || x.contains("vkvideo") -> 1
-            x.contains("reva.") -> 2
-            else -> 3
+            x.contains("filesunny") -> 2
+            x.contains("bysetayico") -> 3
+            x.contains("streamhls") -> 4
+            x.contains("forafile") -> 5
+            x.contains("frdl") -> 6
+            x.contains("reva.") -> 7
+            else -> 8
         }
     }
 
@@ -237,9 +242,32 @@ object DeviceHunt {
         return when {
             x.contains("jetload") -> "jetload"
             x.contains("vk.com") || x.contains("vk.ru") || x.contains("vkuser") || x.contains("vkvideo") -> "vk"
+            x.contains("filesunny") -> "Filesunny-play"
+            x.contains("bysetayico") -> "Bysetayico"
+            x.contains("streamhls") -> "Streamhls"
+            x.contains("forafile") -> "Forafile"
+            x.contains("frdl") -> "Frdl"
             x.contains("reva.") -> "reva"
             else -> "direct"
         }
+    }
+
+    /** كود الرد والنوع والحجم قبل أي قرار — دليل في اللوج لكل سيرفر */
+    private fun headInfo(u: String): Triple<Int, String, Long> {
+        try {
+            val c = URL(u).openConnection() as HttpURLConnection
+            c.connectTimeout = 8_000
+            c.readTimeout = 8_000
+            c.instanceFollowRedirects = true
+            c.setRequestProperty("User-Agent", UA)
+            c.setRequestProperty("Range", "bytes=0-0")
+            val code = c.responseCode
+            val ct = c.contentType ?: ""
+            val len = c.getHeaderField("Content-Range")?.substringAfter("/", "")?.toLongOrNull()
+                ?: c.contentLengthLong
+            c.disconnect()
+            return Triple(code, ct, len)
+        } catch (_: Throwable) { return Triple(-1, "", 0L) }
     }
 
     /** سرعة لينك من الجهاز: نزّل نافذة صغيرة منه واقيس الوقت — بيرجّع (بايت/ثانية، بايت، مللي) */
@@ -294,28 +322,31 @@ object DeviceHunt {
             if (links.isNotEmpty()) log.add("مفيش لينك ملف مباشر في اللي اتلقى — كلهم صفحات. مش هيتحفظ حاجة.")
             return null
         }
-        // الترتيب اللي المستخدم طلبه: jetload الأول. لو فيه مشكلة (توكن منتهي، ملف مش مطابق، صفر بايت) نروح لـ vk.
-        val jet = usable.filter { it.u.lowercase().contains("jetload.") }
-        val vk = usable.filter {
-            val x = it.u.lowercase()
-            x.contains("vk.com/s/v1/doc/") || x.contains("vk.ru/doc") || x.contains("vk.com/doc")
-        }
-        val other = usable.filter { it !in jet && it !in vk }
-        for ((label, group) in listOf("jetload" to jet, "vk" to vk, "غيرهم" to other)) {
-            if (group.isEmpty()) continue
-            var best: Link? = null
-            var bestBps = -1L
-            for (l in group.take(3)) {
-                val (bps, got, ms) = speedOf(l.u)
-                val mbs = bps / 1_000_000.0
-                log.add("سرعة " + srvName(l.u) + ": " + String.format(java.util.Locale.US, "%.2f", mbs) + " ميجا/ث — " + got + " بايت في " + ms + " مللي")
-                if (got > 0 && bps > bestBps) { bestBps = bps; best = l }
+        // الجودة الأول: 1080p، ولو مش موجودة 720 ثم 480 ثم 360 — وبعدها ترتيب السيرفرات المتفق عليه
+        val levels = usable.map { it.q }.distinct().sortedDescending()
+        for (q in levels) {
+            val tier = usable.filter { it.q == q }
+            log.add("مستوى الجودة " + (if (q > 0) q.toString() + "p" else "غير محدد") + ": " + tier.size + " لينك")
+            val groups = tier.groupBy { srvName(it.u) }.toList().sortedBy { (_, g) -> srvRank(g.first().u) }
+            for ((label, group) in groups) {
+                if (group.isEmpty()) continue
+                var best: Link? = null
+                var bestBps = -1L
+                for (l in group.take(3)) {
+                    val (hcode, hct, hlen) = headInfo(l.u)
+                    log.add("سيرفر " + label + " " + (if (l.q > 0) l.q.toString() + "p" else "?") + ": كود " + hcode + " — " +
+                        hct.take(30) + " — " + (hlen / 1048576L) + " ميجا")
+                    val (bps, got, ms) = speedOf(l.u)
+                    val mbs = bps / 1_000_000.0
+                    log.add("سرعة " + srvName(l.u) + ": " + String.format(java.util.Locale.US, "%.2f", mbs) + " ميجا/ث — " + got + " بايت في " + ms + " مللي")
+                    if (got > 0 && bps > bestBps) { bestBps = bps; best = l }
+                }
+                if (best != null) {
+                    log.add("الفايز من " + label + " (" + (if (q > 0) q.toString() + "p" else "?") + "): " + srvName(best.u) + " — بيتحفظ هو بس")
+                    return best
+                }
+                log.add(label + ": مفيش لينك رد بملف في المستوى ده — بنجرّب اللي بعده")
             }
-            if (best != null) {
-                log.add("الفايز من " + label + ": " + srvName(best.u) + " — بيتحفظ هو بس")
-                return best
-            }
-            log.add(label + ": مفيش لينك رد بملف — بنجرّب اللي بعده")
         }
         log.add("مفيش لينك ملف شغال في السيرفرات المتاحة")
         return null
