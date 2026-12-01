@@ -124,6 +124,12 @@ object WebRender {
                         done = true
                         try { wv.stopLoading() } catch (_: Throwable) {}
                         try { wv.loadUrl("about:blank") } catch (_: Throwable) {}
+                        // تنضيف كامل بعد كل مهمة: كاش، فورمات، تاريخ، كوكيز، وبعدين destroy
+                        try { wv.clearCache(true) } catch (_: Throwable) {}
+                        try { wv.clearFormData() } catch (_: Throwable) {}
+                        try { wv.clearHistory() } catch (_: Throwable) {}
+                        try { android.webkit.WebStorage.getInstance().deleteAllData() } catch (_: Throwable) {}
+                        try { android.webkit.CookieManager.getInstance().removeAllCookies(null); android.webkit.CookieManager.getInstance().flush() } catch (_: Throwable) {}
                         try { wv.destroy() } catch (_: Throwable) {}
                         cont.resume(o)
                     }
