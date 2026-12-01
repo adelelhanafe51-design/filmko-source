@@ -54,6 +54,49 @@ function deny(reason, status) {
 
 // A multi-part Telegram ref is tg://<chat>/m:<manifest file id>. The manifest is a small JSON document
 // uploaded after the parts; it lists each part's file id, size and sha256.
+// Serving: the app must never see a Telegram URL (it carries the bot token) and must never need the file
+// to fit in one message. /s presents the whole file - one document or many parts - as a single byte range.
+async function tgFile(env, ref) {
+  const tail = ref.split("/").pop() || "";
+  if (tail.startsWith("m:")) {
+    const man = await partsOf(env, ref);
+    if (!man) return null;
+    return man.parts.map((p) => ({ url: p.url, size: p.size }));
+  }
+  const url = await resolveRef(env, ref);
+  if (!url) return null;
+  const r = await fetch(url, { headers: { Range: "bytes=0-0" } });
+  if (!r.ok) return null;
+  const cr = r.headers.get("content-range") || "";
+  const total = Number((cr.split("/")[1] || "0"));
+  return total > 0 ? [{ url, size: total }] : null;
+}
+
+function sliceStream(parts, start, end) {
+  let idx = 0, skip = start;
+  while (idx < parts.length - 1 && skip >= parts[idx].size) { skip -= parts[idx].size; idx++; }
+  let pos = skip;
+  let remaining = end - start + 1;
+  return new ReadableStream({
+    async pull(ctrl) {
+      if (remaining <= 0 || idx >= parts.length) { ctrl.close(); return; }
+      const part = parts[idx];
+      if (pos >= part.size) { idx++; pos = 0; return; }
+      const want = Math.min(remaining, 8388608); // 8 MiB per subrequest: Workers cap subrequests per request, so small chunks would truncate big reads
+      const r = await fetch(part.url, { headers: { Range: `bytes=${pos}-${pos + want - 1}` } });
+      if (!r.ok) { ctrl.error(new Error("part fetch " + r.status)); return; }
+      const buf = new Uint8Array(await r.arrayBuffer());
+      if (!buf.length) { idx++; pos = 0; return; }
+      const out = buf.length > remaining ? buf.subarray(0, remaining) : buf;
+      ctrl.enqueue(out);
+      pos += out.length;
+      remaining -= out.length;
+      if (pos >= part.size) { idx++; pos = 0; }
+    },
+    cancel() {},
+  });
+}
+
 async function partsOf(env, ref) {
   const tail = ref.split("/").pop() || "";
   if (!tail.startsWith("m:")) return null;
@@ -205,6 +248,42 @@ export default {
         if (!out) return deny("not_a_parts_ref", 409);
         return new Response(JSON.stringify(out), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
       } catch (e) { return deny("parts_failed: " + String((e && e.message) || e), 502); }
+    }
+    if (u.pathname === "/s") { // stream a Telegram file or part-set as one byte range; the token stays here
+      const ref = u.searchParams.get("ref") || "";
+      if (!ref.startsWith("tg://")) return new Response("bad ref", { status: 400 });
+      let who;
+      try { who = await checkUser(u.searchParams.get("t")); }
+      catch (e) { return deny("verifier_unavailable: " + String((e && e.message) || e), 502); }
+      if (who !== "ok") return new Response("unauthorized", { status: 401 });
+      try {
+        const parts = await tgFile(env, ref);
+        if (!parts || !parts.length) return deny("not_found", 404);
+        const total = parts.reduce((a, p) => a + p.size, 0);
+        let start = Number(u.searchParams.get("pos") || 0) || 0;
+        if (start < 0 || start >= total) return deny("bad_pos", 416);
+        const rng = req.headers.get("range");
+        let end = total - 1;
+        if (rng) {
+          const m = /bytes=(\d*)-(\d*)/.exec(rng);
+          if (m) {
+            if (m[1]) start = Math.min(Number(m[1]), total - 1);
+            if (m[2]) end = Math.min(Number(m[2]), total - 1);
+            if (end < start) end = total - 1;
+          }
+        }
+        const len = end - start + 1;
+        return new Response(sliceStream(parts, start, end), {
+          status: rng ? 206 : 200,
+          headers: {
+            "content-type": "application/octet-stream",
+            "content-length": String(len),
+            "accept-ranges": "bytes",
+            "content-range": `bytes ${start}-${end}/${total}`,
+            "cache-control": "no-store",
+          },
+        });
+      } catch (e) { return deny("stream_failed: " + String((e && e.message) || e), 502); }
     }
     if (u.pathname === "/resolve") {
       const ref = u.searchParams.get("ref") || "";
