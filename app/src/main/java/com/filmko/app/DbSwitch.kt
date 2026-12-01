@@ -481,9 +481,9 @@ fun EmergencyDialog(pre: Boolean = false, onDismiss: () -> Unit) {
                     }
                     when (tab) {
                         0 -> ElementTab("قاعدة البيانات") { DbSwitchPanel() }
-                        1 -> ElementTab("الدومين وQR") { Text("الأساسي filmko-main.web.app والبديل filmko-alt.web.app. التبديل تلقائي.", Modifier.padding(14.dp), color = C.Muted) }
-                        2 -> ElementTab("رفع الفيديو") { Text("أماكن الرفع بتبدّل تلقائي بين الأساسي والبديل.", Modifier.padding(14.dp), color = C.Muted) }
-                        3 -> ElementTab("المرايا") { Text("المرايا بتنسخ تلقائي، والبديل بياخد مكان الأساسي لو وقع.", Modifier.padding(14.dp), color = C.Muted) }
+                        1 -> ElementTab("الدومين وQR", scroll = true) { DomainsPanel(Integ.get(Integ.VIDLINK).key) }
+                        2 -> ElementTab("رفع الفيديو", scroll = true) { SourcesCard(Sources.VIDEO, "رفع الفيديو", showAdd = false) }
+                        3 -> ElementTab("المرايا", scroll = true) { SourcesCard(Sources.BACKUP, "المرايا", showAdd = false) }
                         else -> ElementTab("النسخ") { BackupSimple() }
                     }
                 }
