@@ -270,10 +270,29 @@ object DeviceHunt {
         return Triple(if (got > 0) got * 1000 / ms else 0L, got, ms)
     }
 
+    /**
+     * لينك يصلح للجلب من السيرفر: ملف مباشر (mp4) أو vk doc أو jetload.
+     * صفحات زي forafile وfrdl وlisteamed مش ملفات — مرحلة الجلب بتقع عليها، فمش بتدخل المنافسة.
+     */
+    fun usableForFetch(u: String): Boolean {
+        val x = u.lowercase()
+        if (x.contains("forafile.") || x.contains("frdl.io/") || x.contains("listeamed.")) return false
+        if (x.contains(".mp4")) return true
+        if (x.contains("vk.com/s/v1/doc/") || x.contains("vk.ru/doc") || x.contains("vk.com/doc")) return true
+        if (x.contains("jetload.")) return true
+        return false
+    }
+
     /** بيقيس سرعة التلات سيرفرات من نفس الجهاز ويرجّع الأسرع بس — اللي بيتحفظ للفيلم */
     fun pickFastest(links: List<Link>, log: MutableList<String>): Link? {
-        val cand = links.take(3)
-        if (cand.isEmpty()) return null
+        val usable = links.filter { usableForFetch(it.u) }
+        val dropped = links.size - usable.size
+        if (dropped > 0) log.add("استبعدت " + dropped + " لينك صفحة مش ملف (forafile/frdl/listeamed) — مش هيتجاب من السيرفر")
+        val cand = usable.take(3)
+        if (cand.isEmpty()) {
+            if (links.isNotEmpty()) log.add("مفيش لينك ملف مباشر في اللي اتلقى — كلهم صفحات. مش هيتحفظ حاجة.")
+            return null
+        }
         if (cand.size == 1) { log.add("لينك واحد بس متاح: " + srvName(cand[0].u)); return cand[0] }
         var best: Link? = null
         var bestBps = -1L
