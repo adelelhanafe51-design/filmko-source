@@ -8,7 +8,7 @@ Any failed step stops and leaves config/app.important untouched (the previous re
 """
 import argparse, hashlib, json, subprocess, sys, time, urllib.request, urllib.error
 sys.path.insert(0, '/tmp')
-PIN = "59b4ce7c7b5c230472888e229ec6eaf92e1a5ef60e6156b3a70d83458bdff117"
+PIN = "dbeafa1571942c90f19e1287349cb3abaf67ff7875fd5275ed76469f75d293c5"
 TOKF = '/home/sandbox/.vault/github-token-maser0000000-cell-2bd710/password'
 APP = "maser0000000-cell/filmko-app"; VID = "maser0000000-cell/filmko-videos"
 LINKS = ["https://github.com/maser0000000-cell/filmko-videos/releases/download/app-latest/filmko.apk",

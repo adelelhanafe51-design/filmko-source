@@ -81,7 +81,9 @@ object Integ {
 
     fun get(id: String): Cfg = cfgs.value[id] ?: if (id == PILOT) defaultPilot() else Cfg()
 
-    private fun parse(id: String, d: Map<String, Any?>): Cfg {
+    private fun parse(id: String, d0: Map<String, Any?>): Cfg {
+        // الوثيقة ممكن تكون مختومة "_c" (AAD = مسار الوثيقة) أو نص عادي قديم
+        val d = Seal.open("secrets/$id", d0)
         val key = (d["key"] as? String).orEmpty()
         val en = (d["enabled"] as? Boolean) ?: key.isNotBlank()
         val ex = HashMap<String, String>()
@@ -118,7 +120,9 @@ object Integ {
 
     suspend fun save(id: String, c: Cfg) {
         cfgs.value = cfgs.value + (id to c)
-        withTimeoutOrNull(15_000L) { Repo.db.collection("secrets").document(id).set(toMap(c)).await() }
+        val blob = Seal.seal("secrets/$id", toMap(c))
+        val body = if (blob != null) mapOf("_c" to blob) else toMap(c)
+        withTimeoutOrNull(15_000L) { Repo.db.collection("secrets").document(id).set(body).await() }
     }
 
     // نسخة احتياطية لآخر إعداد ناجح (يُستعاد بضغطة لو تعطل الأساسي)
@@ -126,7 +130,8 @@ object Integ {
         try {
             val m = toMap(c)
             m["savedAt"] = System.currentTimeMillis()
-            withTimeoutOrNull(15_000L) { Repo.db.collection("secrets").document(id + "_bk").set(m).await() }
+            val blob = Seal.seal("secrets/${id}_bk", m)
+            withTimeoutOrNull(15_000L) { Repo.db.collection("secrets").document(id + "_bk").set(if (blob != null) mapOf("_c" to blob) else m).await() }
         } catch (e: Exception) {
         }
     }
