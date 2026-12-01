@@ -56,6 +56,7 @@ fun PrepPanel() {
     var pending by remember { mutableStateOf<Map<String, Any?>?>(null) }
     var matches by remember { mutableStateOf<List<Map<String, Any?>>>(emptyList()) }
     var siteMsg by remember { mutableStateOf("") }
+    var openSearch by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     fun normSite(u: String): String {
         var h = u.trim().lowercase()
@@ -184,14 +185,18 @@ fun PrepPanel() {
                         val k = if (kind == "series") "tv" else "movie"
                         val seen = mutableSetOf<Int>()
                         val out = mutableListOf<org.json.JSONObject>()
+                        val enHits = mutableMapOf<Int, org.json.JSONObject>()
+                        // اللغتين دايمًا: ar للاسم المعرب وen-US للبوستر الأصلي — مفيش break بينهم
                         for (lang in listOf("ar", "en-US")) {
                             val arr = org.json.JSONObject(httpGet("https://api.themoviedb.org/3/search/$k?api_key=$key&language=$lang&query=" +
                                 java.net.URLEncoder.encode(name.trim(), "UTF-8"))).optJSONArray("results") ?: continue
                             for (ix in 0 until arr.length()) {
                                 val o = arr.getJSONObject(ix)
-                                if (o.optInt("id") > 0 && seen.add(o.optInt("id"))) out.add(o)
+                                val id = o.optInt("id")
+                                if (id <= 0) continue
+                                if (lang == "en-US") enHits[id] = o
+                                if (seen.add(id)) out.add(o)
                             }
-                            if (out.size >= 6) break
                         }
                         if (out.isEmpty()) msg = "مش لاقي الاسم ده — جرب تكتبه بطريقة تانية"
                         else matches = out.take(6).map { hit ->
@@ -200,7 +205,9 @@ fun PrepPanel() {
                             val orig = hit.optString(if (kind == "series") "original_name" else "original_title")
                             val isAr = hit.optString("original_language") == "ar"
                             val t = if (isAr) loc.ifBlank { orig } else orig.ifBlank { loc }
-                            val pp = hit.optString("poster_path")
+                            // البوستر: الأجنبي دايمًا بوستر TMDb الأصلي (en-US)، مش أي بوستر مترجم
+                            val posterHit = if (isAr) hit else (enHits[hit.optInt("id")] ?: hit)
+                            val pp = posterHit.optString("poster_path")
                             mapOf(
                                 "name" to name.trim(), "title" to t, "tmdbId" to hit.optInt("id"),
                                 "otitle" to hit.optString(if (kind == "series") "original_name" else "original_title"),
@@ -272,16 +279,33 @@ fun PrepPanel() {
                             val found = withTimeoutOrNull(150_000) {
                                 DeviceHunt.hunt(names, (pc["kind"] as? String).orEmpty(), enabled, log)
                             }
+                            // لو موقع وقّف بتحدي حماية: زرار واحد يفتح نفس البحث في متصفح المستخدم (مفيش تجاوز)
+                            val chSite = log.firstOrNull { it.startsWith("تحدي حماية على ") }
+                                ?.removePrefix("تحدي حماية على ")?.trim()?.substringBefore(' ')
+                            openSearch = if (chSite != null) chSite to (names.firstOrNull().orEmpty()) else null
                             if (!found.isNullOrEmpty()) {
-                                Repo.db.collection("prepjobs").document(jid).update(mapOf(
-                                    "state" to "found",
-                                    "links" to found.take(1000).map { mapOf("u" to it.u, "q" to it.q, "s" to it.s, "e" to it.e) },
-                                    "log" to log.takeLast(20),
-                                    "foundAt" to System.currentTimeMillis(),
-                                )).await()
-                                kick("ext_watch.yml")
-                                pending = null
-                                msg = "لاقى ${found.size} لينك ✓ — السيرفر بيتحقق ويكمل الدورة لوحده."
+                                // التحقق على الجهاز نفسه: التوكنات الموقّعة مربوطة بآي بي الجهاز، ففحص السيرفر بيرفضها غلط
+                                val verified = DeviceHunt.verifyOnDevice(found, log)
+                                if (verified.isNotEmpty()) {
+                                    Repo.db.collection("prepjobs").document(jid).update(mapOf(
+                                        "state" to "found",
+                                        "links" to verified.take(1000).map { mapOf("u" to it.u, "q" to it.q, "s" to it.s, "e" to it.e) },
+                                        "dv" to true,   // اتتحقق على الجهاز — السيرفر ميعيدش الفحص
+                                        "log" to log.takeLast(20),
+                                        "foundAt" to System.currentTimeMillis(),
+                                    )).await()
+                                    kick("ext_watch.yml")
+                                    pending = null
+                                    msg = "لاقى ${verified.size} لينك شغال ✓ (اتحقق منهم على جهازك نفسه) — السيرفر بيكمل الدورة لوحده."
+                                } else {
+                                    val why = "لاقى ${found.size} لينك بس ولا واحد رد من جهازك"
+                                    Repo.db.collection("prepjobs").document(jid).update(mapOf(
+                                        "state" to "failed",
+                                        "log" to (log.takeLast(19) + why),
+                                        "foundAt" to System.currentTimeMillis(),
+                                    )).await()
+                                    msg = "$why."
+                                }
                             } else {
                                 val why = if (found == null) "البحث خد وقت أطول من المسموح" else "مفيش لينكات اتلاقت في المواقع المفعلة"
                                 Repo.db.collection("prepjobs").document(jid).update(mapOf(
@@ -300,6 +324,11 @@ fun PrepPanel() {
         }
 
         if (msg.isNotBlank()) Text(msg, fontSize = 12.sp, color = C.Muted)
+        openSearch?.let { (site, q) ->
+            TextButton(onClick = {
+                try { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(site.trimEnd('/') + "/?s=" + android.net.Uri.encode(q)))) } catch (_: Exception) {}
+            }) { Text("«$site» بيرد على الطلبات الآلية بتحدي حماية — افتح نفس البحث في متصفحك", color = C.Soft, fontSize = 12.sp) }
+        }
 
         // ---- الكروت المستنية تأكيد (كارت التهيئة + كارت الحلقات للمسلسلات) ----
         val visible = cards.filter { (id, _) -> id !in hidden }

@@ -29,7 +29,6 @@ object DeviceHunt {
     private val SEARX by lazy { Regex("""(?:موسم|season)\s*(\d+)""", RegexOption.IGNORE_CASE) }
     private val EPRX by lazy { Regex("""(?:حلقه|حلقة|episode|ep)\s*(\d+)""", RegexOption.IGNORE_CASE) }
     private val HARAKAT by lazy { Regex("[ً-ْٰ]") }
-    private val UDDG by lazy { Regex("""uddg=([^&"]+)""") }
     private val METAREF by lazy { listOf(
         Regex("""<meta[^>]+http-equiv=["']?refresh["']?[^>]*content=["'][^"']*url=([^"'>]+)""", RegexOption.IGNORE_CASE),
         Regex("""<meta[^>]+content=["'][^"']*url=([^"'>]+)["'][^>]*http-equiv=["']?refresh""", RegexOption.IGNORE_CASE)) }
@@ -206,34 +205,30 @@ object DeviceHunt {
         return out
     }
 
-    /** الحل الأخير: بحث ويب خفيف من الجهاز يلاقي صفحة المحتوى ويستخرج منها، ضمن نفس الحدود. */
-    private suspend fun webFallback(names: List<String>, kind: String, log: MutableList<String>): List<Link> {
-        for (nm in names) {
-            val r = webFallbackAs(nm, kind, log)
-            if (r.isNotEmpty()) return r
-        }
-        return emptyList()
+    /** التحقق من لينك واحد على الجهاز نفسه: نفس الآي بي اللي اتولدت منه التوكنات الموقّعة. */
+    private fun aliveOnDevice(u: String): Boolean {
+        return try {
+            val c = URL(u).openConnection() as HttpURLConnection
+            c.connectTimeout = 8_000
+            c.readTimeout = 10_000
+            c.instanceFollowRedirects = true
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
+            c.setRequestProperty("Range", "bytes=0-1")
+            val code = c.responseCode
+            c.disconnect()
+            code in 200..399
+        } catch (_: Exception) { false }
     }
 
-    private suspend fun webFallbackAs(name: String, kind: String, log: MutableList<String>): List<Link> {
-        val tag = if (kind == "series") "مسلسل" else "فيلم"
-        val p = get("https://html.duckduckgo.com/html/?q=" + URLEncoder.encode("$tag $name مشاهدة", "UTF-8"), tries = 1)
-        if (p == null || p.challenged) { log.add("بحث الويب مش متاح دلوقتي"); return emptyList() }
-        val urls = UDDG.findAll(p.html).mapNotNull {
-            try { URLDecoder.decode(it.groupValues[1], "UTF-8") } catch (_: Exception) { null }
-        }.distinct().take(8).toList()
-        val found = mutableListOf<Link>()
-        for (u in urls) {
-            if (!isMatch("", u, name)) continue
-            val page = get(u, tries = 1) ?: continue
-            if (page.challenged) { log.add("نتيجة ويب محمية — اتخطّت"); continue }
-            extractFrom(page.url, page.html, 0, 0, found)
-            if (found.isNotEmpty()) { log.add("web fallback: ${found.size} links"); break }
-        }
-        return found
+    /** التحقق من اللينكات من الجهاز نفسه قبل ما تتبعت للسيرفر — التوكنات الموقّعة مربوطة بآي بي الجهاز، فأي فحص من السيرفر بيرجّع 403 حتى لو اللينك شغال. */
+    suspend fun verifyOnDevice(links: List<Link>, log: MutableList<String>): List<Link> = withContext(Dispatchers.IO) {
+        val cap = links.take(40)
+        val out = coroutineScope { cap.map { l -> async { if (aliveOnDevice(l.u)) l else null } }.awaitAll().filterNotNull() }
+        log.add("تحقق الجهاز: ${out.size}/${cap.size} شغال")
+        out
     }
 
-    /** يدور في كل المواقع المفعلة ويدمج النتايج — أعلى جودة تكسب. لو مفيش حاجة: بحث الويب. */
+    /** يدور في مواقع قايمة التهيئة بس ويدمج النتايج — أعلى جودة تكسب. مفيش أي بحث ويب خارجي: لو المواقع مرجّعتش حاجة بنقول كده صريح. */
     suspend fun hunt(names: List<String>, kind: String, sites: List<Pair<String, String>>, log: MutableList<String>): List<Link> =
         withContext(Dispatchers.IO) {
             val all = mutableListOf<Link>()
@@ -243,7 +238,6 @@ object DeviceHunt {
             }
             val seen = mutableSetOf<String>(); val merged = mutableListOf<Link>()
             for (f in all.sortedByDescending { it.q }) if (seen.add(f.u)) merged.add(f)
-            if (merged.isEmpty()) merged += webFallback(names, kind, log)
             merged.take(1000)
         }
 }

@@ -67,6 +67,18 @@ class MainActivity : ComponentActivity() {
         val startId = intent?.getStringExtra("titleId")
         DeferredLink.fromIntent(intent)?.let { DeepLink.pending.value = it }
         setContent { FilmkoTheme { App(startId); CrashDialog() } }
+        // بوابة النشر: تشغيل البحث فعليًا على الجهاز/المحاكي (adb am start --es huntSelfTest "اسم") وطباعة النتيجة في logcat بوسم HUNT_SELFTEST — بيثبت إن DeviceHunt بيشتغل على الـAPI ده من غير كراش
+        intent?.getStringExtra("huntSelfTest")?.takeIf { it.isNotBlank() }?.let { q ->
+            kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val log = mutableListOf<String>()
+                try {
+                    val r = DeviceHunt.hunt(listOf(q), "series", listOf("https://cimanow.cc" to "", "https://cimamix.net" to ""), log)
+                    android.util.Log.i("HUNT_SELFTEST", "DONE links=${r.size} log=${log.joinToString(" | ").take(400)}")
+                } catch (t: Throwable) {
+                    android.util.Log.e("HUNT_SELFTEST", "CRASH ${t.javaClass.simpleName}: ${t.message}")
+                }
+            }
+        }
         // قياس صامت لزمن البدء البارد (من غير أي عرض في الواجهة): أول إطار، ثم ظهور المحتوى
         val t0 = if (android.os.Build.VERSION.SDK_INT >= 24) android.os.Process.getStartElapsedRealtime() else android.os.SystemClock.elapsedRealtime()
         val sp = getSharedPreferences("filmko", MODE_PRIVATE)
