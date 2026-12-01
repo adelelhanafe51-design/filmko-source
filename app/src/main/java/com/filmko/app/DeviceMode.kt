@@ -268,6 +268,12 @@ class WebSession(ctx: Context) {
         return out == "ok"
     }
 
+    private val BTNJS = "(function(){try{var a=document.querySelector('a.downloadbtn');if(!a)return '';" +
+        "return (a.href||'')+'\\u0001'+(a.target||'')+'\\u0001'+((a.innerText||a.textContent||'')+'').trim().slice(0,40)}catch(e){return ''}})()"
+    private val TXTJS = "(function(){try{return (document.body.innerText||'').replace(/\\s+/g,' ').slice(0,160)}catch(e){return ''}})()"
+
+    suspend fun load(u: String) { withContext(Dispatchers.Main) { try { wv?.loadUrl(u) } catch (_: Throwable) {} } }
+
     suspend fun gateFlow(pageUrl: String, maxMs: Long = 120_000): Out {
         t0 = System.currentTimeMillis()
         steps.clear()
@@ -281,9 +287,14 @@ class WebSession(ctx: Context) {
         delay(3000)
         note("بعد الكليك الصفحة بقت: " + currentUrl().take(100))
         val deadline = System.currentTimeMillis() + maxMs
-        var clickedDl = 0
-        var clickedDown = 0
         var lastUrl = ""
+        var lastHref = ""
+        var sameClicks = 0
+        var clicks = 0
+        var downs = 0
+        var waitedHere = false
+        var directTried = false
+        var fails = 0
         while (System.currentTimeMillis() < deadline) {
             val got0 = synchronized(hits) { hits.toList() }
             val st0 = got0.firstOrNull { it.contains("/api/videos/stream") }
@@ -292,26 +303,67 @@ class WebSession(ctx: Context) {
                 return Out(first.html, false, false, currentUrl(), first.nav, "gate", got0)
             }
             val cur = currentUrl()
-            if (cur != lastUrl) { lastUrl = cur; note("الصفحة بقت: " + cur.take(100)) }
-            if (clickSelector("a.downloadbtn")) {
-                clickedDl++
-                note("كليك a.downloadbtn رقم " + clickedDl + " على " + cur.take(90))
-                delay(3500); continue
+            if (cur != lastUrl) {
+                lastUrl = cur
+                waitedHere = false
+                sameClicks = 0
+                note("الصفحة بقت: " + cur.take(100))
+                note("نص الصفحة: " + js(TXTJS).take(150))
             }
-            if (clickedDl > 0 && clickedDown < 3) {
-                if (clickText("Download") || clickText("تحميل") || clickSelector("a[href*='bysetayico']")) {
-                    clickedDown++
-                    note("كليك Download رقم " + clickedDown + " على " + currentUrl().take(90))
-                    delay(3500); continue
+            val bi = js(BTNJS)
+            val parts = bi.split('\u0001')
+            val href = parts.getOrNull(0).orEmpty()
+            val target = parts.getOrNull(1).orEmpty()
+            val btxt = parts.getOrNull(2).orEmpty()
+            if (bi.isNotBlank()) {
+                note("downloadbtn: href=" + href.take(90) + " target=" + target + " text=" + btxt)
+                // 1) استنى العدّاد الأول قبل أي كليك
+                if (!waitedHere) {
+                    waitedHere = true
+                    note("استنى 12 ثانية قبل ما ألمس الزرار (عدّاد الصفحة)")
+                    delay(12_000)
+                    continue
+                }
+                // 2) لو الـhref رابط حقيقي: افتحه في نفس الجلسة بدل الكليك
+                if (href.startsWith("http") && !href.contains("freex2line") && !directTried) {
+                    directTried = true
+                    note("استراتيجية 1: فتح href مباشرة في نفس الجلسة: " + href.take(110))
+                    load(href)
+                    delay(3500)
+                    continue
                 }
             }
-            if (clickedDl == 0) {
+            if (clickSelector("a.downloadbtn")) {
+                clicks++
+                if (href == lastHref) sameClicks++ else { sameClicks = 1; lastHref = href }
+                note("كليك a.downloadbtn رقم " + clicks + " (نفس href " + sameClicks + " مرة)")
+                if (sameClicks >= 3) {
+                    fails++
+                    note("استراتيجية فاشلة رقم " + fails + ": الكليك على نفس href مش بيعمل أي حاجة")
+                    if (fails >= 2) {
+                        note("وقفت: استراتيجيتين فشلوا على " + cur.take(90))
+                        break
+                    }
+                    directTried = true
+                }
+                delay(3000)
+                continue
+            }
+            if (clicks > 0 && downs < 3) {
+                if (clickText("Download") || clickText("تحميل") || clickSelector("a[href*='bysetayico']")) {
+                    downs++
+                    note("كليك Download رقم " + downs + " على " + currentUrl().take(90))
+                    delay(3500)
+                    continue
+                }
+            }
+            if (clicks == 0) {
                 if (clickText("شاهد وحمل") || clickText("شاهد و حمل")) note("إعادة كليك شاهد وحمل — لسه مفيش downloadbtn")
             }
             delay(2500)
         }
         val got = synchronized(hits) { hits.toList() }
-        note("انتهى الوقت: downloadbtn " + clickedDl + "، Download " + clickedDown + "، طلبات مرشحة " + got.size)
+        note("انتهى: downloadbtn " + clicks + "، Download " + downs + "، استراتيجيات فاشلة " + fails + "، طلبات مرشحة " + got.size)
         for (h in got.takeLast(6)) note("مرشح: " + h.take(110))
         if (got.isEmpty()) note("مفيش أي طلب على /api/videos/stream أو bysetayico أو mp4 — البوابة عمرها ما فتحت")
         return Out(first.html, false, false, currentUrl(), first.nav, "gate-timeout", got)
