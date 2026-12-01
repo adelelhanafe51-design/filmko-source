@@ -131,6 +131,8 @@ class WebSession(ctx: Context) {
     // آخر صفحة وقفت عليها البوابة ونصّها، عشان المستند يحمل الدليل من أول تشغيل
     @Volatile var gateHtml: String? = null
     @Volatile var gateUrl: String? = null
+    /** الموقع طلب تحقق بشري: بننبّه المستخدم يعمله بنفسه في نفس الجلسة */
+    var onNeedUser: ((String) -> Unit)? = null
 
     private fun note(m: String) {
         val el = if (t0 == 0L) 0L else (System.currentTimeMillis() - t0) / 1000
@@ -320,6 +322,16 @@ window.open=function(u,n,f){try{if(u)window.__flkOpened.push(String(u));}catch(e
 try{return o.call(window,u,n,f);}catch(e){return null;}};
 return 'ok';}catch(e){return 'err'}})()"""
 
+    private val HUMANJS = """(function(){try{
+var t=((document.body.innerText||'')+'').toLowerCase();
+var u=(location.href||'').toLowerCase();
+if(t.indexOf('confirm you are human')>=0)return '1';
+if(t.indexOf('i am human')>=0)return '1';
+if(t.indexOf('not a robot')>=0)return '1';
+if(t.indexOf('human')>=0&&t.indexOf('confirm')>=0)return '1';
+if((u.indexOf('redirectingfree')>=0||u.indexOf('href.li')>=0)&&t.length<600)return '1';
+return '0';}catch(e){return '0'}})()"""
+
     private val HTMLJS = """(function(){try{return document.documentElement.outerHTML}catch(e){return ''}})()"""
 
     private val DRAINJS = """(function(){try{var a=window.__flkOpened||[];window.__flkOpened=[];return a.join('\n');}catch(e){return ''}})()"""
@@ -380,6 +392,9 @@ return 'ok';}catch(e){return 'err'}})()"""
         }
     }
 
+    /** صفحة التحقق البشري («Confirm you are human» / «I am human» / redirectingfree) */
+    private suspend fun isHumanCheck(): Boolean = js(HUMANJS) == "1"
+
     suspend fun gateFlow(pageUrl: String, maxMs: Long = 120_000): Out {
         t0 = System.currentTimeMillis()
         steps.clear()
@@ -395,7 +410,7 @@ return 'ok';}catch(e){return 'err'}})()"""
         delay(3000)
         drainOpened()
         note("بعد الكليك الصفحة بقت: " + currentUrl().take(100))
-        val deadline = System.currentTimeMillis() + maxMs
+        var deadlineAt = System.currentTimeMillis() + maxMs
         var lastUrl = ""
         var lastHref = ""
         var lastBtn = ""
@@ -407,8 +422,10 @@ return 'ok';}catch(e){return 'err'}})()"""
         var waitedAt = 0L
         var pageSince = System.currentTimeMillis()
         var cdLogged = -1
+        var humanAsked = false
+        var humanAt = 0L
         val watched = mutableSetOf<String>()
-        while (System.currentTimeMillis() < deadline) {
+        while (System.currentTimeMillis() < deadlineAt) {
             val got0 = synchronized(hits) { hits.toList() }
             val st0 = got0.firstOrNull { it.contains("/api/videos/stream") }
             if (st0 != null) {
@@ -426,6 +443,24 @@ return 'ok';}catch(e){return 'err'}})()"""
                 note("الصفحة بقت: " + cur.take(100))
                 note("نص الصفحة: " + js(TXTJS).take(150))
                 if (cur.contains("/watching/") && watched.add(cur)) watchStep()
+            }
+            // تحقق بشري = ممنوع أي كليك أو تخطي: بنعرض الصفحة للمستخدم ونستنى «خلصت»
+            if (isHumanCheck()) {
+                if (!humanAsked) {
+                    humanAsked = true
+                    humanAt = System.currentTimeMillis()
+                    note("تحقق بشري: الصفحة بتطلب «أنا إنسان» — وقفت الكليك وبستنى المستخدم على " + cur.take(80))
+                    try { onNeedUser?.invoke(cur) } catch (_: Throwable) {}
+                    deadlineAt = maxOf(deadlineAt, System.currentTimeMillis() + 300_000L)
+                }
+                val solved = try { Repo.prefs.getLong("solved_at", 0L) } catch (_: Throwable) { 0L }
+                if (solved > humanAt) {
+                    note("المستخدم دوس «خلصت» — بعيد تحميل نفس الصفحة في نفس الجلسة: " + cur.take(80))
+                    load(cur)
+                    delay(4000)
+                    humanAsked = false
+                } else delay(5000)
+                continue
             }
             val bi = js(CDJS)
             val parts = bi.split('\u0001')
@@ -609,8 +644,8 @@ class DeviceModeService : Service() {
             val pi = android.app.PendingIntent.getActivity(this, 7, i, flags)
             nm.notify(4408, NotificationCompat.Builder(this, "device_ask")
                 .setSmallIcon(android.R.drawable.stat_notify_error)
-                .setContentTitle("الموقع طلب كابتشا")
-                .setContentText("افتح الصفحة وحلها بنفسك مرة، والتهيئة تكمل لوحدها")
+                .setContentTitle("الموقع طلب تحقق بشري")
+                .setContentText("افتح الصفحة واعمل التحقق بنفسك (أنا إنسان / كابتشا)، وبعدين دوس خلصت")
                 .setAutoCancel(true).setContentIntent(pi).setPriority(NotificationCompat.PRIORITY_HIGH).build())
         } catch (_: Throwable) {}
     }
@@ -632,6 +667,7 @@ class DeviceModeService : Service() {
                 val found = try {
                     WebQueue.run {
                         val ses = WebSession(this@DeviceModeService)
+                        ses.onNeedUser = { u -> askUser(u) }
                         try {
                             ses.open()
                             log.add("جلسة واحدة ${ses.id} — من أول البحث لآخر صفحة")

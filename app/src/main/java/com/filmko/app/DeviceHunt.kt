@@ -36,7 +36,7 @@ object DeviceHunt {
     private val ARX by lazy { Regex("""<a[^>]+href=["']([^"']+)["'][^>]*>(.*?)</a>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)) }
     private val TAGRX by lazy { Regex("<[^>]+>") }
     private val ALTRX by lazy { Regex("""alt=["']([^"']+)["']""") }
-    private val SUBRX by lazy { Regex("(حلقه|حلقة|episode|ep\b|مشاهده|مشاهدة|watch|تحميل|download|موسم|season|جزء|part\b)", RegexOption.IGNORE_CASE) }
+    private val SUBRX by lazy { Regex("(حلقه|حلقة|episode|ep\b|مشاهده|مشاهدة|شاهد|watch|تحميل|download|موسم|season|جزء|part\b)", RegexOption.IGNORE_CASE) }
     private val SUBHRX by lazy { Regex("/(episode|ep|watch|download)[/-]", RegexOption.IGNORE_CASE) }
     private val SEARX by lazy { Regex("""(?:موسم|season)\s*(\d+)""", RegexOption.IGNORE_CASE) }
     private val EPRX by lazy { Regex("""(?:حلقه|حلقة|episode|ep)\s*(\d+)""", RegexOption.IGNORE_CASE) }
@@ -50,6 +50,9 @@ object DeviceHunt {
     private val CHALLENGE = listOf("just a moment", "cf-chl", "cf-turnstile", "challenge-platform", "attention required", "verify you are human")
     private val FORMRX by lazy { Regex("""<form[^>]+action=["']([^"']+)["']""", RegexOption.IGNORE_CASE) }
     private val INPRX by lazy { Regex("""<input[^>]+name=["'](q|s|search|query|keyword|keys)["']""", RegexOption.IGNORE_CASE) }
+    // رابط البوابة اللي على صفحة العنوان: loadon/?link=<base64> وبيفك لرابط /watching/
+    private val LOADONRX by lazy { Regex("""freex2line\.online/loadon/\?link=([^"'<>\s&]+)""", RegexOption.IGNORE_CASE) }
+    private val ABSURLRX by lazy { Regex("""https?://[^\s"'<>\\]+""", RegexOption.IGNORE_CASE) }
     private val SIGNRX by lazy { Regex("""/(signin|sign-in|login|log-in|auth)(/|[?#]|$)""", RegexOption.IGNORE_CASE) }
 
     private fun norm(s: String): String {
@@ -260,6 +263,63 @@ object DeviceHunt {
         return pats.map { it.replace("{b}", b).replace("{q}", eq) }
     }
 
+    /** slug مطبَّع: حروف وأرقام بس، أي حاجة تانية بقت شرطة */
+    private fun slugOf(s: String): String {
+        val t = norm(s)
+        val sb = StringBuilder(t.length)
+        for (ch in t) { if (Character.isLetterOrDigit(ch)) sb.append(ch) else sb.append('-') }
+        var out = sb.toString()
+        while (out.contains("--")) out = out.replace("--", "-")
+        return out.trim('-')
+    }
+
+    /** مطابقة بالـslug: اسم الفيلم مقابل slug الرابط، السنة بتتشال من المقارنة */
+    private fun slugMatch(name: String, href: String): Boolean {
+        val dec = try { URLDecoder.decode(href, "UTF-8") } catch (_: Throwable) { href }
+        val h = slugOf(dec)
+        if (h.isBlank()) return false
+        val toks = slugOf(name).split('-').filter { it.length >= 3 && it.any { c -> !c.isDigit() } }
+        if (toks.isEmpty()) return false
+        val hit = toks.count { h.contains(it) }
+        if (toks.size == 1) return hit == 1
+        return hit >= toks.size - 1 && hit >= 2
+    }
+
+    /** كل روابط الصفحة نفسها (مش بس الـa) بنفس النطاق، ومطابقة بالـslug */
+    private fun slugScan(html: String, name: String, base: String): String {
+        val host = try { URL(base).host } catch (_: Exception) { "" }
+        for (m in ABSURLRX.findAll(html)) {
+            val u = m.value.trimEnd('.', ',', ')', ']')
+            val h = try { URL(u).host } catch (_: Exception) { null } ?: ""
+            if (host.isNotBlank() && h != host) continue
+            if (slugMatch(name, u)) return u
+        }
+        return ""
+    }
+
+    private fun b64http(s: String): String {
+        val t = s.trim().trim('"', '\'')
+        if (t.length < 8) return ""
+        val padded = if (t.length % 4 == 0) t else t + "=".repeat(4 - t.length % 4)
+        val flags = intArrayOf(android.util.Base64.DEFAULT, android.util.Base64.URL_SAFE, android.util.Base64.NO_WRAP, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP)
+        for (fl in flags) {
+            try {
+                val out = String(android.util.Base64.decode(padded, fl), Charsets.UTF_8).trim()
+                if (out.startsWith("http")) return out
+            } catch (_: Throwable) {}
+        }
+        return ""
+    }
+
+    /** رابط البوابة: loadon?link=<base64> في صفحة العنوان بيتفك لرابط /watching/ */
+    fun gateEntry(html: String, pageUrl: String): String {
+        val m = LOADONRX.find(html) ?: return pageUrl
+        val raw = m.groupValues[1].replace("&amp;", "&")
+        val dec = try { URLDecoder.decode(raw, "UTF-8") } catch (_: Throwable) { raw }
+        val out = b64http(dec).ifBlank { b64http(raw) }
+        return if (out.startsWith("http")) out else pageUrl
+    }
+
     private fun anchors(pageUrl: String, html: String): List<Pair<String, String>> {
         val base = try { URL(pageUrl) } catch (_: Exception) { return emptyList() }
         val out = mutableListOf<Pair<String, String>>()
@@ -322,7 +382,8 @@ object DeviceHunt {
         for (u in revaLinks(html)) if (found.none { it.u == u }) found.add(Link(u, qualityOf(u), sHint, 0))
         if (depth >= 2) return
         val subs = anchors(pageUrl, html)
-            .filter { (h, l) -> SUBRX.containsMatchIn(l) || SUBHRX.containsMatchIn(h) }
+            // صفحات البوابة نفسها مش صفحات محتوى: البوابة بتتمشى في مسارها المستقل
+            .filter { (h, l) -> (SUBRX.containsMatchIn(l) || SUBHRX.containsMatchIn(h)) && !h.contains("freex2line") && !h.contains("/watching/") }
             .distinctBy { it.first }
         for (chunk in subs.chunked(8)) {
             val pages = coroutineScope {
@@ -372,9 +433,13 @@ object DeviceHunt {
                 c.note = "needs-session"
                 continue
             }
-            val cands = anchors(p.url, p.html).filter { (h, l) -> isMatch(l, h, name) }
-            if (cands.isEmpty()) { c.log.add("no match on $su"); continue }
-            val want = cands[0].first
+            val cands = anchors(p.url, p.html).filter { (h, l) -> isMatch(l, h, name) || slugMatch(name, h) }
+            var want = cands.firstOrNull()?.first ?: ""
+            if (want.isBlank()) {
+                val sc = slugScan(p.html, name, p.url)
+                if (sc.isNotBlank()) { want = sc; c.log.add("مطابقة slug: " + sc.take(90)) }
+            }
+            if (want.isBlank()) { c.log.add("no match on $su"); continue }
             val page = get(want, tries = 1, c)
             if (page == null) { c.log.add("title page fail $site"); continue }
             if (page.challenged) { c.log.add("صفحة العنوان محمية على $site"); return emptyList() }
@@ -391,8 +456,10 @@ object DeviceHunt {
             c.log.add("صفحة العنوان ${page.url.take(70)} (${page.html.length} حرف): مفيش لينكات اتستخرجت منها")
             val g = c.gate
             if (g != null) {
-                c.log.add("بمشي مسار البوابة على ${page.url.take(60)}")
-                val extra = try { g(page.url) } catch (t: Throwable) { c.log.add("البوابة فشلت: ${t.message?.take(50)}"); emptyList() }
+                val gurl = gateEntry(page.html, page.url)
+                if (gurl != page.url) c.log.add("رابط البوابة من loadon: " + gurl.take(90))
+                c.log.add("بمشي مسار البوابة على ${gurl.take(60)}")
+                val extra = try { g(gurl) } catch (t: Throwable) { c.log.add("البوابة فشلت: ${t.message?.take(50)}"); emptyList() }
                 if (extra.isNotEmpty()) {
                     for (u in extra) if (found.none { it.u == u }) found.add(Link(u, qualityOf(u), 0, 0))
                     c.log.add("البوابة رجّعت ${extra.size} رابط مباشر")

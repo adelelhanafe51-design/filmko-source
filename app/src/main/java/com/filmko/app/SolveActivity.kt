@@ -26,7 +26,7 @@ class SolveActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(24, 16, 24, 16)
         }
         val tv = TextView(this).apply {
-            text = "حل الكابتشا هنا بنفسك، وبعدين دوس خلصت"; setTextColor(Color.WHITE); textSize = 13f
+            text = "لو الصفحة طلبت «أنا إنسان» أو كابتشا: اعملها بنفسك هنا، وبعدين دوس خلصت"; setTextColor(Color.WHITE); textSize = 13f
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         val btn = Button(this).apply { text = "خلصت" }

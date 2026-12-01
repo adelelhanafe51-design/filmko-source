@@ -290,6 +290,12 @@ fun PrepPanel() {
                         val found = try {
                             WebQueue.run {
                                 val ses = WebSession(ctx)
+                                ses.onNeedUser = { u ->
+                                    try {
+                                        ctx.startActivity(android.content.Intent(ctx, SolveActivity::class.java)
+                                            .putExtra("url", u).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                                    } catch (_: Throwable) {}
+                                }
                                 try {
                                     ses.open()
                                     log.add("جلسة واحدة ${ses.id} — من أول البحث لآخر صفحة")
