@@ -418,22 +418,39 @@ return '0';}catch(e){return '0'}})()"""
             val cd = js(CDJS).split('\u0001').getOrNull(4).orEmpty().toIntOrNull() ?: 0
             note("عدّاد bysetayico: " + cd + "ث")
         }
-        // الپيلز: بنقراها كل ~ثانية لحد ما تلاقي روابط حقيقية — الموقع بيخفيها وبيوريها لحظة
-        var pills = 0
+        // الپيلز: بنقراها كل ~ثانية لحد ما تلاقي روابط حقيقية — الموقع بيخفيها وبيوريها لحظة.
+        // بيتسجل كل اللي شفناه، بس المهمة بتاخد أعلى جودة بس (1080p، ولو مش موجودة اللي بعدها)
+        val seenPills = LinkedHashMap<String, String>()   // لينك ← جودة
         for (round in 0 until 25) {
             val raw = try { js(PILLJS) } catch (_: Throwable) { "" }
             if (raw.isNotBlank()) {
                 for (line in raw.split("\n")) {
+                    val q = line.substringBefore("||").trim()
                     val u = line.substringAfter("||", "").trim()
                     if (!u.startsWith("http")) continue
-                    val isNew = synchronized(hits) { if (hits.contains(u)) false else { hits.add(u); true } }
-                    if (isNew) { pills++; note("پيل " + line.substringBefore("||").trim() + ": " + u.take(130)) }
+                    if (!seenPills.containsKey(u)) {
+                        seenPills[u] = q
+                        note("پيل " + q + ": " + u.take(130))
+                    }
                 }
             }
-            if (pills >= 4) break
+            if (seenPills.size >= 4) break
             delay(800)
         }
-        note("پيلز صفحة التحميل: " + pills + " رابط")
+        note("پيلز صفحة التحميل: " + seenPills.size + " رابط")
+        if (seenPills.isNotEmpty()) {
+            val rank = mapOf("1080p" to 4, "720p" to 3, "480p" to 2, "360p" to 1)
+            val top = seenPills.values.map { rank[it] ?: 0 }.maxOrNull() ?: 0
+            val best = seenPills.filterValues { (rank[it] ?: 0) == top }.keys.toList()
+            if (top > 0) {
+                for (u in best) synchronized(hits) { if (!hits.contains(u)) hits.add(0, u) }
+                note("أعلى جودة: " + seenPills[best[0]] + " — المهمة بتاخد " + best.size + " لينك بيها بس (" + best[0].take(110) + ")")
+            } else {
+                // مفيش جودة معروفة: بناخد اللي اتقرا زي ما هو
+                for (u in seenPills.keys) synchronized(hits) { if (!hits.contains(u)) hits.add(0, u) }
+                note("مفيش جودة معروفة على الپيلز — اتبعت " + seenPills.size + " لينك زي ما هو")
+            }
+        }
         if (tok.isNotBlank()) {
             val origin = try { java.net.URI(currentUrl()).let { it.scheme + "://" + it.host } } catch (_: Throwable) { "" }
             if (origin.isNotBlank()) {
