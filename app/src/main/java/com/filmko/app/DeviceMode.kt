@@ -418,6 +418,22 @@ return '0';}catch(e){return '0'}})()"""
             val cd = js(CDJS).split('\u0001').getOrNull(4).orEmpty().toIntOrNull() ?: 0
             note("عدّاد bysetayico: " + cd + "ث")
         }
+        // الپيلز: بنقراها كل ~ثانية لحد ما تلاقي روابط حقيقية — الموقع بيخفيها وبيوريها لحظة
+        var pills = 0
+        for (round in 0 until 25) {
+            val raw = try { js(PILLJS) } catch (_: Throwable) { "" }
+            if (raw.isNotBlank()) {
+                for (line in raw.split("\n")) {
+                    val u = line.substringAfter("||", "").trim()
+                    if (!u.startsWith("http")) continue
+                    val isNew = synchronized(hits) { if (hits.contains(u)) false else { hits.add(u); true } }
+                    if (isNew) { pills++; note("پيل " + line.substringBefore("||").trim() + ": " + u.take(130)) }
+                }
+            }
+            if (pills >= 4) break
+            delay(800)
+        }
+        note("پيلز صفحة التحميل: " + pills + " رابط")
         if (tok.isNotBlank()) {
             val origin = try { java.net.URI(currentUrl()).let { it.scheme + "://" + it.host } } catch (_: Throwable) { "" }
             if (origin.isNotBlank()) {
@@ -427,6 +443,27 @@ return '0';}catch(e){return '0'}})()"""
             }
         }
     }
+
+    /**
+     * پيلز صفحة التحميل: كل زرار جودة (1080p/720p/480p/360p) وهدفه الحقيقي،
+     * وكمان أي لينك سيرفر مكتوب في سكربتات الصفحة (vk / forafile / frdl / listeamed).
+     * الموقع بيحوّل الـhref لـjavascript:void(0) بعد التحميل، فالقراية بتتكرر لحد ما اللينك يبان.
+     */
+    private const val PILLJS = """(function(){
+function cut(x){var r='';for(var i=0;i<x.length;i++){var c=x.charCodeAt(i);if(c===34||c===39||c===60||c===62||c===32||c===92||c===10||c===9)break;r+=x.charAt(i);}return r;}
+var out=[];var seen={};
+function add(t,h){if(!h||h.indexOf('http')!==0||seen[h])return;seen[h]=1;out.push(t+'||'+h);}
+var qs=['1080p','720p','480p','360p'];
+var as=document.querySelectorAll('a');
+for(var i=0;i<as.length;i++){var a=as[i];var t=(a.textContent||'').replace(/[ \n\t]+/g,' ').trim();
+ for(var j=0;j<qs.length;j++){if(t.indexOf(qs[j])===0){add(qs[j],a.getAttribute('href')||'');}}}
+var keys=['vk.com/s/v1/doc/','forafile.com/','frdl.io/','listeamed.net/','listeamed.com/'];
+var sc=document.querySelectorAll('script');
+for(var k=0;k<sc.length;k++){var s=sc[k].textContent||'';if(s.length>400000)continue;
+ var parts=s.split('http');
+ for(var m=1;m<parts.length;m++){var u='http'+cut(parts[m]);
+  for(var n=0;n<keys.length;n++){if(u.indexOf(keys[n])>=0){add(keys[n],u);}}}}
+return out.join('\n');})()"""
 
     /** صفحة التحقق البشري («Confirm you are human» / «I am human» / redirectingfree) */
     private suspend fun isHumanCheck(): Boolean = js(HUMANJS) == "1"
