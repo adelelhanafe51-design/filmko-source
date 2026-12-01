@@ -89,7 +89,7 @@ object DeviceHunt {
         val key = landed.substringAfter("://").trimEnd('/').substringAfter('/').take(20)
         if (key.isBlank()) return "30x"
         try {
-            for (m in METAREF.findAll(html)) if (m.groupValues[1].contains(key)) return "meta"
+            for (rx in METAREF) for (m in rx.findAll(html)) if (m.groupValues[1].contains(key)) return "meta"
             for (m in JSREPL.findAll(html)) if (m.groupValues[1].contains(key)) return "js"
             for (m in JSLOC.findAll(html)) if (m.groupValues[1].contains(key)) return "js"
         } catch (_: Throwable) {}
