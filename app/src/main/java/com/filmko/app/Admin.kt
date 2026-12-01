@@ -171,11 +171,8 @@ fun AdminScreen(nav: Nav) {
         "السجل" to listOf("السجل"),
         "النظام" to listOf("النظام"),
         "الإعلانات" to listOf("زر ادعمنا"),
-        "البلاغات" to listOf("البلاغات"),
-        "الدعم" to listOf("الدعم"),
-        "الأجهزة" to listOf("الأجهزة"),
-        "التهيئة" to listOf("التهيئة"),
-        "الإعدادات" to listOf("الإعدادات")
+        "البلاغات" to listOf("البلاغات", "الدعم", "الأجهزة"),
+        "التهيئة" to listOf("التهيئة")
     )
 
     Column(Modifier.fillMaxSize()) {
@@ -208,11 +205,10 @@ fun AdminScreen(nav: Nav) {
             20 -> LogTab()
             30 -> SystemV2()
             40 -> AdsTab()
-            50 -> ReportsTab(nav) { id -> ChatAdmin.target.value = id; sel = 6; sub = 0 }
-            60 -> ChatAdminTab()
-            70 -> UsersTab { id -> ChatAdmin.target.value = id; sel = 6; sub = 0 }
-            80 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { PrepPanel() }
-            90 -> SettingsTab()
+            50 -> ReportsTab(nav) { id -> ChatAdmin.target.value = id; sel = 5; sub = 1 }
+            51 -> ChatAdminTab()
+            52 -> UsersTab { id -> ChatAdmin.target.value = id; sel = 5; sub = 1 }
+            60 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { PrepPanel() }
             else -> ContentTab(nav)
         } }
     }

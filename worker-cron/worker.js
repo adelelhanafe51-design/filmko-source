@@ -37,20 +37,9 @@ async function validUser(env, t) {
 }
 async function resolveRef(env, ref) {
   if (ref.startsWith("tg://")) {
-    // ref: tg://<chat>/<n>:<fid1>,<fid2>,...  (n = number of parts). Old single-file refs still work.
-    const seg = (ref.split("/").pop() || "");
-    const m = seg.match(/^(\d+):(.+)$/);
-    const fids = (m ? m[2] : seg).split(",").map((x) => x.trim()).filter(Boolean);
-    if (!fids.length) return null;
-    const urls = [], sizes = [];
-    for (const fid of fids) {
-      const j = await (await fetch(`https://api.telegram.org/bot${env.TG_TOKEN}/getFile?file_id=${encodeURIComponent(fid)}`)).json();
-      if (!j.ok || !j.result || !j.result.file_path) return null;   // any failed part = not a valid copy
-      urls.push(`https://api.telegram.org/file/bot${env.TG_TOKEN}/${j.result.file_path}`);
-      sizes.push(j.result.file_size || 0);
-    }
-    if (urls.length === 1) return urls[0];
-    return { parts: urls, sizes, n: urls.length };
+    const fid = ref.split("/").pop();
+    const j = await (await fetch(`https://api.telegram.org/bot${env.TG_TOKEN}/getFile?file_id=${encodeURIComponent(fid)}`)).json();
+    return j.ok ? `https://api.telegram.org/file/bot${env.TG_TOKEN}/${j.result.file_path}` : null;
   }
   if (ref.startsWith("kd://")) {
     const [, drive, fid] = ref.match(/^kd:\/\/(\d+)\/(\d+)$/) || [];
@@ -124,9 +113,7 @@ export default {
         if (!(ref.startsWith("tg://") || ref.startsWith("kd://") || ref.startsWith("mf://"))) return new Response("bad ref", { status: 400 });
         if (!(await validUser(env, u.searchParams.get("t")))) return new Response("unauthorized", { status: 401 });
         const direct = await resolveRef(env, ref);
-        if (!direct) return new Response("resolve failed", { status: 502 });
-        if (typeof direct === "object") return new Response(JSON.stringify(direct), { status: 200, headers: { "content-type": "application/json", "cache-control": "no-store" } });
-        return Response.redirect(direct, 302);
+        return direct ? Response.redirect(direct, 302) : new Response("resolve failed", { status: 502 });
       } catch { return new Response("resolve error", { status: 502 }); }
     }
     return new Response("ok");
