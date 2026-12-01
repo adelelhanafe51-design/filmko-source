@@ -128,6 +128,7 @@ class WebSession(ctx: Context) {
     // سطر لكل خطوة جوه البوابة، عشان اللوج يقولنا فشلت فين بالظبط
     val steps = mutableListOf<String>()
     private var t0 = 0L
+    private var consoleSeen = 0
     // آخر صفحة وقفت عليها البوابة ونصّها، عشان المستند يحمل الدليل من أول تشغيل
     @Volatile var gateHtml: String? = null
     @Volatile var gateUrl: String? = null
@@ -201,6 +202,14 @@ class WebSession(ctx: Context) {
         } catch (_: Throwable) {}
         try {
             w.webChromeClient = object : android.webkit.WebChromeClient() {
+                override fun onConsoleMessage(m: android.webkit.ConsoleMessage?): Boolean {
+                    try {
+                        val t = (m?.message() ?: "").take(180)
+                        if (t.isNotBlank() && consoleSeen < 15) { consoleSeen++; note("console: " + t) }
+                    } catch (_: Throwable) {}
+                    return true
+                }
+
                 override fun onCreateWindow(view: android.webkit.WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean {
                     val tr = try { resultMsg?.obj as? android.webkit.WebView.WebViewTransport } catch (_: Throwable) { null } ?: return false
                     val tmp = try { android.webkit.WebView(app) } catch (_: Throwable) { null } ?: return false
@@ -369,6 +378,17 @@ try{var e=document.querySelector('input[name="cf-turnstile-response"]');if(e)t=e
 try{if(!t&&window.turnstile&&window.turnstile.getResponse)t=window.turnstile.getResponse()||'';}catch(e){}
 if(t&&t.length>10)return 'tok';
 return '0';}catch(e){return '0'}})()"""
+
+    /** جرد السكربتات: كل .js واتحمّل ولا لأ + هل jQuery والبلجن موجودين */
+    private val SCRIPTSJS = """(function(){try{
+var out=[];
+try{var es=performance.getEntriesByType('resource')||[];
+for(var j=0;j<es.length;j++){var e=es[j];var n=e.name||'';
+if(/\.js(\?|$)/.test(n)){out.push(n.split('/').pop().slice(0,40)+'='+(e.transferSize||0)+'/'+Math.round(e.duration||0));}}}catch(e){}
+var jq=(typeof window.jQuery);
+var cd='no-jq';
+try{if(window.jQuery&&window.jQuery.fn)cd=(typeof window.jQuery.fn.countdown360);}catch(e){}
+return 'jq:'+jq+'|countdown360:'+cd+'|'+out.slice(0,8).join(', ');}catch(e){return 'ERR';}})()"""
 
     private val HUMANJS = """(function(){try{
 var t=((document.body.innerText||'')+'').toLowerCase();
@@ -539,6 +559,7 @@ return out.join('\n');})()"""
              else if (warmRoot.isNotBlank()) " — اللينك العميق فتح صح" else ""))
         if (first.challenged || first.captcha) return first
         if (awaitReady()) note("الصفحة جاهزة (readyState complete وفيها نص) — هبدأ أتعامل معاها") else note("الصفحة مش جاهزة بعد 8ث — هكمل بحرص من غير كليك أعمى")
+        try { val inv = js(SCRIPTSJS); if (inv.isNotBlank()) note("سكربتات: " + inv.take(400)) } catch (_: Throwable) {}
         val wo = js(OPENJS)
         note("مراقبة window.open: " + (if (wo == "ok") "اتعملت" else "فشلت: " + wo.take(30)))
         // المسار اللي بيثبت يدوي عنده بالحرف: ضغط «شاهد وحمل الان» → استنى العد والتوكن →
