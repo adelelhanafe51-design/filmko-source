@@ -466,7 +466,7 @@ return '0';}catch(e){return '0'}})()"""
      * وكمان أي لينك سيرفر مكتوب في سكربتات الصفحة (vk / forafile / frdl / listeamed).
      * الموقع بيحوّل الـhref لـjavascript:void(0) بعد التحميل، فالقراية بتتكرر لحد ما اللينك يبان.
      */
-    private const val PILLJS = """(function(){
+    private val PILLJS = """(function(){
 function cut(x){var r='';for(var i=0;i<x.length;i++){var c=x.charCodeAt(i);if(c===34||c===39||c===60||c===62||c===32||c===92||c===10||c===9)break;r+=x.charAt(i);}return r;}
 var out=[];var seen={};
 function add(t,h){if(!h||h.indexOf('http')!==0||seen[h])return;seen[h]=1;out.push(t+'||'+h);}
