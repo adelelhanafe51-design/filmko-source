@@ -168,7 +168,6 @@ fun AdminScreen(nav: Nav) {
     val chips = listOf(
         "المحتوى" to listOf("المحتوى", "QR"),
         "المهام" to listOf("المهام"),
-        "السجل" to listOf("السجل"),
         "الإعلانات" to listOf("زر ادعمنا"),
         "التهيئة" to listOf("التهيئة")
     )
@@ -200,9 +199,8 @@ fun AdminScreen(nav: Nav) {
             0 -> ContentTab(nav)
             1 -> QrTab(nav)
             10 -> TasksTab()
-            20 -> LogTab()
-            30 -> AdsTab()
-            40 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { PrepPanel() }
+            20 -> AdsTab()
+            30 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { PrepPanel() }
             else -> ContentTab(nav)
         } }
     }
