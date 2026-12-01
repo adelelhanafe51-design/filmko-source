@@ -261,7 +261,7 @@ fun PrepPanel() {
                             }
                         }
                         if (out.isEmpty()) msg = "مش لاقي الاسم ده — جرب تكتبه بطريقة تانية"
-                        else matches = out.take(6).map { hit ->
+                        else { val ms = out.take(6).map { hit ->
                             // القاعدة الثابتة: الاسم المعروض هو original_title/original_name زي ما الإنتاج سمّاه — ممنوع ترجمة حرفية. المترجمات أسماء مستعارة للبحث بس
                             val loc = hit.optString(if (kind == "series") "name" else "title")
                             val orig = hit.optString(if (kind == "series") "original_name" else "original_title")
@@ -280,6 +280,7 @@ fun PrepPanel() {
                                 "year" to hit.optString(if (kind == "series") "first_air_date" else "release_date").take(4),
                                 "poster" to (if (pp.isBlank() || pp == "null") "" else "https://image.tmdb.org/t/p/w500$pp"),
                             )
+                            matches = ms
                         }
                     } catch (e: Exception) { msg = "مقدرتش أجيب العنوان: ${e.message?.take(60)}" }
                     busy = false
@@ -579,6 +580,19 @@ fun PrepPanel() {
                     } catch (e: Exception) { msg = "مقدرتش أبدأ: ${e.message?.take(60)}" }
                     busy = false
             }
+        }
+
+        // تلقائي تمامًا: لو فيه نتيجة واحدة واضحة، المهمة بتبدأ لوحدها من غير أي ضغطة
+        androidx.compose.runtime.LaunchedEffect(matches) {
+            if (matches.isEmpty()) return@LaunchedEffect
+            val q0 = name.trim().lowercase()
+            val best = matches.firstOrNull { m ->
+                listOf("title", "otitle", "atitle").any { k ->
+                    val v = (m[k] as? String).orEmpty().lowercase()
+                    v.isNotBlank() && (v == q0 || v.contains(q0) || q0.contains(v))
+                }
+            } ?: matches.firstOrNull().takeIf { matches.size == 1 }
+            if (best != null) { matches = emptyList(); startPrep(best) }
         }
 
         if (matches.isNotEmpty()) {
