@@ -290,8 +290,8 @@ fun PrepPanel() {
                                 "year" to hit.optString(if (kind == "series") "first_air_date" else "release_date").take(4),
                                 "poster" to (if (pp.isBlank() || pp == "null") "" else "https://image.tmdb.org/t/p/w500$pp"),
                             )
-                            matches = ms
                         }
+                        matches = ms
                     } catch (e: Exception) { msg = "مقدرتش أجيب العنوان: ${e.message?.take(60)}" }
                     busy = false
                 }
