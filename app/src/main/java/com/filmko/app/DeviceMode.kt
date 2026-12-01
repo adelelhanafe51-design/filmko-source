@@ -330,7 +330,10 @@ if(t.indexOf('i am human')>=0)return '1';
 if(t.indexOf('not a robot')>=0)return '1';
 if(t.indexOf('human')>=0&&t.indexOf('confirm')>=0)return '1';
 var gateTxt=(t.indexOf('رابط المشاهدة')>=0)||(t.indexOf('سيتم اظهار')>=0)||(t.indexOf('سيتم إظهار')>=0);
-var ts=(document.querySelector('input[name="cf-turnstile-response"],[data-turnstile-cdata],.cf-turnstile')!==null)||(window.CimaTurnstile!==undefined);
+var ts=false;
+try{var el=document.querySelector('input[name="cf-turnstile-response"],[data-turnstile-cdata],.cf-turnstile,iframe[src*="challenges.cloudflare.com"]');
+if(el){var r=el.getBoundingClientRect();ts=(r.width>0&&r.height>0);}}catch(e){}
+if(window.CimaTurnstile!==undefined)ts=true;
 if(gateTxt||ts)return '1';
 if((u.indexOf('redirectingfree')>=0||u.indexOf('href.li')>=0)&&t.length<600)return '1';
 return '0';}catch(e){return '0'}})()"""
@@ -452,6 +455,7 @@ return '0';}catch(e){return '0'}})()"""
         var pageSince = System.currentTimeMillis()
         var cdLogged = -1
         var humanAsked = false
+        var forceHuman = false
         var humanAt = 0L
         val watched = mutableSetOf<String>()
         while (System.currentTimeMillis() < deadlineAt) {
@@ -474,7 +478,7 @@ return '0';}catch(e){return '0'}})()"""
                 if (cur.contains("/watching/") && watched.add(cur)) watchStep()
             }
             // تحقق بشري = ممنوع أي كليك أو تخطي: بنعرض الصفحة للمستخدم ونستنى «خلصت»
-            if (isHumanCheck()) {
+            if (forceHuman || isHumanCheck()) {
                 if (!humanAsked) {
                     humanAsked = true
                     humanAt = System.currentTimeMillis()
@@ -492,11 +496,13 @@ return '0';}catch(e){return '0'}})()"""
                         note("من جلسة المستخدم: " + us.size + " رابط — أول واحد " + us[0].take(110))
                         return Out(first.html, false, false, cur, first.nav, "gate-user", synchronized(hits) { hits.toList() })
                     }
-                    note("المستخدم دوس «خلصت» بس مفيش رابط في جلسته — بعيد تحميل الصفحة في جلستنا: " + cur.take(80))
+                    note("خلص التحقق ومفيش رابط في جلسته — بعيد تحميل الصفحة في جلستنا: " + cur.take(80))
                     load(cur)
                     delay(4000)
                     humanAsked = false
-                } else delay(5000)
+                    forceHuman = false
+                    waitedAt = 0L
+                } else delay(2000)
                 continue
             }
             val bi = js(CDJS)
@@ -537,6 +543,34 @@ return '0';}catch(e){return '0'}})()"""
                     load(href)
                     delay(3500)
                     drainOpened()
+                    continue
+                }
+                // 3) الزرار مش جاهز (javascript:void(0) أو من غير href حقيقي أو عدّاد شغال): ممنوع كليك
+                val deadHref = href.isBlank() || href.startsWith("javascript")
+                if (deadHref || cd > 0) {
+                    if (waitedAt == 0L) waitedAt = System.currentTimeMillis()
+                    if (cd > 0) {
+                        val wsec = minOf(cd, 20)
+                        note("استنى " + wsec + "ث (الزرار مش جاهز، عدّاد " + cd + "ث)")
+                        delay(wsec * 1000L)
+                    } else if (System.currentTimeMillis() - waitedAt >= 20_000L) {
+                        if (!humanAsked && !forceHuman) {
+                            note("الزرار فضل " + (if (deadHref) "javascript:void(0)" else "من غير href") + " 20ث — بفتح الصفحة للمستخدم يعمل التحقق بنفسه")
+                            forceHuman = true
+                        } else {
+                            fails++
+                            note("فشل استراتيجية رقم " + fails + ": الزرار مش جاهز بعد 20ث على " + cur.take(70))
+                            if (fails >= 2) { note("وقفت: استراتيجيتين فشلوا على " + cur.take(90)); break }
+                            waitedAt = System.currentTimeMillis()
+                        }
+                    } else delay(3000)
+                    continue
+                }
+                if (clicks >= 4) {
+                    fails++
+                    note("فشل استراتيجية رقم " + fails + ": عدد الكليكات وصل " + clicks + " على نفس الزرار")
+                    if (fails >= 2) { note("وقفت: استراتيجيتين فشلوا على " + cur.take(90)); break }
+                    waitedAt = System.currentTimeMillis()
                     continue
                 }
                 if (clickSelector("a.downloadbtn")) {
@@ -676,12 +710,13 @@ class DeviceModeService : Service() {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel("device_ask", "محتاج تدخلك", NotificationManager.IMPORTANCE_HIGH))
             val i = Intent(this, SolveActivity::class.java).putExtra("url", exact).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try { startActivity(i) } catch (_: Throwable) {}
             val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) android.app.PendingIntent.FLAG_IMMUTABLE else 0)
             val pi = android.app.PendingIntent.getActivity(this, 7, i, flags)
             nm.notify(4408, NotificationCompat.Builder(this, "device_ask")
                 .setSmallIcon(android.R.drawable.stat_notify_error)
                 .setContentTitle("الموقع طلب تحقق بشري")
-                .setContentText("افتح الصفحة واعمل التحقق بنفسك (أنا إنسان / كابتشا)، وبعدين دوس خلصت")
+                .setContentText("افتح الصفحة واعمل التحقق بنفسك (أنا إنسان / كابتشا)، وأول ما تعدّي التهيئة بتكمل لوحدها")
                 .setAutoCancel(true).setContentIntent(pi).setPriority(NotificationCompat.PRIORITY_HIGH).build())
         } catch (_: Throwable) {}
     }
