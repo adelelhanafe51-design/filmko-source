@@ -56,7 +56,12 @@ fun BackupTab() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("النسخ الاحتياطي", fontWeight = FontWeight.Bold, fontSize = 19.sp)
-        Text("آخر نسخة ناجحة: " + (CloudBackup.lastOk().takeIf { it > 0 }?.let { fmtDate(it) } ?: "لسه مفيش") + "\nآخر محاولة: " + CloudBackup.lastStatus().ifBlank { "—" },
+        androidx.compose.runtime.LaunchedEffect(Unit) { try { GhStore.watch("hub/backup_run") } catch (_: Throwable) {} }
+        val br = remember(tick) { GhStore.doc("hub/backup_run") }
+        val brAt = br.getLong("at") ?: 0L
+        if (brAt > 0) Text("نسخة السيرفر (filmko-backup، كل 6 ساعات): " + (if (br.getBoolean("ok") == true) "نجحت" else "فشلت " + (br.getString("err").orEmpty())) + " • " + fmtDate(brAt) + (br.getString("name").orEmpty().let { if (it.isBlank()) "" else " • $it" }), color = C.Soft, fontSize = 13.sp)
+        else Text("نسخة السيرفر (filmko-backup): لسه مفيش تشغيل مسجّل", color = C.Muted, fontSize = 13.sp)
+        Text("آخر نسخة من التطبيق: " + (CloudBackup.lastOk().takeIf { it > 0 }?.let { fmtDate(it) } ?: "لسه مفيش") + "\nآخر محاولة: " + CloudBackup.lastStatus().ifBlank { "—" },
             color = C.Muted, fontSize = 13.sp)
 
         Text("1) كلمة سر التشفير", fontWeight = FontWeight.Bold)
