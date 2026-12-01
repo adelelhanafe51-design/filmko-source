@@ -402,9 +402,21 @@ return '0';}catch(e){return '0'}})()"""
         t0 = System.currentTimeMillis()
         steps.clear()
         note("بداية على " + pageUrl.take(90))
+        // تسخين الجلسة: الموقع بيرجّع اللينك العميق للرئيسية لو الجلسة عمرها ما فتحت الموقع نفسه.
+        // بنفتح الجذر الأول ونستنى شوية، وبعدين نروح للّينك العميق — زي أي زائر عادي.
+        val warmRoot = if (pageUrl.contains("://"))
+            pageUrl.substringBefore("://") + "://" + pageUrl.substringAfter("://").substringBefore("/") + "/" else ""
+        if (warmRoot.isNotBlank() && warmRoot.trimEnd('/') != pageUrl.trimEnd('/')) {
+            load(warmRoot)
+            delay(1600)
+            note("تسخين الجلسة: فتحت " + warmRoot.take(60) + " الأول — الصفحة دلوقتي: " + currentUrl().take(60))
+        }
         val first = render(pageUrl, settleMs = 3500, maxMs = 30_000)
-        note("الصفحة: " + (first.finalUrl ?: pageUrl).take(90) + " — " + (first.html?.length ?: 0) + " حرف" +
-            (if (first.challenged) " — تحدي" else "") + (if (first.captcha) " — كابتشا" else ""))
+        val landed0 = first.finalUrl ?: pageUrl
+        note("الصفحة: " + landed0.take(90) + " — " + (first.html?.length ?: 0) + " حرف" +
+            (if (first.challenged) " — تحدي" else "") + (if (first.captcha) " — كابتشا" else "") +
+            (if (warmRoot.isNotBlank() && landed0.trimEnd('/') == warmRoot.trimEnd('/')) " — رجعت للرئيسية"
+             else if (warmRoot.isNotBlank()) " — اللينك العميق فتح صح" else ""))
         if (first.challenged || first.captcha) return first
         val wo = js(OPENJS)
         note("مراقبة window.open: " + (if (wo == "ok") "اتعملت" else "فشلت: " + wo.take(30)))
@@ -672,7 +684,12 @@ class DeviceModeService : Service() {
                 if (names.isEmpty()) continue
                 val log = TimedLog()
                 var dbg = ""
-                var searchDbg = ""
+                val searchDbg = mutableListOf<String>()
+                val searchUrls = mutableListOf<String>()
+                val putSearch: (MutableMap<String, Any>) -> Unit = { m ->
+                    if (searchDbg.isNotEmpty()) { m["searchHtml"] = searchDbg[0]; m["searchUrl"] = searchUrls[0] }
+                    if (searchDbg.size > 1) { m["searchHtml2"] = searchDbg[1]; m["searchUrl2"] = searchUrls[1] }
+                }
                 var gateDbg = ""
                 var gateUrl = ""
                 val found = try {
@@ -710,8 +727,14 @@ class DeviceModeService : Service() {
                                     }
                                     g.links
                                 }, onPage = { kind2, pu2, ph2 ->
-                                    val cap2 = DeviceHunt.capHtml(ph2)
-                                    if (kind2 == "title") { if (dbg.isEmpty()) dbg = cap2 } else if (searchDbg.isEmpty()) searchDbg = cap2
+                                    if (kind2 == "title") {
+                                        if (dbg.isEmpty()) dbg = DeviceHunt.capHtml(ph2)
+                                    } else if (searchDbg.size < 2) {
+                                        // كل محاولة بحث بتتحفظ لوحدها مع اللينك اللي كانت عليه — عشان أصل أي لينك يبقى معروف
+                                        searchDbg.add(DeviceHunt.capHtml(ph2, 40_000))
+                                        searchUrls.add(pu2)
+                                        log.add("صفحة بحث " + searchDbg.size + ": " + pu2.take(90) + " — " + ph2.length + " حرف")
+                                    }
                                 })
                             }
                         } finally { try { ses.close() } catch (_: Throwable) {} }
@@ -720,7 +743,7 @@ class DeviceModeService : Service() {
                 if (found.isNullOrEmpty()) {
                     val upd = mutableMapOf<String, Any>("log" to log.takeLast(300))
                     if (dbg.isNotBlank()) upd["dbgHtml"] = dbg
-                    if (searchDbg.isNotBlank()) upd["searchHtml"] = searchDbg
+                    putSearch(upd)
                     if (gateDbg.isNotBlank()) { upd["gateHtml"] = gateDbg; upd["gateUrl"] = gateUrl }
                     if (log.any { it.contains("رجّعت الرئيسية") }) {
                         upd["state"] = "needs-session"

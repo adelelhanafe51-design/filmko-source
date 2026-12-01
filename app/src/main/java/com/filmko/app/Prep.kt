@@ -273,7 +273,12 @@ fun PrepPanel() {
                         ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
                         val site0 = enabled.firstOrNull()?.first ?: ""
                         var dbg = ""
-                        var searchDbg = ""
+                        val searchDbg = mutableListOf<String>()
+                        val searchUrls = mutableListOf<String>()
+                        val putSearch: (MutableMap<String, Any>) -> Unit = { m ->
+                            if (searchDbg.isNotEmpty()) { m["searchHtml"] = searchDbg[0]; m["searchUrl"] = searchUrls[0] }
+                            if (searchDbg.size > 1) { m["searchHtml2"] = searchDbg[1]; m["searchUrl2"] = searchUrls[1] }
+                        }
                         var gateDbg = ""
                         var gateUrl = ""
                         // كتابة اللوج أثناء الشغل: كل ثانيتين بالكتير (debounce) بدل كتابة مع كل سطر
@@ -329,8 +334,14 @@ fun PrepPanel() {
                                     }
                                     g.links
                                 }, onPage = { kind2, pu2, ph2 ->
-                                    val cap2 = DeviceHunt.capHtml(ph2)
-                                    if (kind2 == "title") { if (dbg.isEmpty()) dbg = cap2 } else if (searchDbg.isEmpty()) searchDbg = cap2
+                                    if (kind2 == "title") {
+                                        if (dbg.isEmpty()) dbg = DeviceHunt.capHtml(ph2)
+                                    } else if (searchDbg.size < 2) {
+                                        // كل محاولة بحث بتتحفظ لوحدها مع اللينك اللي كانت عليه — عشان أصل أي لينك يبقى معروف
+                                        searchDbg.add(DeviceHunt.capHtml(ph2, 40_000))
+                                        searchUrls.add(pu2)
+                                        log.add("صفحة بحث " + searchDbg.size + ": " + pu2.take(90) + " — " + ph2.length + " حرف")
+                                    }
                                 })
                                     }
                                 } finally { try { ses.close() } catch (_: Throwable) {} }
@@ -368,33 +379,35 @@ fun PrepPanel() {
                                 "log" to log.takeLast(300),
                             )
                             if (dbg.isNotBlank()) upd["dbgHtml"] = dbg
-                            if (searchDbg.isNotBlank()) upd["searchHtml"] = searchDbg
+                            putSearch(upd)
                             if (gateDbg.isNotBlank()) { upd["gateHtml"] = gateDbg; upd["gateUrl"] = gateUrl }
                             Repo.db.collection("prepjobs").document(jid).update(upd).await()
                             msg = "الموقع رجّع الرئيسية بدل صفحة الفيلم — الجلسة مش مكمّلة."
                         } else if (chSite != null) {
                             // تحدي حماية = مفيش فشل يظهر للمستخدم: الوظيفة تفضل searching وneedsBrowser يوصّل الموقع والاسم
                             // عشان البحث يتعمل بمتصفح حقيقي من جهتنا والدورة تكمل لوحدها من غير ما المستخدم يشوف أو يعمل حاجة
-                            Repo.db.collection("prepjobs").document(jid).update(mapOf(
+                            val upd = mutableMapOf<String, Any>(
                                 "needsBrowser" to chSite,
                                 "query" to names.firstOrNull().orEmpty(),
                                 "log" to log.takeLast(300),
                                 "dbgHtml" to dbg,
-                                "searchHtml" to searchDbg,
                                 "gateHtml" to gateDbg,
                                 "gateUrl" to gateUrl,
-                            )).await()
+                            )
+                            putSearch(upd)
+                            Repo.db.collection("prepjobs").document(jid).update(upd).await()
                             msg = "بيدور في المواقع وهيكمل لوحده."
                         } else {
                             val why = if (found == null) "البحث خد وقت أطول من المسموح" else "مفيش لينكات اتلاقت في المواقع المفعّلة"
-                            Repo.db.collection("prepjobs").document(jid).update(mapOf(
+                            val upd = mutableMapOf<String, Any>(
                                 "state" to "failed",
                                 "log" to (log.takeLast(19) + tlStamp(why)),
                                 "foundAt" to System.currentTimeMillis(),
-                                "searchHtml" to searchDbg,
                                 "gateHtml" to gateDbg,
                                 "gateUrl" to gateUrl,
-                            )).await()
+                            )
+                            putSearch(upd)
+                            Repo.db.collection("prepjobs").document(jid).update(upd).await()
                             msg = "$why — فعّل مواقع تانية أو اتأكد إنها شغالة."
                         }
                     } catch (e: Exception) { msg = "مقدرتش أبدأ: ${e.message?.take(60)}" }
