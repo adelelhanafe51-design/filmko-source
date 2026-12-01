@@ -403,16 +403,77 @@ fun LogTab() {
     }
 }
 
-/** صورة المستخدم كنص base64: بتتخزن بجودة كاملة (512 بكسل على الضلع الأطول، JPEG 90) عشان تظهر واضحة مش مبكسلة */
+/**
+ * صورة المستخدم اللي بتتحفظ في قاعدة البيانات كنص base64.
+ * لو الصورة صغيرة كفاية بتتخزن **زي ما هي بالحرف** (بايتات من غير أي ضغط أو تصغير).
+ * الكبيرة بتتصغّر لأن وثيقة Firestore حدها 1 ميجا — والأصل بيتحفظ على الجهاز في photoOriginalFile.
+ */
 fun thumbB64(ctx: android.content.Context, uri: android.net.Uri): String? = try {
-    val bmp = ctx.contentResolver.openInputStream(uri).use { BitmapFactory.decodeStream(it) } ?: return null
-    val s = 512f / maxOf(bmp.width, bmp.height)
-    val sm = if (s >= 1f) bmp else Bitmap.createScaledBitmap(bmp, (bmp.width * s).toInt().coerceAtLeast(1), (bmp.height * s).toInt().coerceAtLeast(1), true)
-    val bo = java.io.ByteArrayOutputStream(); sm.compress(Bitmap.CompressFormat.JPEG, 90, bo)
-    Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP)
+    val raw = ctx.contentResolver.openInputStream(uri).use { it?.readBytes() } ?: return null
+    val asIs = Base64.encodeToString(raw, Base64.NO_WRAP)
+    if (asIs.length <= 700_000) asIs else {
+        val bmp = BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: return null
+        val s = 512f / maxOf(bmp.width, bmp.height)
+        val sm = if (s >= 1f) bmp else Bitmap.createScaledBitmap(bmp, (bmp.width * s).toInt().coerceAtLeast(1), (bmp.height * s).toInt().coerceAtLeast(1), true)
+        val bo = java.io.ByteArrayOutputStream(); sm.compress(Bitmap.CompressFormat.JPEG, 90, bo)
+        Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP)
+    }
 } catch (_: Exception) { null }
 
+/** ملف الصورة الأصلية زي ما المستخدم اختارها بالحرف (من غير ضغط ولا تصغير) */
+fun photoOriginalFile(ctx: android.content.Context): java.io.File = java.io.File(ctx.filesDir, "profile_photo_original")
+
+/** بيحفظ الأصل على الجهاز بايتات زي ما هي، عشان العرض الكامل يطلع نفس الملف المرفوع بالظبط */
+fun savePhotoOriginal(ctx: android.content.Context, uri: android.net.Uri): Boolean = try {
+    val bytes = ctx.contentResolver.openInputStream(uri).use { it?.readBytes() } ?: return false
+    if (bytes.isEmpty()) return false
+    photoOriginalFile(ctx).writeBytes(bytes)
+    ctx.getSharedPreferences("profile", android.content.Context.MODE_PRIVATE).edit()
+        .putLong("photo_bytes", bytes.size.toLong())
+        .putString("photo_mime", ctx.contentResolver.getType(uri).orEmpty()).apply()
+    true
+} catch (_: Exception) { false }
+
+/** بيفضّل الأصل المحفوظ على الجهاز، ويرجع لنسخة قاعدة البيانات لو الأصل مش موجود */
+private fun decodeAvatar(ctx: android.content.Context, b64: String): androidx.compose.ui.graphics.ImageBitmap? {
+    try {
+        val f = photoOriginalFile(ctx)
+        if (f.exists() && f.length() > 0L) {
+            val o = BitmapFactory.Options(); o.inScaled = false; o.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+            BitmapFactory.decodeFile(f.absolutePath, o)?.let { return it.asImageBitmap() }
+        }
+    } catch (_: Exception) {}
+    return try {
+        val b = Base64.decode(b64, Base64.DEFAULT)
+        val o = BitmapFactory.Options(); o.inScaled = false; o.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+        BitmapFactory.decodeByteArray(b, 0, b.size, o)?.asImageBitmap()
+    } catch (_: Exception) { null }
+}
+
+/** العرض الكامل: الصورة كلها زي الملف الأصلي — من غير قص دايرة ومن غير تمديد */
 @Composable
+fun AvatarFullView(b64: String, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(androidx.compose.ui.graphics.Color(0xFF101014)).padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            val bmp = remember(b64) { decodeAvatar(ctx, b64) }
+            Box(Modifier.fillMaxWidth().heightIn(max = 460.dp), contentAlignment = Alignment.Center) {
+                if (bmp != null) Image(
+                    bmp, null,
+                    Modifier.fillMaxWidth().heightIn(max = 460.dp),
+                    contentScale = ContentScale.Fit,
+                    filterQuality = androidx.compose.ui.graphics.FilterQuality.High
+                ) else Text("مفيش صورة", color = androidx.compose.ui.graphics.Color.White)
+            }
+            Spacer(Modifier.height(10.dp))
+            TextButton(onClick = onClose) { Text("إغلاق", color = androidx.compose.ui.graphics.Color.White) }
+        }
+    }
+}
+
 fun AvatarB64(b64: String, size: Int = 40) {
     val bmp = remember(b64) {
         try {
@@ -443,15 +504,22 @@ fun ProfileDialog(onDismiss: () -> Unit, onAdmin: () -> Unit, onRescue: () -> Un
             if (taps == n) { taps = 0; if (n == 5) { onDismiss(); onAdmin() } else { onDismiss(); onRescue() } }
         }
     }
+    var showFull by remember { mutableStateOf(false) }
     val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { u ->
-        if (u != null) thumbB64(ctx, u)?.let { photo = it }
+        if (u != null) {
+            // الأصل بيتحفظ على الجهاز بايتات زي ما هي، والنسخة اللي بتروح لقاعدة البيانات بتتحفظ من thumbB64
+            savePhotoOriginal(ctx, u)
+            thumbB64(ctx, u)?.let { photo = it }
+        }
     }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         Column(Modifier.clip(RoundedCornerShape(16.dp)).background(C.Card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("ملفي", fontWeight = FontWeight.Bold, fontSize = 18.sp)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.clickable { pick.launch("image/*") }) { AvatarB64(photo, 64) }
-                Text(if (photo.isBlank()) "اضغط للصورة (اختياري)" else "غيّر الصورة", color = C.Muted, fontSize = 12.sp)
+                Box(Modifier.clickable { if (photo.isNotBlank()) showFull = true else pick.launch("image/*") }) { AvatarB64(photo, 64) }
+                TextButton(onClick = { pick.launch("image/*") }) {
+                    Text(if (photo.isBlank()) "اضغط للصورة (اختياري)" else "غيّر الصورة", color = C.Muted, fontSize = 12.sp)
+                }
             }
             Field("الاسم (اختياري)، الافتراضي ضيف", name, { name = it.take(30) })
             BrandButton("حفظ", {
@@ -462,6 +530,7 @@ fun ProfileDialog(onDismiss: () -> Unit, onAdmin: () -> Unit, onRescue: () -> Un
                 } catch (_: Exception) { }
                 onDismiss()
             }, Modifier.fillMaxWidth())
+            if (showFull && photo.isNotBlank()) AvatarFullView(photo) { showFull = false }
             if (hidden) Spacer(Modifier.height(30.dp))
             if (hidden) Box(
                 Modifier.fillMaxWidth().height(48.dp).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {

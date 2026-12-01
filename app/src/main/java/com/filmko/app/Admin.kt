@@ -383,15 +383,7 @@ fun UsersTab(onMsg: (String) -> Unit = {}) {
     var photoFor by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         histFor?.let { UserHistoryDialog(it) { histFor = null } }
-        photoFor?.let { b64 ->
-            androidx.compose.ui.window.Dialog(onDismissRequest = { photoFor = null }) {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.Card).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    AvatarB64(b64, 260)
-                    Spacer(Modifier.height(12.dp))
-                    TextButton(onClick = { photoFor = null }) { Text("إغلاق") }
-                }
-            }
-        }
+        photoFor?.let { b64 -> AvatarFullView(b64) { photoFor = null } }
         Text("الأجهزة المسجلة: ${rows.size} • المحظورون: ${rows.count { it.second["banned"] == true }}", color = C.Muted)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(rows, key = { it.first }) { (id, m) ->

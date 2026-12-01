@@ -124,6 +124,7 @@ fun AccountScreen(nav: Nav) {
         }
     }
     val photo = remember(profile) { ctx.getSharedPreferences("profile", android.content.Context.MODE_PRIVATE).getString("photo", "").orEmpty() }
+    var showPhoto by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(D.Bg).padding(16.dp)) {
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
         Row(Modifier.padding(top = 18.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -135,7 +136,7 @@ fun AccountScreen(nav: Nav) {
             Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(D.Card).clickable { profile = true }.padding(18.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (photo.isNotBlank()) AvatarB64(photo, 64) else Box(Modifier.size(64.dp).clip(CircleShape).background(Color(0xFF3A3326)), contentAlignment = Alignment.Center) {
+            if (photo.isNotBlank()) Box(Modifier.clickable { showPhoto = true }) { AvatarB64(photo, 64) } else Box(Modifier.size(64.dp).clip(CircleShape).background(Color(0xFF3A3326)), contentAlignment = Alignment.Center) {
                 Text((name.ifBlank { "ضيف" }).take(1), color = D.Beige, fontWeight = FontWeight.Black, fontSize = 28.sp)
             }
             Spacer(Modifier.size(14.dp))
@@ -144,6 +145,7 @@ fun AccountScreen(nav: Nav) {
                 Text("الجهاز: Android · الإصدار " + BuildConfig.VERSION_NAME, color = D.Dim, fontSize = 13.sp)
             }
         }
+        if (showPhoto && photo.isNotBlank()) AvatarFullView(photo) { showPhoto = false }
         Section("المحتوى") {
             Row3("الأقسام", "تصفح الأفلام والمسلسلات حسب القسم", "▦", { nav.push(Screen.Sections) })
             Row3("التحميلات", "الأفلام اللي نزّلتها على الجهاز", "⬇", { nav.push(Screen.Downloads) })
