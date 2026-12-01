@@ -19,7 +19,7 @@ import java.net.URLEncoder
 object DeviceHunt {
     data class Link(val u: String, val q: Int, val s: Int, val e: Int)
 
-    private val VIDRX by lazy { Regex("""https?://[^\s"'<>]+?\.(?:mp4|m3u8)(?:\?[^\s"'<>]*)?""", RegexOption.IGNORE_CASE) }
+    private val VIDRX by lazy { Regex("""https?://[^\s"'<>]+?\.(?:mp4)(?:\?[^\s"'<>]*)?""", RegexOption.IGNORE_CASE) }
     private val QRX by lazy { Regex("""(1080|720|480|360|240)\s*p?""", RegexOption.IGNORE_CASE) }
     private val ARX by lazy { Regex("""<a[^>]+href=["']([^"']+)["'][^>]*>(.*?)</a>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)) }
     private val TAGRX by lazy { Regex("<[^>]+>") }
@@ -34,8 +34,6 @@ object DeviceHunt {
         Regex("""<meta[^>]+content=["'][^"']*url=([^"'>]+)["'][^>]*http-equiv=["']?refresh""", RegexOption.IGNORE_CASE)) }
     private val JSREPL by lazy { Regex("""location\.replace\(\s*["']([^"']+)["']""") }
     private val JSLOC by lazy { Regex("""(?:window\.)?location(?:\.href)?\s*=\s*["']([^"']+)["']""") }
-    private val IFRAMERX by lazy { Regex("""<iframe[^>]+src=["']([^"']+)["']""", RegexOption.IGNORE_CASE) }
-    private val PLAYERISH by lazy { Regex("(embed|player|watch|video|play|stream|/v/|/e/)", RegexOption.IGNORE_CASE) }
     private val CONTLBL by lazy { Regex("(متابعة|استمرار|استمر|اضغط هنا|تخطي|تجاوز|اضغط للمشاهده|اضغط للمشاهدة|continue|click here|skip|proceed|go to)", RegexOption.IGNORE_CASE) }
     private val CHALLENGE = listOf("just a moment", "cf-chl", "cf-turnstile", "challenge-platform", "attention required", "verify you are human")
 
@@ -80,8 +78,7 @@ object DeviceHunt {
         if (VIDRX.find(p.html) != null) return null  // فيها محتوى فعلي، وقف هنا
         JSREPL.find(p.html)?.let { return resolveHop(p.url, it.groupValues[1]) }
         if (p.html.length < 40000) JSLOC.find(p.html)?.let { return resolveHop(p.url, it.groupValues[1]) }
-        IFRAMERX.findAll(p.html).mapNotNull { resolveHop(p.url, it.groupValues[1]) }
-            .firstOrNull { PLAYERISH.containsMatchIn(it) }?.let { return it }
+        // مفيش تتبع لـiframe المشغّل: لينكات المشاهدة/الستريم ممنوعة، التحميل بس
         if (p.html.length < 40000) {
             val cont = anchors(p.url, p.html).filter { CONTLBL.containsMatchIn(it.second) }
             if (cont.size == 1) return cont[0].first
