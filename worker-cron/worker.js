@@ -124,6 +124,27 @@ async function needBackup(env) {
   return true;
 }
 
+// GitHub's own cron is dead for this account (zero scheduled runs across every repo), so the worker's
+// 5-minute tick is the only clock the system has. These keep the maintenance workflows alive.
+async function dispatchWf(env, file) {
+  const h = { Authorization: "Bearer " + env.GH_TOKEN, "User-Agent": "filmko-cron", Accept: "application/vnd.github+json" };
+  const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/${file}/dispatches`,
+    { method: "POST", headers: h, body: JSON.stringify({ ref: "main" }) });
+  return r.ok;
+}
+async function due(env, key, ms) {
+  const last = Number((await env.STATE.get(key)) || 0);
+  const now = Date.now();
+  if (now - last < ms) return false;
+  await env.STATE.put(key, String(now));
+  return true;
+}
+async function maintenance(env) {
+  if (await due(env, "t_support", 3600 * 1000)) await dispatchWf(env, "support_sweep.yml");
+  if (await due(env, "t_usage", 24 * 3600 * 1000)) await dispatchWf(env, "storage_usage.yml");
+  if (await due(env, "t_health", 24 * 3600 * 1000)) await dispatchWf(env, "health_check.yml");
+}
+
 async function triggerBackup(env) {
   const h = { Authorization: "Bearer " + env.GH_TOKEN, "User-Agent": "filmko-cron", Accept: "application/vnd.github+json" };
   // dispatches the existing backup workflow; that workflow verifies the new backup restores before deleting the old (keeps one previous)
@@ -139,6 +160,7 @@ export default {
       if (prev !== j) await env.STATE.put("health", JSON.stringify({ ...s })); // write only on change
     } else {
       if (await needBackup(env)) await triggerBackup(env);
+      try { await maintenance(env); } catch (e) { /* a failed dispatch must not kill the tick */ }
     }
   },
   async fetch(req, env) {
