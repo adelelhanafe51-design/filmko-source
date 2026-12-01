@@ -199,11 +199,11 @@ fun PrepPanel() {
                         }
                         if (out.isEmpty()) msg = "مش لاقي الاسم ده — جرب تكتبه بطريقة تانية"
                         else matches = out.take(6).map { hit ->
-                            // القاعدة الثابتة: الأجنبي يفضل باسمه الأصلي/الإنجليزي، العربي بالعربي
+                            // القاعدة الثابتة: الاسم المعروض هو original_title/original_name زي ما الإنتاج سمّاه — ممنوع ترجمة حرفية. المترجمات أسماء مستعارة للبحث بس
                             val loc = hit.optString(if (kind == "series") "name" else "title")
                             val orig = hit.optString(if (kind == "series") "original_name" else "original_title")
                             val isAr = hit.optString("original_language") == "ar"
-                            val t = if (isAr) loc.ifBlank { orig } else orig.ifBlank { loc }
+                            val t = orig.ifBlank { loc }
                             // البوستر: الأجنبي دايمًا بوستر TMDb الأصلي (en-US)، مش أي بوستر مترجم
                             val posterHit = if (isAr) hit else (enHits[hit.optInt("id")] ?: hit)
                             val pp = posterHit.optString("poster_path")

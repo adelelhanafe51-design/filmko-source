@@ -254,7 +254,7 @@ object Tmdb {
         for (i in 0 until minOf(arr.length(), 8)) {
             var o = arr.optJSONObject(i) ?: continue
             if (o.s("original_language") != "ar") enById[o.optLong("id")]?.let { o = it }
-            val title = o.s(if (kind == "tv") "name" else "title")
+            val title = o.s(if (kind == "tv") "original_name" else "original_title").ifBlank { o.s(if (kind == "tv") "name" else "title") }
             val date = o.s(if (kind == "tv") "first_air_date" else "release_date")
             val pp = o.s("poster_path")
             out.add(Hit(o.optLong("id"), type, title, date.take(4), if (pp.isNotBlank()) "https://image.tmdb.org/t/p/w500$pp" else ""))
@@ -289,12 +289,12 @@ object Tmdb {
             for (i in 0 until minOf(a.length(), 10)) a.optJSONObject(i)?.s("name")?.takeIf { it.isNotBlank() }?.let { cast.add(it) }
         }
         var pp = j.s("poster_path")
-        var title = j.s(if (tv) "name" else "title")
+        // الاسم المعروض: الأصلي دايمًا (original_title/original_name) — المترجمات للبحث بس
+        val title = j.s(if (tv) "original_name" else "original_title").ifBlank { j.s(if (tv) "name" else "title") }
         if (english || j.s("original_language") != "ar") {
-            // الفيلم الأجنبي: الاسم والبوستر بالإنجليزي (القصة وباقي البيانات تفضل بالعربي)
+            // الأجنبي: البوستر الأصلي (en-US) — القصة وباقي البيانات تفضل بالعربي
             val en = try { getJson("$kind/$id", lang = "en-US") } catch (e: IOException) { null }
             if (en != null) {
-                en.s(if (tv) "name" else "title").takeIf { it.isNotBlank() }?.let { title = it }
                 en.s("poster_path").takeIf { it.isNotBlank() }?.let { pp = it }
             }
         }

@@ -222,12 +222,12 @@ fun EditorScreen(id: String?, nav: Nav) {
                                 val d = JSONObject(
                     httpGet("https://api.themoviedb.org/3/$kind/${o.getInt("id")}?api_key=$key&language=ar&append_to_response=credits")
                 )
-                var nm = d.optString(if (tv) "name" else "title")
+                // الاسم المعروض: الأصلي دايمًا — ممنوع الترجمة الحرفية
+                var nm = d.optString(if (tv) "original_name" else "original_title").ifBlank { d.optString(if (tv) "name" else "title") }
                 var pp = d.optString("poster_path")
                 if (d.optString("original_language") != "ar") {
                     try {
                         val en = JSONObject(httpGet("https://api.themoviedb.org/3/$kind/${o.getInt("id")}?api_key=$key&language=en-US"))
-                        en.optString(if (tv) "name" else "title").takeIf { it.isNotBlank() }?.let { nm = it }
                         en.optString("poster_path").takeIf { it.isNotBlank() && it != "null" }?.let { pp = it }
                     } catch (e: Exception) { }
                 }
