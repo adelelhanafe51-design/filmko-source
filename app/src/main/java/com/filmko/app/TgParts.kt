@@ -75,18 +75,20 @@ object TgParts {
         Res(listOf(url), longArrayOf(headSize(url)))
     } catch (e: Exception) { null }
 
-    private fun multi(body: String): Res? = try {
-        val j = JSONObject(body)
-        val pa = j.optJSONArray("parts") ?: return null
-        val parts = (0 until pa.length()).map { pa.getString(it) }
-        if (parts.isEmpty()) return null
-        val sa = j.optJSONArray("sizes")
-        val sizes = LongArray(parts.size) { i ->
-            val v = sa?.optLong(i, -1L) ?: -1L
-            if (v > 0) v else headSize(parts[i])
-        }
-        if (sizes.any { it <= 0 }) null else Res(parts, sizes)
-    } catch (e: Exception) { null }
+    private fun multi(body: String): Res? {
+        return try {
+            val j = JSONObject(body)
+            val pa = j.optJSONArray("parts") ?: return null
+            val parts = (0 until pa.length()).map { pa.getString(it) }
+            if (parts.isEmpty()) return null
+            val sa = j.optJSONArray("sizes")
+            val sizes = LongArray(parts.size) { i ->
+                val v = sa?.optLong(i, -1L) ?: -1L
+                if (v > 0) v else headSize(parts[i])
+            }
+            if (sizes.any { it <= 0 }) null else Res(parts, sizes)
+        } catch (e: Exception) { null }
+    }
 
     private fun headSize(url: String): Long = try {
         val req = Request.Builder().url(url).header("User-Agent", Net.UA).head().build()

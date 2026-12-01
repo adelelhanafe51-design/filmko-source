@@ -125,8 +125,10 @@ fun HomeScreen(nav: Nav, startSel: Int = -1) {
     val showRows = kw.isEmpty() && sel < 0
     // زر الرجوع: من قسم كامل أو من البحث يرجّع للرئيسية بدل ما يقفل الشاشة
     BackHandler(enabled = sel >= 0 || kw.isNotEmpty()) { if (kw.isNotEmpty()) q = "" else sel = -1 }
-    // الرجوع للرئيسية ينهي جلسة الإدارة
-    androidx.compose.runtime.LaunchedEffect(Unit) { if (Repo.isAdmin.value) Repo.adminLogout() }
+    // الرجوع للرئيسية ينهي جلسة الإدارة — بس مش على جهاز مخصص (وضع الجهاز شغال)
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (Repo.isAdmin.value && !DeviceMode.isOn()) Repo.adminLogout()
+    }
     val tg = (cfg["telegramUrl"] as? String).orEmpty()
     val tgOn = cfg["telegramEnabled"] == true && tg.isNotBlank()
 

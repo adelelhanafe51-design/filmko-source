@@ -178,8 +178,9 @@ fun App(startId: String?) {
         while (true) {
             delay(30_000)
             if (Repo.isAdmin.value && System.currentTimeMillis() - Repo.lastActivity > 30 * 60_000L) {
-                Repo.adminLogout()
+                // مفيش خروج كامل: بنقفل شاشات الإدارة ونسيب الجلسة المحفوظة ترجع لوحدها عند الحاجة
                 while (stack.size > 1) stack.removeAt(stack.lastIndex)
+                Repo.restoreAdmin()
             }
         }
     }

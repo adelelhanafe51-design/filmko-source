@@ -69,8 +69,13 @@ object DeviceMode {
                         else {
                             status.value = "2/4 بفك المفاتيح المشفرة"
                             if (Integ.get(Integ.VIDLINK).key.isBlank()) status.value = "فشل فك المفاتيح (vidlink فاضي)، محاولة تانية بعد دقيقة"
-                            else if (!Repo.isAdmin.value) status.value = "3/4 مستني دخول الأدمن، محاولة تانية بعد دقيقة"
-                            else {
+                            else if (!Repo.isAdmin.value) {
+                                // استرجاع تلقائي لجلسة الإدارة المحفوظة على الجهاز: مفيش أي خطوة يدوية
+                                val why = Repo.restoreAdmin()
+                                if (why == null) status.value = "4/4 بشغّل الوضع"
+                                else status.value = "الوضع مستني تفعيل الإدارة مرة واحدة على الجهاز: $why"
+                            }
+                            if (Repo.isAdmin.value) {
                                 status.value = "4/4 بشغّل الوضع"
                                 withContext(Dispatchers.Main) { start(ctx) }
                                 running = true

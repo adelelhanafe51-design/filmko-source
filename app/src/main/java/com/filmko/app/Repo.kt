@@ -177,6 +177,29 @@ object Repo {
         ensureUser()
     }
 
+    /**
+     * استرجاع جلسة الإدارة من جلسة Firebase المحفوظة على الجهاز (من غير أي PIN).
+     * الرقم السري محفوظ كبصمة PBKDF2 بس ومينفعش يتبعت تاني، فالدخول بيتسترجع من الجلسة نفسها.
+     * بيرجّع null لو نجح، أو سبب واضح لو فشل.
+     */
+    fun restoreAdmin(): String? {
+        if (isAdmin.value) return null
+        val u = try { auth.currentUser } catch (e: Exception) { null }
+        if (u == null) {
+            android.util.Log.w("filmko", "adminRestore: مفيش جلسة محفوظة")
+            return "مفيش جلسة أدمن محفوظة على الجهاز"
+        }
+        val em = u.email ?: ""
+        if (em != ADMIN_EMAIL) {
+            android.util.Log.w("filmko", "adminRestore: الحساب الحالي $em مش حساب الإدارة")
+            return "الحساب الحالي مش حساب الإدارة"
+        }
+        isAdmin.value = true
+        lastActivity = System.currentTimeMillis()
+        android.util.Log.i("filmko", "adminRestore: تم استرجاع جلسة الإدارة")
+        return null
+    }
+
     // ---------- تفضيلات ----------
     fun getPos(k: String): Long = prefs.getLong("pos_$k", 0L)
     fun setPos(k: String, v: Long) = prefs.edit().putLong("pos_$k", v).apply()

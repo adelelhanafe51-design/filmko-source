@@ -21,6 +21,8 @@ class FilmkoApp : Application(), ImageLoaderFactory {
             )
         }
         Repo.init(this)
+        // استرجاع جلسة الإدارة من الجلسة المحفوظة (خيط خلفي، مش على الـmain): من غير أي خطوة يدوية
+        Thread { try { Repo.restoreAdmin() } catch (_: Throwable) {} }.start()
         sweepTemp()
         // شغل مش لازم قبل أول شاشة: متأخر 20 ثانية عشان دقيقة ما بعد التثبيت تفضل ناعمة (مسار QR -> فيلم)
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
