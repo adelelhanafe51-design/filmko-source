@@ -147,7 +147,7 @@ object MediaStack {
         val http = OkHttpDataSource.Factory(Net.client).setUserAgent(Net.UA)
         return CacheDataSource.Factory()
             .setCache(cache(ctx))
-            .setUpstreamDataSourceFactory(http)
+            .setUpstreamDataSourceFactory(TgDataSourceFactory(http))
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     }
 

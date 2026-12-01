@@ -42,14 +42,15 @@ async function resolveRef(env, ref) {
     const m = seg.match(/^(\d+):(.+)$/);
     const fids = (m ? m[2] : seg).split(",").map((x) => x.trim()).filter(Boolean);
     if (!fids.length) return null;
-    const urls = [];
+    const urls = [], sizes = [];
     for (const fid of fids) {
       const j = await (await fetch(`https://api.telegram.org/bot${env.TG_TOKEN}/getFile?file_id=${encodeURIComponent(fid)}`)).json();
       if (!j.ok || !j.result || !j.result.file_path) return null;   // any failed part = not a valid copy
       urls.push(`https://api.telegram.org/file/bot${env.TG_TOKEN}/${j.result.file_path}`);
+      sizes.push(j.result.file_size || 0);
     }
     if (urls.length === 1) return urls[0];
-    return { parts: urls, n: urls.length };
+    return { parts: urls, sizes, n: urls.length };
   }
   if (ref.startsWith("kd://")) {
     const [, drive, fid] = ref.match(/^kd:\/\/(\d+)\/(\d+)$/) || [];
