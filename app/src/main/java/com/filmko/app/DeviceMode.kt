@@ -129,7 +129,7 @@ object WebRender {
                         try { wv.clearFormData() } catch (_: Throwable) {}
                         try { wv.clearHistory() } catch (_: Throwable) {}
                         try { android.webkit.WebStorage.getInstance().deleteAllData() } catch (_: Throwable) {}
-                        try { android.webkit.CookieManager.getInstance().removeAllCookies(null); android.webkit.CookieManager.getInstance().flush() } catch (_: Throwable) {}
+                        try { val keep = (System.currentTimeMillis() - Repo.prefs.getLong("solved_at", 0L)) < 12L * 3600_000L; if (!keep) android.webkit.CookieManager.getInstance().removeAllCookies(null); android.webkit.CookieManager.getInstance().flush() } catch (_: Throwable) {}
                         try { wv.destroy() } catch (_: Throwable) {}
                         cont.resume(o)
                     }
@@ -220,6 +220,27 @@ class DeviceModeService : Service() {
 
     private fun nm(): NotificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
+    private var lastAsk = 0L
+    /** إشعار للمستخدم يفتح الصفحة ويحلها بنفسه. مرة كل 30 دقيقة بالكتير. التطبيق مش بيحل ولا بيتخطى. */
+    private fun askUser(url: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastAsk < 30 * 60_000L) return
+        lastAsk = now
+        try {
+            val host = try { java.net.URI(url).let { it.scheme + "://" + it.host + "/" } } catch (_: Throwable) { url }
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel("device_ask", "محتاج تدخلك", NotificationManager.IMPORTANCE_HIGH))
+            val i = Intent(this, SolveActivity::class.java).putExtra("url", host).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) android.app.PendingIntent.FLAG_IMMUTABLE else 0)
+            val pi = android.app.PendingIntent.getActivity(this, 7, i, flags)
+            nm.notify(4408, NotificationCompat.Builder(this, "device_ask")
+                .setSmallIcon(android.R.drawable.stat_notify_error)
+                .setContentTitle("الموقع طلب كابتشا")
+                .setContentText("افتح الصفحة وحلها بنفسك مرة، والتهيئة تكمل لوحدها")
+                .setAutoCancel(true).setContentIntent(pi).setPriority(NotificationCompat.PRIORITY_HIGH).build())
+        } catch (_: Throwable) {}
+    }
+
     private suspend fun tick() {
         if (!busy.compareAndSet(false, true)) return
         try {
@@ -234,8 +255,8 @@ class DeviceModeService : Service() {
                 DeviceHunt.renderer = { url: String ->
                     val r = WebRender.render(this@DeviceModeService, url)
                     when {
-                        r.captcha -> { log.add("كابتشا على $url — محتاج تدخل، وقفت"); null }
-                        r.challenged -> { log.add("تحدي حماية على $url — لسه واقف"); null }
+                        r.captcha -> { log.add("كابتشا على $url — محتاج تدخل، وقفت"); askUser(url); null }
+                        r.challenged -> { log.add("تحدي حماية على $url — لسه واقف"); askUser(url); null }
                         else -> r.html
                     }
                 }

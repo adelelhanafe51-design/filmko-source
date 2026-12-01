@@ -336,45 +336,6 @@ fun PrepPanel() {
 
         if (msg.isNotBlank()) Text(msg, fontSize = 12.sp, color = C.Muted)
 
-        // ---- الكروت المستنية تأكيد (كارت التهيئة + كارت الحلقات للمسلسلات) ----
-        val visible = cards.filter { (id, _) -> id !in hidden }
-        if (visible.isNotEmpty()) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("كروت مستنية تأكيدك", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = C.Soft)
-                visible.forEach { (mid, c) ->
-                    val title = (c["title"] as? String).orEmpty()
-                    val year = (c["year"] as? String).orEmpty()
-                    @Suppress("UNCHECKED_CAST")
-                    val ls = (c["links"] as? List<*>)?.size ?: 0
-                    val stage2 = (c["stage"] as? Number)?.toInt() == 2
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Card2).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(if (stage2) "$title — خريطة الحلقات ($ls حلقة)" else "$title $year".trim(), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = C.Soft)
-                        Text(if (stage2) "اتأكد من ترقيم المواسم والحلقات قبل التشغيل" else "لاقى $ls لينك — أعلى جودة جاهزة", fontSize = 11.sp, color = C.Muted)
-                        BrandButton(if (busy) "شغال…" else "تأكيد", {
-                            if (!busy) scope.launch {
-                                busy = true; msg = ""
-                                try {
-                                    val cid = (c["cid"] as? String).orEmpty()
-                                    val tid = (c["tmdbId"] as? Number)?.toInt() ?: 0
-                                    val ctype = (c["type"] as? String).orEmpty()
-                                    if (cid.isBlank() || tid == 0) { msg = "الكارت مش مقروء — اطلب البحث تاني"; busy = false; return@launch }
-                                    val newMid = Repo.db.collection("adminsupport").document("main").collection("msgs").document().id
-                                    val payload = mapOf("from" to "admin", "text" to "", "diag" to false, "att" to emptyList<Any>(), "confirm" to "$cid|$tid|$ctype")
-                                    val sealed = Seal.seal(newMid, payload) ?: run { msg = "مفتاح الختم مش موجود في البناء"; busy = false; return@launch }
-                                    Repo.db.collection("adminsupport").document("main").collection("msgs").document(newMid)
-                                        .set(mapOf("from" to "admin", "at" to System.currentTimeMillis(), "_c" to sealed)).await()
-                                    hidden = hidden + mid
-                                    kick("support_intake.yml", JSONObject().put("ref", "main").put("inputs", JSONObject().put("kind", "confirm").put("msg_id", newMid)))
-                                    msg = "اتأكد — جاري الإضافة للمهام وتشغيل الدورة"
-                                } catch (e: Exception) { msg = "التأكيد وقع: ${e.message?.take(70)}" }
-                                busy = false
-                            }
-                        }, Modifier.fillMaxWidth(), enabled = !busy)
-                    }
-                }
-            }
-        }
-
         // ---- مهام التهيئة وحالتها ----
         jobs.forEach { (id, j) ->
             val st = (j["state"] as? String).orEmpty()
@@ -385,7 +346,7 @@ fun PrepPanel() {
                 Text(nm, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = C.Soft)
                 val stAr = when (st) {
                     "searching" -> "بيدور في المواقع…"
-                    "confirm" -> "لاقى $links لينك — مستني تأكيدك فوق"
+                    "confirm" -> "لاقى $links لينك — بيكمل لوحده"
                     "queued", "approved" -> "اتأكد ودخل المهام — الدورة شغالة"
                     "failed" -> "وقف: ${note.ifBlank { "مفيش لينكات" }}"
                     else -> st
