@@ -370,9 +370,10 @@ fun PrepPanel() {
                                         if (direct == null) { try { ses.back() } catch (_: Throwable) {} }
                                         pushLog()
                                     }
-                                    if (direct != null) {
+                                    val dl = direct
+                                    if (dl != null) {
                                         for (x in ses.steps) log.add(x); ses.steps.clear()
-                                        DeviceHunt.GateResult(direct.mapIndexed { i, x -> DeviceHunt.Link(x, 0, i + 1, 0) }, ses.gateHtml.orEmpty(), ses.gateUrl.orEmpty())
+                                        DeviceHunt.GateResult(dl, ses.gateHtml.orEmpty(), ses.gateUrl.orEmpty())
                                     } else {
                                         val g = ses.gateFlow(u)
                                         for (x in ses.steps) log.add(x); ses.steps.clear()
