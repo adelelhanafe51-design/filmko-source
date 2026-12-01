@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 
 // =====================================================================
 //  تبويب "توافق وتكامل" في لوحة الإدارة
