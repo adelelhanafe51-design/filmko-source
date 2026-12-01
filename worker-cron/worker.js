@@ -56,6 +56,27 @@ function deny(reason, status) {
 // uploaded after the parts; it lists each part's file id, size and sha256.
 // Serving: the app must never see a Telegram URL (it carries the bot token) and must never need the file
 // to fit in one message. /s presents the whole file - one document or many parts - as a single byte range.
+// Several bots and channels are a configuration, not code: TG_BOTS is a JSON list of {name, token, chat}.
+// One entry (or the older TG_TOKEN/TG_CHAT secrets) behaves exactly like before. Every extra bot is a
+// separate 20-messages-a-minute bucket for uploads and its own file ids for reads.
+function tgBots(env) {
+  let list = [];
+  if (env.TG_BOTS) {
+    try {
+      const a = JSON.parse(env.TG_BOTS);
+      if (Array.isArray(a)) list = a.map((x, i) => ({ name: String((x && x.name) || ("b" + i)), token: String((x && x.token) || ""), chat: String((x && x.chat) || "") })).filter((x) => x.token);
+    } catch (e) { list = []; }
+  }
+  if (!list.length && env.TG_TOKEN) list = [{ name: "b0", token: env.TG_TOKEN, chat: String(env.TG_CHAT || "") }];
+  return list;
+}
+function tgBot(env, i) {
+  const l = tgBots(env);
+  if (!l.length) return null;
+  const k = Number.isFinite(i) ? Math.min(Math.max(0, i | 0), l.length - 1) : 0;
+  return l[k];
+}
+
 const TGCACHE = new Map(); // ref -> { at, parts }: a Telegram file url is good for at least an hour, so
                            // resolving it on every byte request only adds a round trip to time-to-first-byte
 async function tgFile(env, ref) {
@@ -141,18 +162,20 @@ async function partsOf(env, ref) {
   if (!man || !Array.isArray(man.parts) || man.parts.length === 0) throw new Error("manifest malformed");
   const parts = [];
   for (const p of man.parts) {
-    const url = await resolveRef(env, "tg://" + p.file_id);
+    const url = await resolveRef(env, "tg://" + p.file_id, p.bot || 0);
     if (!url) throw new Error("part " + p.i + " not resolvable");
     parts.push({ i: p.i, url, size: p.size, sha256: p.sha256 });
   }
   return { v: man.v || 1, name: man.name || "", size: man.size || 0, part: man.part || 0, sha256: man.sha256 || "", parts };
 }
 
-async function resolveRef(env, ref) {
+async function resolveRef(env, ref, botIdx) {
   if (ref.startsWith("tg://")) {
+    const bot = tgBot(env, botIdx);
+    if (!bot) return null;
     const fid = ref.split("/").pop();
-    const j = await (await fetch(`https://api.telegram.org/bot${env.TG_TOKEN}/getFile?file_id=${encodeURIComponent(fid)}`)).json();
-    return j.ok ? `https://api.telegram.org/file/bot${env.TG_TOKEN}/${j.result.file_path}` : null;
+    const j = await (await fetch(`https://api.telegram.org/bot${bot.token}/getFile?file_id=${encodeURIComponent(fid)}`)).json();
+    return j.ok ? `https://api.telegram.org/file/bot${bot.token}/${j.result.file_path}` : null;
   }
   if (ref.startsWith("kd://")) {
     const [, drive, fid] = ref.match(/^kd:\/\/(\d+)\/(\d+)$/) || [];
@@ -251,6 +274,8 @@ export default {
       const t5 = (await env.STATE.get("tick5")) || "0";
       const o = JSON.parse(h);
       o.tick5 = Number(t5);
+      const bl = tgBots(env);
+      o.tg = { bots: bl.length, names: bl.map((x) => x.name), chats: bl.map((x) => x.chat) };
       return new Response(JSON.stringify(o), { headers: { "content-type": "application/json" } });
     }
     if (u.pathname === "/whoami") { // diagnostic: reports only what is wrong with the caller's own token
