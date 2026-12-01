@@ -545,16 +545,34 @@ object CloudBackup {
         return "$login/$REPO"
     }
 
+    // النسخة الجديدة بقت على تليجرام: المستودع فيه backups/latest.json فيه مكان النسخة (ref) وبصمتها،
+    // والملف نفسه بيتسحب من الووركر (توكن البوت على السيرفر بس، التطبيق مش بيشوفه).
+    private suspend fun pointerFromTelegram(s: Sources.Src, repo: String): Triple<Long, String, String>? {
+        val p = Http.call("GET", "https://api.github.com/repos/$repo/contents/backups/latest.json", authH(s, raw = true))
+        if (p.code != 200 || p.body.isBlank()) return null
+        val doc = try { JSONObject(p.body) } catch (_: Exception) { return null }
+        if (!doc.optBoolean("verified", false)) return null
+        val ref = doc.optString("ref"); if (ref.isBlank()) return null
+        val t = FlkCrypto.token(); if (t.isBlank()) return null
+        val u = "https://filmko-cron.maser0000000.workers.dev/s?ref=" +
+            java.net.URLEncoder.encode(ref, "UTF-8") + "&t=" + java.net.URLEncoder.encode(t, "UTF-8")
+        val r = Http.call("GET", u)
+        if (r.code != 200 || r.body.isBlank()) return null
+        return Triple(doc.optLong("at", 0L), doc.optString("name", "telegram"), r.body)
+    }
+
     // يقرأ آخر نسخة من كل مصدر نسخ احتياطي، ويستعيد الأحدث بينهم (لو مصدر وقع، الباقي بيكمّل)
     suspend fun restoreLatest(pass: CharArray): String {
         val targets = Sources.items(Sources.BACKUP).filter { it.enabled && it.key.isNotBlank() }
         if (targets.isEmpty()) return "✗ ضيف مصدر نسخ احتياطي الأول من (التواصل وربط)"
 
         var best: Pair<Sources.Src, String>? = null
+        var tg: Triple<Long, String, String>? = null
         val repos = HashMap<String, String>()
         for (s in targets) {
             val repo = resolveRepo(s) ?: continue
             repos[s.id] = repo
+            try { pointerFromTelegram(s, repo)?.let { if (tg == null || it.first > tg!!.first) tg = it } } catch (_: Exception) {}
             val list = Http.call("GET", "https://api.github.com/repos/$repo/contents/backups", authH(s))
             if (list.code != 200) continue
             val arr = try { JSONArray(list.body) } catch (e: Exception) { continue }
@@ -566,13 +584,24 @@ object CloudBackup {
             val cur = best
             if (latest.isNotEmpty() && (cur == null || latest > cur.second)) best = s to latest
         }
-        val found = best ?: return "✗ مفيش نسخ في أي مصدر، أو التوكنات غلط"
-        val (src, latest) = found
-        val repo = repos[src.id] ?: return "✗ تعذر الوصول للمستودع"
-        val raw = download(src, repo, latest).let { p -> object { val code = p.first; val body = p.second } }
-        if (raw.code != 200) return "✗ تعذر تنزيل النسخة (${raw.code})"
+        // تليجرام أولًا (أحدث نسخة)، وإلا الطريقة القديمة: ملف .enc في المستودع
+        val latest: String
+        val cipher: String
+        val fromTg = tg
+        if (fromTg != null) {
+            latest = fromTg.second
+            cipher = fromTg.third
+        } else {
+            val found = best ?: return "✗ مفيش نسخ في أي مصدر، أو التوكنات غلط"
+            val (src, name0) = found
+            val repo = repos[src.id] ?: return "✗ تعذر الوصول للمستودع"
+            val raw = download(src, repo, name0)
+            if (raw.first != 200) return "✗ تعذر تنزيل النسخة (${raw.first})"
+            latest = name0
+            cipher = raw.second
+        }
         val root = try {
-            JSONObject(String(Vault.decrypt(raw.body, pass), Charsets.UTF_8))
+            JSONObject(String(Vault.decrypt(cipher, pass), Charsets.UTF_8))
         } catch (e: Exception) {
             return "✗ كلمة السر غلط أو النسخة تالفة"
         }

@@ -72,6 +72,9 @@ object Flk {
         return idTok // لو فاضي هيفضل فاضي: الحل يرفض والمشغل يكمل على مزود تاني
     }
 
+    /** توكن المستخدم الحالي، للاستخدام في نداءات الووركر من خيوط الخلفية فقط */
+    fun token(): String = tok()
+
     fun direct(u: String): String =
         if (u.startsWith("http")) u
         else if (u.startsWith("tg://") || u.startsWith("kd://") || u.startsWith("mf://")) {
