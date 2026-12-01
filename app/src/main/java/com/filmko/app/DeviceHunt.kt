@@ -29,7 +29,7 @@ object DeviceHunt {
     private val SEARX = Regex("""(?:موسم|season)\s*(\d+)""", RegexOption.IGNORE_CASE)
     private val EPRX = Regex("""(?:حلقه|حلقة|episode|ep)\s*(\d+)""", RegexOption.IGNORE_CASE)
     private val HARAKAT = Regex("[ً-ْٰ]")
-    private val NONWORD = Regex("[^\\w\\s]", RegexOption.UNICODE_CHARACTER_CLASS)
+    private val NONWORD = Regex("(?U)[^\\w\\s]")   // (?U) = unicode-aware \w زي Python
     private val UDDG = Regex("""uddg=([^&"]+)""")
     private val CHALLENGE = listOf("just a moment", "cf-chl", "cf-turnstile", "challenge-platform", "attention required", "verify you are human")
 
