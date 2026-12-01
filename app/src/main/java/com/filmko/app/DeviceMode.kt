@@ -213,7 +213,7 @@ class WebSession(ctx: Context) {
         try { w.destroy() } catch (_: Throwable) {}
     }
 
-    suspend fun render(url: String, settleMs: Long = 15000, maxMs: Long = 60000): Out = withContext(Dispatchers.Main) {
+    suspend fun render(url: String, settleMs: Long = 15000, maxMs: Long = 60000, click: Boolean = false): Out = withContext(Dispatchers.Main) {
         var cur = wv
         if (cur == null) { cur = make(); wv = cur }
         val web = cur
@@ -253,9 +253,27 @@ class WebSession(ctx: Context) {
                     }
                 }
                 Handler(Looper.getMainLooper()).postDelayed({ finish(Out(null, false, false, landed)) }, maxMs)
-                web.loadUrl(url)
+                if (click) {
+                    // مسار الزائر: بنضغط على اللينك اللي الموقع نفسه عرضه بدل ما نفتحه إحنا
+                    web.evaluateJavascript(clickHrefScript(url)) { }
+                    // لو الضغط ما نطّرش صفحة خلال 8 ثواني: بنقولها بصراحة، مفيش فتح مباشر بديل
+                    Handler(Looper.getMainLooper()).postDelayed({
+                        if (!done && nav.size <= 1) finish(Out(null, false, false, url, nav, "click-none"))
+                    }, 8000)
+                } else web.loadUrl(url)
             } catch (_: Throwable) { finish(Out(null, false, false, landed)) }
         }
+    }
+
+    /** تنقّل بالضغط على نتيجة بحث الموقع جوه الجلسة نفسها (زي زائر)، مفيش فتح مباشر للرابط */
+    suspend fun renderClick(href: String, settleMs: Long = 15000, maxMs: Long = 60000): Out =
+        render(href, settleMs, maxMs, click = true)
+
+    private fun clickHrefScript(href: String): String {
+        val q = org.json.JSONObject.quote(href)
+        return "(function(){try{var w=" + q + ";var t=w.replace(/\\/+$/,'');var as=document.querySelectorAll('a[href]');" +
+            "for(var i=0;i<as.length;i++){var a=as[i];var h=(a.href||'').replace(/\\/+$/,'');" +
+            "if(h===t){try{a.setAttribute('target','_self');}catch(e){}try{a.scrollIntoView({block:'center'});}catch(e){}a.click();return 'ok'}}return ''}catch(e){return ''}})()"
     }
 
     private suspend fun js(code: String): String = withContext(Dispatchers.Main) {

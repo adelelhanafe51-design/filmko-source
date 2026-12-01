@@ -357,8 +357,8 @@ fun PrepPanel() {
                                     ses.open()
                                     log.add("جلسة واحدة ${ses.id} — من أول البحث لآخر صفحة")
                                     withTimeoutOrNull(600_000) {
-                                        DeviceHunt.hunt(names, (pc["kind"] as? String).orEmpty(), enabled, log, { url: String ->
-                                            val r = ses.render(url)
+                                        val renderOne: suspend (String, Boolean) -> DeviceHunt.Rendered = { url, pressIt ->
+                                            val r = if (pressIt) ses.renderClick(url) else ses.render(url)
                                             log.add("جلسة ${ses.id} خطوة ${ses.hopCount()}: ${url.take(60)} ← ${(r.finalUrl ?: url).take(60)}")
                                             if (r.nav.size > 2) log.add("تنقل (${r.nav.size}): " + r.nav.drop(1).joinToString(" → ") { it.take(70) })
                                             if (r.how.isNotBlank() && r.how != "none") log.add("نوع التحويل: ${r.how}")
@@ -375,7 +375,8 @@ fun PrepPanel() {
                                             pushLog()
                                             if (r.links.isNotEmpty()) log.add("شبكة الجلسة: ${r.links.size} رابط لحد دلوقتي")
                                             DeviceHunt.Rendered(r.html, r.challenged, r.captcha, r.finalUrl, r.nav, r.how, r.links)
-                                        }, { u: String ->
+                                        }
+                                        DeviceHunt.hunt(names, (pc["kind"] as? String).orEmpty(), enabled, log, { url: String -> renderOne(url, false) }, { u: String ->
                                     val g = ses.gateFlow(u)
                                     for (x in ses.steps) log.add(x); ses.steps.clear()
                                     if (gateDbg.isEmpty() && !ses.gateHtml.isNullOrBlank()) {
@@ -393,7 +394,7 @@ fun PrepPanel() {
                                         searchUrls.add(pu2)
                                         log.add("صفحة بحث " + searchDbg.size + ": " + pu2.take(90) + " — " + ph2.length + " حرف")
                                     }
-                                })
+                                }, click = { href: String -> renderOne(href, true) })
                                     }
                                 } finally { try { ses.close() } catch (_: Throwable) {} }
                             }

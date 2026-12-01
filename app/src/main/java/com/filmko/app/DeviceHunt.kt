@@ -22,7 +22,8 @@ object DeviceHunt {
 
     /** حالة المهمة الواحدة: مصدر الصفحات + اللوج. مش حالة عامة، عشان مهمتين ما يتلخبطوش. */
     class Ctx(val render: (suspend (String) -> Rendered)?, val log: MutableList<String>, val gate: (suspend (String) -> List<String>)? = null,
-              val onPage: ((String, String, String) -> Unit)? = null) {
+              val onPage: ((String, String, String) -> Unit)? = null,
+              val click: (suspend (String) -> Rendered)? = null) {
         @Volatile var note: String = ""
     }
 
@@ -192,6 +193,20 @@ object DeviceHunt {
         val x = URL(u)
         (x.path.isNullOrBlank() || x.path == "/") && x.query.isNullOrBlank()
     } catch (_: Exception) { true }
+
+    /** بيفتح نتيجة البحث بالضغط عليها جوه الجلسة، وبيرجّع الصفحة اللي الصفحة استقرت عليها فعلاً */
+    private suspend fun clickResult(href: String, c: Ctx): Page? {
+        val o = try { c.click?.invoke(href) } catch (_: Throwable) { null } ?: return null
+        val landed = o.finalUrl ?: href
+        c.log.add("المسار: جذر → بحث الموقع → ضغط النتيجة → " + landed.take(90))
+        if (o.nav.size > 1) c.log.add("تنقل الضغط (${o.nav.size}): " + o.nav.joinToString(" → ") { it.take(60) })
+        if (o.how.isNotBlank()) c.log.add("نوع التحويل بعد الضغط: ${o.how}")
+        val html = o.html
+        if (html.isNullOrBlank()) return Page(landed, "", o.challenged || o.captcha, o.links)
+        val low = html.take(60000).lowercase()
+        val ch = (o.challenged || o.captcha || CHALLENGE.any { it in low }) && html.length < 100_000
+        return Page(landed, html, ch, o.links)
+    }
 
     private suspend fun fetchOnce(u: String, tries: Int = 2, c: Ctx): Page? {
         val rr = c.render
@@ -444,20 +459,19 @@ object DeviceHunt {
                 continue
             }
             val cands = anchors(p.url, p.html).filter { (h, l) -> isMatch(l, h, name) || slugMatch(name, h) }
-            var want = cands.firstOrNull()?.first ?: ""
-            var how = "anchor"
+            val want = cands.firstOrNull()?.first ?: ""
             if (want.isBlank()) {
-                val sc = slugScan(p.html, name, p.url)
-                if (sc.isNotBlank()) { want = sc; how = "slug" }
+                // مفيش نتيجة من بحث الموقع نفسه: مش هبني رابط فيلم من عندي (المسار لازم يبقى زي الزائر)
+                c.log.add("بحث الموقع على $su مجابش نتيجة مطابقة (${p.html.length} حرف) — مش هفتح رابط مُخمّن"); continue
             }
-            if (want.isBlank()) { c.log.add("no match on $su (مطابقة anchor وslug فشلت على ${p.html.length} حرف)"); continue }
-            c.log.add("مطابقة البحث ($how): " + want.take(100))
+            c.log.add("نتيجة بحث الموقع: " + want.take(100))
             delay(900)   // وقفة قبل صفحة الفيلم: تنقّل طبيعي مش ضرب متتابع
-            val page = get(want, tries = 1, c)
+            // مسار الزائر: ضغط على النتيجة جوه الجلسة نفسها. لو مفيش ضغط متاح (مسار قديم) بنفتح الرابط زي الأول
+            val page = if (c.click != null) clickResult(want, c) else get(want, tries = 1, c)
             if (page == null) { c.log.add("title page fail $site"); continue }
             if (page.challenged) { c.log.add("صفحة العنوان محمية على $site"); return emptyList() }
             if (!isRootUrl(want) && isRootUrl(page.url)) {
-                c.log.add("صفحة الفيلم ${want.take(70)} رجّعت الرئيسية ${page.url.take(70)} — الجلسة مش مكمّلة")
+                c.log.add("صفحة الفيلم اللي وصلتلها بالضغط رجّعت الرئيسية ${page.url.take(70)} — الجلسة مش مكمّلة")
                 c.note = "needs-session"
                 break
             }
@@ -516,9 +530,10 @@ object DeviceHunt {
     suspend fun hunt(names: List<String>, kind: String, sites: List<Pair<String, String>>, log: MutableList<String>,
                     render: (suspend (String) -> Rendered)? = null,
                     gate: (suspend (String) -> List<String>)? = null,
-                    onPage: ((String, String, String) -> Unit)? = null): List<Link> =
+                    onPage: ((String, String, String) -> Unit)? = null,
+                    click: (suspend (String) -> Rendered)? = null): List<Link> =
         withContext(Dispatchers.IO) {
-            val c = Ctx(render, log, gate, onPage)
+            val c = Ctx(render, log, gate, onPage, click)
             val all = mutableListOf<Link>()
             for ((u, pat) in sites) {
                 if (u.isBlank()) continue
