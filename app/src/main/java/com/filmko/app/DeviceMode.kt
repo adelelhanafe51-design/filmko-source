@@ -548,9 +548,10 @@ return out.join('\n');})()"""
         delay(2000)
         drainOpened()
         note("بعد الكليك الأول الصفحة بقت: " + currentUrl().take(120))
+        // الصفحة بتفضل مفتوحة زي ما هي وهو مستني: لحد 60 ثانية مراقبة كل ثانية، ومفيش حكم بالفشل قبلها
         val gStart = System.currentTimeMillis()
         var gateState = "0"
-        while (System.currentTimeMillis() - gStart < 25_000L) {
+        while (System.currentTimeMillis() - gStart < 60_000L) {
             gateState = try { js(GATEJS) } catch (_: Throwable) { "0" }
             if (gateState != "0") break
             delay(1000)
@@ -567,6 +568,18 @@ return out.join('\n');})()"""
         delay(2000)
         drainOpened()
         note("بعد الكليك التاني الصفحة بقت: " + currentUrl().take(120))
+        // نفس الصبر بعد الكليك التاني: 60 ثانية مراقبة كل ثانية قبل أي حكم
+        val gStart2 = System.currentTimeMillis()
+        var gateState2 = "0"
+        while (System.currentTimeMillis() - gStart2 < 60_000L) {
+            gateState2 = try { js(GATEJS) } catch (_: Throwable) { "0" }
+            if (gateState2 != "0") break
+            val got2 = synchronized(hits) { hits.toList() }
+            if (got2.isNotEmpty()) break
+            delay(1000)
+        }
+        note("انتظار بعد الكليك التاني: " + ((System.currentTimeMillis() - gStart2) / 1000) + "ث — الحالة: " +
+            (if (gateState2 == "btn") "زرار التحميل ظهر" else if (gateState2 == "tok") "توكن اتولد" else "لسه مفيش"))
         var deadlineAt = System.currentTimeMillis() + maxMs
         var lastUrl = ""
         var lastHref = ""
