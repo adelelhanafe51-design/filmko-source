@@ -112,11 +112,13 @@ object WebQueue {
  * مفيش حالة مشتركة بين المهام: كل مهمة بتفتح جلستها وتقفلها في الاخر.
  */
 class WebSession(ctx: Context) {
-    data class Out(val html: String?, val challenged: Boolean, val captcha: Boolean, val finalUrl: String?, val nav: List<String> = emptyList(), val how: String = "")
+    data class Out(val html: String?, val challenged: Boolean, val captcha: Boolean, val finalUrl: String?, val nav: List<String> = emptyList(), val how: String = "", val links: List<String> = emptyList())
 
     private val app: Context = ctx.applicationContext
     private var wv: WebView? = null
     private var hops: Int = 0
+    // كل رابط فيديو الپلاير نفسه طلبه (jetload/vk/reva) — الـHTML لوحده مبيبقاش فيه
+    private val hits = mutableListOf<String>()
     val id: String = "s" + System.currentTimeMillis().toString(36)
 
     fun hopCount(): Int = hops
@@ -182,6 +184,16 @@ class WebSession(ctx: Context) {
                         Handler(Looper.getMainLooper()).postDelayed({ grab(web, url, { landed }, nav, finish) }, settleMs)
                     }
                     override fun onReceivedError(view: WebView?, r: WebResourceRequest?, e: WebResourceError?) {}
+                    override fun shouldInterceptRequest(view: WebView?, req: WebResourceRequest?): android.webkit.WebResourceResponse? {
+                        val u = try { req?.url?.toString() ?: "" } catch (_: Throwable) { "" }
+                        if (u.isNotBlank()) {
+                            val x = u.lowercase()
+                            if (x.contains(".mp4") || x.contains("jetload") || x.contains("vk.com/video") || x.contains("vk.ru/video") || x.contains("vkuser") || x.contains("reva.")) {
+                                synchronized(hits) { if (!hits.contains(u)) hits.add(u) }
+                            }
+                        }
+                        return null
+                    }
                 }
                 Handler(Looper.getMainLooper()).postDelayed({ finish(Out(null, false, false, landed)) }, maxMs)
                 web.loadUrl(url)
@@ -198,7 +210,8 @@ class WebSession(ctx: Context) {
                 val cap = CAPTCHA.any { it in low }
                 val fin = landed().ifBlank { try { web.url ?: want } catch (_: Throwable) { want } }
                 val how = try { DeviceHunt.redirectKind(html, fin, want) } catch (_: Throwable) { "" }
-                done(Out(if (ch) null else html, ch, cap, fin, nav.toList(), how))
+                val got = synchronized(hits) { hits.toList() }
+                done(Out(if (ch) null else html, ch, cap, fin, nav.toList(), how, got))
             }
         } catch (_: Throwable) { done(Out(null, false, false, landed())) }
     }
@@ -317,7 +330,8 @@ class DeviceModeService : Service() {
                                     else if (r.captcha) log.add("الصفحة فيها كود كابتشا والمحتوى موجود — مش تحدي")
                                     else if (r.html.isNullOrBlank()) log.add("جلسة الجهاز رجّعت صفحة فاضية على $url")
                                     if (dbg.isEmpty() && (r.how == "meta" || r.how == "js" || r.how == "30x") && !r.html.isNullOrBlank()) dbg = r.html.take(200000)
-                                    DeviceHunt.Rendered(r.html, r.challenged, r.captcha, r.finalUrl, r.nav, r.how)
+                                    if (r.links.isNotEmpty()) log.add("شبكة الجلسة: ${r.links.size} رابط لحد دلوقتي")
+                                    DeviceHunt.Rendered(r.html, r.challenged, r.captcha, r.finalUrl, r.nav, r.how, r.links)
                                 }
                             }
                         } finally { try { ses.close() } catch (_: Throwable) {} }

@@ -81,7 +81,7 @@ object DeviceHunt {
 
     /** نتيجة جلسة الجهاز: HTML + حالة الحماية + الرابط النهائي اللي الصفحة استقرت عليه */
     class Rendered(val html: String?, val challenged: Boolean, val captcha: Boolean, val finalUrl: String?,
-                   val nav: List<String> = emptyList(), val how: String = "")
+                   val nav: List<String> = emptyList(), val how: String = "", val links: List<String> = emptyList())
 
     /** نوع التحويل من الرابط المطلوب للرابط اللي استقر عليه: ميتا في الصفحة، جافاسكربت، ولا 30x من السيرفر */
     fun redirectKind(html: String, landed: String, want: String): String {
@@ -98,7 +98,18 @@ object DeviceHunt {
 
 
 
-    private class Page(val url: String, val html: String, val challenged: Boolean)
+    private class Page(val url: String, val html: String, val challenged: Boolean, val links: List<String> = emptyList())
+
+    /** ترتيب السيرفرات المتفق عليه: jetload الأول، ثم vk، ثم reva، ثم الباقي */
+    fun srvRank(u: String): Int {
+        val x = u.lowercase()
+        return when {
+            x.contains("jetload") -> 0
+            x.contains("vk.com") || x.contains("vk.ru") || x.contains("vkuser") || x.contains("vkvideo") -> 1
+            x.contains("reva.") -> 2
+            else -> 3
+        }
+    }
 
     private fun resolveHop(from: String, raw: String): String? {
         val t = raw.trim().replace("&amp;", "&")
@@ -122,6 +133,7 @@ object DeviceHunt {
 
     private suspend fun get(u: String, tries: Int = 2, c: Ctx): Page? {
         var page = fetchOnce(u, tries, c) ?: return null
+        val harvested = page.links.toMutableList()
         val seen = mutableSetOf(page.url)
         var hops = 0
         while (hops < 4 && !page.challenged) {
@@ -129,10 +141,11 @@ object DeviceHunt {
             if (!seen.add(next)) break
             if (SIGNRX.containsMatchIn(next)) { c.log.add("اتخطّى هوب لتسجيل الدخول: ${next.take(60)}"); break }
             val np = fetchOnce(next, 1, c) ?: break
+            for (l in np.links) if (!harvested.contains(l)) harvested.add(l)
             page = np
             hops++
         }
-        return page
+        return Page(page.url, page.html, page.challenged, harvested.distinct())
     }
 
     private fun isCimanow(u: String): Boolean = try {
@@ -149,13 +162,14 @@ object DeviceHunt {
         val rr = c.render
         if (rr != null) {
             val o = try { rr(u) } catch (_: Throwable) { null }
+            val got = o?.links ?: emptyList()
             val html = o?.html
             if (!html.isNullOrBlank()) {
                 val low = html.take(60000).lowercase()
                 val ch = CHALLENGE.any { it in low } && html.length < 100_000
                 return Page(o?.finalUrl ?: u, html, ch)
             }
-            if (o != null && (o.challenged || o.captcha)) return Page(o.finalUrl ?: u, "", true)
+            if (o != null && (o.challenged || o.captcha)) return Page(o.finalUrl ?: u, "", true, got)
             // جلسة الجهاز هي المسار الوحيد على cimanow: مفيش رجوع لطلب شبكة من غير جلسة
             if (isCimanow(u)) {
                 c.note = "جلسة الجهاز رجّعت صفحة فاضية على ${u.take(70)} — مفيش رجوع لطلب شبكة"
@@ -338,13 +352,16 @@ object DeviceHunt {
                 c.note = "needs-session"
                 break
             }
+            // أهم مصدر: اللينكات اللي الپلاير نفسه طلبها (jetload/vk/reva) — بتتجمع من شبكة الـWebView
+            for (u in page.links) if (found.none { it.u == u }) found.add(Link(u, qualityOf(u), 0, 0))
+            if (page.links.isNotEmpty()) c.log.add("شبكة الپلاير: ${page.links.size} رابط على ${page.url.take(60)}")
             extractFrom(page.url, page.html, 0, 0, found, c)
             if (found.isNotEmpty()) { c.log.add("site $site: ${found.size} links"); break }
             c.log.add("صفحة العنوان ${page.url.take(70)} (${page.html.length} حرف): مفيش لينكات اتستخرجت منها")
         }
         if (found.isEmpty()) found += feedFallback(site, pairs.first().first, c)
         val seen = mutableSetOf<String>(); val out = mutableListOf<Link>()
-        for (f in found.sortedByDescending { it.q }) if (seen.add(f.u)) out.add(f)
+        for (f in found.sortedWith(compareBy({ srvRank(it.u) }, { -it.q }))) if (seen.add(f.u)) out.add(f)
         return out
     }
 
