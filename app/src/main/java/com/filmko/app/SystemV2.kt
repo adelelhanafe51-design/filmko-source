@@ -111,7 +111,7 @@ fun SysBar() {
 @Composable
 fun SystemV2() {
     var sub by remember { mutableIntStateOf(0) }
-    val names = listOf("قاعدة البيانات", "الدومين وQR", "رفع الفيديو", "المرايا", "النسخ", "المزودين")
+    val names = listOf("الدخول والاستعادة", "الدومين وQR", "رفع الفيديو", "المرايا", "النسخ", "المزودين")
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -128,7 +128,7 @@ fun SystemV2() {
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (sub) {
-                0 -> ElementTab("قاعدة البيانات") { DbSwitchPanel() }
+                0 -> ElementTab("الدخول والاستعادة") { DbSwitchPanel() }
                 1 -> ElementTab("الدومين وQR", scroll = true) {
                     var tk by remember { mutableStateOf("") }
                     if (token.isBlank()) Field("توكن GitHub (لازم لربط الدومينات)", tk, { tk = it.trim() }, secret = true)
@@ -190,7 +190,7 @@ fun ElementTab(name: String, scroll: Boolean = false, content: @Composable () ->
     val act = remember(tick) { DbSwitch.active(ctx) }
     val altDb = remember(tick) { DbSwitch.alts(ctx).firstOrNull { it.projectId != (act?.projectId ?: builtIn) } }
     val st = when (name) {
-        "قاعدة البيانات" -> listOf(act?.name ?: builtIn, "شغال", altDb?.name ?: "مفيش", if (altDb != null) "جاهز" else "أضف بديل من «إضافة وتحقق»", if (altDb == null) "1" else "0")
+        "قاعدة البيانات", "الدخول والاستعادة" -> listOf(act?.name ?: builtIn, "شغال", altDb?.name ?: "مفيش", if (altDb != null) "جاهز" else "أضف بديل من «إضافة وتحقق»", if (altDb == null) "1" else "0")
         "رفع الفيديو" -> listOf(vids.firstOrNull()?.name ?: "—", "شغال", vids.drop(1).firstOrNull()?.name ?: "مفيش", if (vids.size >= 2) "جاهز" else "مش جاهز", if (vids.size < 2) "1" else "0")
         "المرايا", "النسخ" -> listOf(baks.firstOrNull()?.name ?: "—", "شغال", baks.drop(1).firstOrNull()?.name ?: "مفيش", if (baks.size >= 2) "جاهز" else "مش جاهز", if (baks.size < 2) "1" else "0")
         else -> listOf("filmko-main.web.app", "الأساسي", "filmko-alt.web.app", "مربوط تلقائي", "0")
@@ -201,7 +201,7 @@ fun ElementTab(name: String, scroll: Boolean = false, content: @Composable () ->
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatCard("الأساسي", st[0], st[1], false, Modifier.weight(1f))
-                StatCard("البديل", st[2], st[3], altBad, Modifier.weight(1f), action = if (name == "قاعدة البيانات" && altDb != null) {
+                StatCard("البديل", st[2], st[3], altBad, Modifier.weight(1f), action = if ((name == "قاعدة البيانات" || name == "الدخول والاستعادة") && altDb != null) {
                     {
                         OutlinedButton(enabled = !busy, onClick = {
                             scope.launch {
@@ -214,12 +214,15 @@ fun ElementTab(name: String, scroll: Boolean = false, content: @Composable () ->
                     }
                 } else null)
             }
+            PART_DESC[name]?.let { d ->
+                Text(d, fontSize = 12.5.sp, color = C.Muted, modifier = Modifier.fillMaxWidth())
+            }
             BrandButton(if (busy) "شغال…" else "إنشاء سريع", {
                 if (!busy) scope.launch {
                     busy = true; msg = "بيجهّز…"
                     msg = try {
                         when (name) {
-                            "قاعدة البيانات" -> { DbSwitch.autoFailover(ctx); if (altDb == null) "قاعدة البيانات محتاجة مشروع Firebase جديد — استخدم «إضافة وتحقق» تحت" else "✓ البديل جاهز والتبديل تلقائي" }
+                            "قاعدة البيانات", "الدخول والاستعادة" -> { DbSwitch.autoFailover(ctx); if (altDb == null) "قاعدة البيانات محتاجة مشروع Firebase جديد — استخدم «إضافة وتحقق» تحت" else "✓ البديل جاهز والتبديل تلقائي" }
                             "الدومين وQR" -> { val tk0 = Integ.get(Integ.VIDLINK).key; if (tk0.isBlank()) "سجّل التوكن الأول بـ«إضافة وتحقق»" else { Domains.refreshAll(tk0); "✓ البديل filmko-alt.web.app اتفحص واتربط" } }
                             "رفع الفيديو" -> "✓ " + VideoMirror.startCopyJob().take(80)
                             else -> {
@@ -232,13 +235,13 @@ fun ElementTab(name: String, scroll: Boolean = false, content: @Composable () ->
                     busy = false
                 }
             }, Modifier.fillMaxWidth())
-            Field(if (name == "قاعدة البيانات") "إعدادات البديل (الصق google-services.json)" else "التوكن بس — الباقي بيتعمل لوحده", addTok, { addTok = it.trim() }, lines = if (name == "قاعدة البيانات") 4 else 1, secret = name != "قاعدة البيانات")
+            Field(if ((name == "قاعدة البيانات" || name == "الدخول والاستعادة")) "إعدادات البديل (الصق google-services.json)" else "التوكن بس — الباقي بيتعمل لوحده", addTok, { addTok = it.trim() }, lines = if ((name == "قاعدة البيانات" || name == "الدخول والاستعادة")) 4 else 1, secret = name != "قاعدة البيانات")
             BrandButton(if (busy) "شغال…" else "إضافة وتحقق", {
                 if (!busy && addTok.isNotBlank()) scope.launch {
                     busy = true; msg = "بيتحقق ويجهّز كل حاجة لوحده…"
                     msg = try {
                         when (name) {
-                            "قاعدة البيانات" -> {
+                            "قاعدة البيانات", "الدخول والاستعادة" -> {
                                 val cfg = DbSwitch.parse(addTok, "بديل")
                                 if (cfg == null) "✗ الإعدادات مش مفهومة"
                                 else { val r = DbSwitch.test(ctx, cfg); if (r.startsWith("✓")) { DbSwitch.addAlt(ctx, cfg); tick++; "✓ اتضاف البديل واتحقق" } else "✗ $r" }
@@ -281,7 +284,7 @@ fun ElementTab(name: String, scroll: Boolean = false, content: @Composable () ->
                     scope.launch {
                         busy = true
                         msg = try {
-                            if (name == "قاعدة البيانات") {
+                            if ((name == "قاعدة البيانات" || name == "الدخول والاستعادة")) {
                                 val act2 = DbSwitch.active(ctx)
                                 val gone = DbSwitch.alts(ctx).filter { it.projectId != act2?.projectId }
                                 if (act2 == null || gone.isEmpty()) "مفيش قاعدة واقعة للحذف" else { gone.forEach { DbSwitch.removeAlt(ctx, it) }; tick++; "✓ اتحذفت ${gone.size}" }
@@ -531,6 +534,17 @@ fun friendlyErr(e: Throwable): String {
 
 
 // ======================= المزودين =======================
+
+// وصف بلغة واضحة لكل جزء: بيعمل إيه، بيستخدم أنهي حسابات، بيعتمد على إيه، وحالته دلوقتي
+val PART_DESC = mapOf(
+    "الدخول والاستعادة" to "ده باب الدخول لو حصلت مشكلة. فيه كلمة سر الطوارئ اللي بتفتح اللوحة من غير قاعدة بيانات، والدخول من غير Firebase، وكلمة سر النسخ الاحتياطي، والتبديل بين قاعدة البيانات الأساسية والبديلة. مابيستخدمش أي حساب بره غير Firebase نفسه، ومابيعتمدش على أي مزود تخزين. حالته: شغال طول ما التطبيق مفتوح، ومحتاج كلمة سر محفوظة على الجهاز.",
+    "الدومين وQR" to "بيخلّي موقعك يفتح على الدومين اللي انت عايزه، وبيولّد كود QR لكل فيلم يتفتح بيه على طول. بيستخدم حساب GitHub بتاعك (توكن بصلاحية repo) لأنه بيعدّل ملفات الموقع. بيعتمد على الدومين الأساسي والبديل. حالته: شغال لو التوكن متسجل والفحص نجح.",
+    "رفع الفيديو" to "بيمسك الفيلم من اللينك ويحوّله للجودات ويقسمه ويرفعه على التخزين، وبيسجّل اللينكات في قاعدة البيانات عشان التطبيق يشغّلها. بيستخدم حساب GitHub للتشغيل، وحسابات GitLab وHugging Face وPixeldrain للتخزين، وبوت تليجرام لو التخزين عليه. بيعتمد على لينك المصدر يكون شغال. حالته: شغال لو التوكنات متسجلة والمهمة ماشية.",
+    "المرايا" to "نسخة تانية من كل فيلم على أكتر من مكان، عشان لو مكان وقع المشاهدة ماتقفش. بيستخدم نفس حسابات التخزين اللي فوق. بيعتمد على الفيلم يكون اترفع الأول. حالته: كل مكان بيتفحص لوحده، والمكان اللي بيفشل بيتشال من الدور وباقي الأماكن بتكمل.",
+    "النسخ" to "نسخة مشفرة من قاعدة البيانات والملفات، بتتحفظ بره السيرفر عشان تقدر ترجعها لو حصل عطل. بيستخدم حساب GitHub (مستودع خاص) وكلمة سر تشفير انت اللي بتحطها. بيعتمد على كلمة السر دي: من غيرها النسخ مش بتتفتح. حالته: آخر نسخة ناجحة مكتوبة فوق.",
+    "المزودين" to "قائمة الأماكن اللي بنحفظ عليها الملفات. كل مزود بيستخدم مفتاحه هو. المزود اللي فحصه بيفشل بيبان واقع وبيتشال من الدور، وباقي المزودين بيكملوا، ومفتاحه مابيتشالش غير لما انت تضغط حذف."
+)
+
 data class ProvMeta(val key: String, val label: String, val role: String)
 
 val PROVS = listOf(
@@ -539,10 +553,7 @@ val PROVS = listOf(
     ProvMeta("pixeldrain", "Pixeldrain", "تشغيل ونسخ"),
     ProvMeta("telegram-stream", "Telegram مشاهدة", "مشاهدة وتحميل"),
     ProvMeta("telegram", "Telegram نسخ", "نسخ احتياطي"),
-    ProvMeta("pcloud", "pCloud", "الملفات الجديدة"),
-    ProvMeta("kdrive", "kDrive", "الملفات الجديدة"),
-    ProvMeta("cloudinary", "Cloudinary", "الملفات الجديدة"),
-    ProvMeta("mediafire", "MediaFire", "الملفات الجديدة")
+    ProvMeta("cloudinary", "Cloudinary", "صور ومصغرات")
 )
 
 fun provOf(u: String): String = when {
