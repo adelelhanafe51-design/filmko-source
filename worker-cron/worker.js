@@ -254,8 +254,19 @@ async function triggerBackup(env) {
   await fetch(`https://api.github.com/repos/adelelhanafe51-design/filmko-backup/actions/workflows/backup.yml/dispatches`, { method: "POST", headers: h, body: JSON.stringify({ ref: "main" }) });
 }
 
+// reconcile: keeps the backup Firebase project a real mirror of the primary (GitHub's own scheduler
+// never fires on this account, so the clock lives here). Dispatches the reconcile workflow.
+const RECON_REPO = "adelelhanafe51-design/filmko-videos";
+async function dispatchReconcile(env) {
+  const h = { Authorization: "Bearer " + env.GH_TOKEN, "User-Agent": "filmko-cron", Accept: "application/vnd.github+json" };
+  const r = await fetch(`https://api.github.com/repos/${RECON_REPO}/actions/workflows/reconcile.yml/dispatches`, { method: "POST", headers: h, body: JSON.stringify({ ref: "main" }) });
+  await env.STATE.put("recon_at", String(Date.now()));
+  return r.status;
+}
+
 export default {
   async scheduled(ev, env) {
+    if (ev.cron === "*/10 * * * *") { await dispatchReconcile(env); return; }
     if (ev.cron === "* * * * *") {
       const s = await health(env);
       const prev = await env.STATE.get("health");
