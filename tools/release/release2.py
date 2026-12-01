@@ -72,6 +72,20 @@ q = "&".join("updateMask.fieldPaths=" + k for k in f)
 r = urllib.request.Request("https://firestore.googleapis.com/v1/projects/filmko-main/databases/(default)/documents/config/app?" + q, json.dumps({"fields": f}).encode(), {"Authorization": "Bearer " + t, "Content-Type": "application/json"}, method="PATCH")
 urllib.request.urlopen(r); print("config/app written: latestCode", a.code, "important", a.important)
 
+# 4.6 keep filmko-backup/firestore.rules in sync — backup.yml republishes that file on a schedule,
+# so a stale copy there would silently overwrite live rules (the PERMISSION_DENIED regression)
+try:
+    import base64
+    rules = open("app/src/main/assets/firestore.rules", "rb").read()
+    s, d = call("https://api.github.com/repos/maser0000000-cell/filmko-backup/contents/firestore.rules")
+    body = {"message": "sync firestore.rules with filmko-source asset (release " + a.name + ")", "content": base64.b64encode(rules).decode()}
+    if s == 200 and isinstance(d, dict) and d.get("sha"): body["sha"] = d["sha"]
+    s, d = call("https://api.github.com/repos/maser0000000-cell/filmko-backup/contents/firestore.rules", body, "PUT")
+    if s in (200, 201): print("filmko-backup rules synced")
+    else: print("WARN: filmko-backup rules sync ->", s, str(d)[:120])
+except Exception as e:
+    print("WARN: rules sync failed:", e)
+
 # 5 auto cleanup: only now that the new release, 3 links and config are verified, delete every older v* release (and tag) on filmko-app and any old apk-only release, so no stale or dead download link remains
 s, rels = call(f"https://api.github.com/repos/{APP}/releases?per_page=100")
 if s == 200 and os.environ.get("KEEP_OLD") != "1":
