@@ -435,11 +435,13 @@ object DeviceHunt {
             }
             val cands = anchors(p.url, p.html).filter { (h, l) -> isMatch(l, h, name) || slugMatch(name, h) }
             var want = cands.firstOrNull()?.first ?: ""
+            var how = "anchor"
             if (want.isBlank()) {
                 val sc = slugScan(p.html, name, p.url)
-                if (sc.isNotBlank()) { want = sc; c.log.add("مطابقة slug: " + sc.take(90)) }
+                if (sc.isNotBlank()) { want = sc; how = "slug" }
             }
-            if (want.isBlank()) { c.log.add("no match on $su"); continue }
+            if (want.isBlank()) { c.log.add("no match on $su (مطابقة anchor وslug فشلت على ${p.html.length} حرف)"); continue }
+            c.log.add("مطابقة البحث ($how): " + want.take(100))
             val page = get(want, tries = 1, c)
             if (page == null) { c.log.add("title page fail $site"); continue }
             if (page.challenged) { c.log.add("صفحة العنوان محمية على $site"); return emptyList() }
