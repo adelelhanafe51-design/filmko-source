@@ -1,2 +1,15 @@
-HSPLcom/filmko/app/**;->**(**)**
-Lcom/filmko/app/**;
+HSPLcom/filmko/app/FilmkoApp;->**(**)**
+HSPLcom/filmko/app/MainActivity;->**(**)**
+HSPLcom/filmko/app/MainActivityKt;->**(**)**
+HSPLcom/filmko/app/CommonKt;->**(**)**
+HSPLcom/filmko/app/Repo;->**(**)**
+HSPLcom/filmko/app/DbSwitch;->**(**)**
+HSPLcom/filmko/app/Perf;->**(**)**
+HSPLcom/filmko/app/Stats;->**(**)**
+HSPLcom/filmko/app/DevLog;->**(**)**
+HSPLcom/filmko/app/CrashLog;->**(**)**
+HSPLcom/filmko/app/DeepLink;->**(**)**
+HSPLcom/filmko/app/DeferredLink;->**(**)**
+HSPLcom/filmko/app/DetailsKt;->**(**)**
+HSPLcom/filmko/app/HomeKt;->**(**)**
+HSPLcom/filmko/app/Flk;->**(**)**

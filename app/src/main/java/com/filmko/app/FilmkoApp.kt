@@ -22,13 +22,13 @@ class FilmkoApp : Application(), ImageLoaderFactory {
         }
         Repo.init(this)
         sweepTemp()
-        // شغل مش لازم قبل أول شاشة: بعد أول إطار وعلى thread خلفي
+        // شغل مش لازم قبل أول شاشة: متأخر 20 ثانية عشان دقيقة ما بعد التثبيت تفضل ناعمة (مسار QR -> فيلم)
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
             Thread {
                 try { FirebaseMessaging.getInstance().subscribeToTopic("all") } catch (_: Throwable) {}
                 try { BgSchedule.ensure(this) } catch (_: Throwable) {}
             }.start()
-        }, 1500L)
+        }, 20_000L)
     }
 
     /** تنظيف ذاتي: أي ملفات مؤقتة أو أجزاء ناقصة فضت ورا تشغيل أو تحميل اتقطع بتتمسح من كاش التطبيق بعد 6 ساعات من آخر لمسة. الكاشات المُدارة (posters, media_cache) ليها حدودها الخاصة ومابتتلمسش. */
