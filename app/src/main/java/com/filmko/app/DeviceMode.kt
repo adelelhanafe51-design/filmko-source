@@ -182,7 +182,7 @@ class DeviceModeService : Service() {
     private fun channel() {
         if (Build.VERSION.SDK_INT >= 26) {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.createNotificationChannel(NotificationChannel(CH, "وضع الجهاز المخصص", NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(NotificationChannel(CH, "وضع الجهاز المخصص", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false); lockscreenVisibility = Notification.VISIBILITY_SECRET })
         }
     }
 
@@ -192,11 +192,14 @@ class DeviceModeService : Service() {
         .setContentText(text)
         .setOngoing(true)
         .setOnlyAlertOnce(true)
+        .setSilent(true)
+        .setPriority(NotificationCompat.PRIORITY_MIN)
+        .setVisibility(NotificationCompat.VISIBILITY_SECRET)
         .build()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         channel()
-        val n = note("شغال — مستني مهام محتاجة متصفح")
+        val n = note("شغال")
         if (Build.VERSION.SDK_INT >= 29) startForeground(FG_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         else startForeground(FG_ID, n)
         scope.launch { loop() }
@@ -227,7 +230,6 @@ class DeviceModeService : Service() {
                 val names = listOfNotNull(d.getString("name"), d.getString("title"), d.getString("otitle"), d.getString("atitle"))
                     .map { it.trim() }.filter { it.isNotBlank() }.distinct()
                 if (names.isEmpty()) continue
-                try { nm().notify(FG_ID, note("بيدور: ${names.first().take(30)}")) } catch (_: Throwable) {}
                 val log = mutableListOf<String>()
                 DeviceHunt.renderer = { url: String ->
                     val r = WebRender.render(this@DeviceModeService, url)
@@ -264,7 +266,6 @@ class DeviceModeService : Service() {
                         "log" to log.takeLast(20),
                         "foundAt" to System.currentTimeMillis(),
                     )).await()
-                    try { nm().notify(FG_ID, note("لاقى ${verified.size} لينك لـ${names.first().take(24)}")) } catch (_: Throwable) {}
                 } catch (_: Throwable) {}
             }
         } finally { busy.set(false) }

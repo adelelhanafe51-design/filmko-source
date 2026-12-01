@@ -246,6 +246,7 @@ object DeviceHunt {
             }
             val seen = mutableSetOf<String>(); val merged = mutableListOf<Link>()
             for (f in all.sortedByDescending { it.q }) if (seen.add(f.u)) merged.add(f)
-            merged.take(1000)
+            // فيلم: لينك واحد بأعلى جودة (sortedByDescending ثابت: عند التساوي أول واحد في ترتيب المواقع). مسلسل: كله.
+            if (kind == "movie") merged.take(1) else merged.take(1000)
         }
 }
