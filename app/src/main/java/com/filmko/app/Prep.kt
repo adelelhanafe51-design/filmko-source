@@ -307,13 +307,20 @@ fun PrepPanel() {
                                     msg = "$why."
                                 }
                             } else {
-                                val why = if (found == null) "البحث خد وقت أطول من المسموح" else "مفيش لينكات اتلاقت في المواقع المفعلة"
+                                val why = when {
+                                    found == null -> "البحث خد وقت أطول من المسموح"
+                                    chSite != null -> "«$chSite» رد بتحدي حماية وباقي المواقع المفعّلة ملقتش حاجة"
+                                    else -> "مفيش لينكات اتلاقت في المواقع المفعّلة"
+                                }
+                                // needsBrowser+query: بتوصّل الموقع المحمي والاسم للمتابعة، فخطوة البحث تتعمل بمتصفح حقيقي وتكمل الدورة
                                 Repo.db.collection("prepjobs").document(jid).update(mapOf(
                                     "state" to "failed",
+                                    "needsBrowser" to (chSite ?: ""),
+                                    "query" to names.firstOrNull().orEmpty(),
                                     "log" to (log.takeLast(19) + why),
                                     "foundAt" to System.currentTimeMillis(),
                                 )).await()
-                                msg = "$why — فعّل مواقع تانية أو اتأكد إنها شغالة."
+                                msg = if (chSite != null) "$why — تقدر تفتح نفس البحث في متصفحك من الزرار تحت." else "$why — فعّل مواقع تانية أو اتأكد إنها شغالة."
                             }
                         } catch (e: Exception) { msg = "مقدرتش أبدأ: ${e.message?.take(60)}" }
                         busy = false
