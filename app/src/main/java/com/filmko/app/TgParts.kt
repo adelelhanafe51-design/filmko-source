@@ -41,34 +41,70 @@ object TgParts {
 
     fun forget(ref: String) { memo.remove(ref) }
 
-    /** حل المرجع: null معناها إن المرجع مش صالح (جزء ناقص أو رد غريب) */
+    /** حجم الجزء اللي بيكتبه ext_lib.sh (split -b 18874368) */
+    const val PART = 18_874_368L
+
+    /**
+     * حل المرجع. بيرجّع أجزاء بأحجامها، أو null لو المرجع مش صالح.
+     * - مرجع متعدد الأجزاء tg://<chat>/<n>:<fid1>,<fid2>,... : بنحل كل جزء لوحده من الووركر
+     *   (الووركر الحالي بيرد 302 لكل file_id)، وحجم الجزء الأخير بيتقاس بـHEAD، والباقي بحجم ثابت.
+     * - غير كده: طلب واحد زي الأول (302 لملف واحد، أو JSON لو الووركر بقى بيرجّعه).
+     */
     fun resolve(resolveUrl: String): Res? {
-        val ref = Uri.parse(resolveUrl).getQueryParameter("ref") ?: return null
+        val u = Uri.parse(resolveUrl)
+        val ref = u.getQueryParameter("ref") ?: return null
         val now = System.currentTimeMillis()
         memo[ref]?.let { if (now - it.first < TTL) return it.second }
-        val req = Request.Builder().url(resolveUrl).header("User-Agent", Net.UA).get().build()
-        try {
+        val res = multiRef(ref, u.getQueryParameter("t") ?: "") ?: singleUrl(resolveUrl)
+        if (res != null) {
+            if (memo.size > MAX_CACHE) memo.clear()
+            memo[ref] = now to res
+        }
+        return res
+    }
+
+    private fun b64(s: String): String = java.net.URLEncoder.encode(s, "UTF-8")
+
+    private fun workerUrl(ref: String, tok: String): String =
+        Flk.RESOLVER + b64(ref) + "&t=" + b64(tok)
+
+    /** مرجع متعدد الأجزاء: كل جزء بيتحل لوحده، والحجم الكلي = ثابت × (n-1) + حجم الأخير */
+    private fun multiRef(ref: String, tok: String): Res? {
+        val seg = ref.substringAfterLast('/')
+        val m = Regex("^(\\d+):(.+)$").find(seg) ?: return null
+        val n = m.groupValues[1].toIntOrNull() ?: return null
+        val fids = m.groupValues[2].split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        if (n < 2 || fids.size < 2) return null
+        val chat = ref.removePrefix("tg://").substringBefore('/')
+        val urls = fids.map { workerUrl("tg://" + chat + "/" + it, tok) }
+        // حجم الجزء الأخير: نحل رابطه ثم HEAD عليه
+        val lastUrl = try {
+            val req = Request.Builder().url(urls.last()).header("User-Agent", Net.UA).get().build()
             noRedirect.newCall(req).execute().use { r ->
-                val res: Res? = when {
-                    r.code in 300..399 -> {
-                        val loc = r.header("Location")
-                        if (loc.isNullOrBlank()) null else single(loc)
-                    }
+                if (r.code in 300..399) r.header("Location") else null
+            }
+        } catch (e: Exception) { null } ?: return null
+        val lastSize = headSize(lastUrl)
+        if (lastSize <= 0) return null
+        val sizes = LongArray(urls.size) { i -> if (i == urls.size - 1) lastSize else PART }
+        return Res(urls, sizes)
+    }
+
+    /** الطريقة القديمة: طلب واحد على رابط الووركر — 302 لملف واحد، أو JSON بأجزاء */
+    private fun singleUrl(resolveUrl: String): Res? {
+        val req = Request.Builder().url(resolveUrl).header("User-Agent", Net.UA).get().build()
+        return try {
+            noRedirect.newCall(req).execute().use { r ->
+                when {
+                    r.code in 300..399 -> r.header("Location")?.takeIf { it.isNotBlank() }?.let { single(it) }
                     r.code == 200 -> {
                         val body = r.body?.string() ?: ""
                         if (body.trimStart().startsWith("{")) multi(body) else null
                     }
                     else -> null
                 }
-                if (res != null) {
-                    if (memo.size > MAX_CACHE) memo.clear()
-                    memo[ref] = now to res
-                }
-                return res
             }
-        } catch (e: Exception) {
-            return null
-        }
+        } catch (e: Exception) { null }
     }
 
     private fun single(url: String): Res? = try {

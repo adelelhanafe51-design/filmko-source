@@ -74,7 +74,6 @@ fun ConnectHubScreen(onOpen: (String) -> Unit) {
             Text("اختصارات سريعة", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { onOpen("content") }) { Text("المحتوى") }
-                OutlinedButton(onClick = { onOpen("reports") }) { Text("البلاغات") }
                 OutlinedButton(onClick = { onOpen("users") }) { Text("المستخدمون") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

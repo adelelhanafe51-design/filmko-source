@@ -90,9 +90,6 @@ fun HomeScreen(nav: Nav, startSel: Int = -1) {
                 taps = 0
                 login = true
             }
-        } else if (taps == 6) {
-            delay(900)
-            if (taps == 6) { taps = 0; Rescue.show.value = true }
         }
     }
     var privacy by remember { mutableStateOf(false) }
@@ -241,7 +238,7 @@ fun HomeScreen(nav: Nav, startSel: Int = -1) {
         }
     }
     if (privacy) PrivacyDialog { privacy = false }
-    if (profile) ProfileDialog(onDismiss = { profile = false }, onAdmin = { login = true }, onRescue = { Rescue.show.value = true })
+    if (profile) ProfileDialog(onDismiss = { profile = false }, onAdmin = { login = true })
     if (login) AdminLoginDialog(onDismiss = { login = false }, onDone = { login = false; nav.push(Screen.Admin) })
 }
 

@@ -169,9 +169,7 @@ fun AdminScreen(nav: Nav) {
         "المحتوى" to listOf("المحتوى", "QR"),
         "المهام" to listOf("المهام"),
         "السجل" to listOf("السجل"),
-        "النظام" to listOf("النظام"),
         "الإعلانات" to listOf("زر ادعمنا"),
-        "البلاغات" to listOf("البلاغات", "الدعم", "الأجهزة"),
         "التهيئة" to listOf("التهيئة")
     )
 
@@ -203,12 +201,8 @@ fun AdminScreen(nav: Nav) {
             1 -> QrTab(nav)
             10 -> TasksTab()
             20 -> LogTab()
-            30 -> SystemV2()
-            40 -> AdsTab()
-            50 -> ReportsTab(nav) { id -> ChatAdmin.target.value = id; sel = 5; sub = 1 }
-            51 -> ChatAdminTab()
-            52 -> UsersTab { id -> ChatAdmin.target.value = id; sel = 5; sub = 1 }
-            60 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { PrepPanel() }
+            30 -> AdsTab()
+            40 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { PrepPanel() }
             else -> ContentTab(nav)
         } }
     }

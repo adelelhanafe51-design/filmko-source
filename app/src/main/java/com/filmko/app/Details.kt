@@ -96,7 +96,6 @@ fun DetailsScreen(id: String, nav: Nav) {
 fun DetailsBody(t: Title, all: List<Title>, nav: Nav) {
     val eps by remember(t.id) { Repo.episodes(t.id) }.collectAsState(initial = emptyList())
     var seasonSel by remember { mutableStateOf<Int?>(null) }
-    var report by remember { mutableStateOf(false) }
     val seasons = remember(eps) { eps.map { it.season }.distinct().sorted() }
     val season = seasonSel ?: seasons.firstOrNull() ?: 1
     // بوستر الموسم المختار من TMDb — مش بوستر المسلسل متكرر لكل موسم
@@ -121,7 +120,6 @@ fun DetailsBody(t: Title, all: List<Title>, nav: Nav) {
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         TopBar(t.name, nav.pop) {
             IconButton(onClick = { report = true }) {
-                Icon(FIcons.Alert, contentDescription = "إبلاغ", tint = C.Muted, modifier = Modifier.size(24.dp))
             }
         }
         LazyColumn(
@@ -232,7 +230,6 @@ fun DetailsBody(t: Title, all: List<Title>, nav: Nav) {
             }
         }
     }
-    if (report) ReportDialog(t, null) { report = false }
 }
 
 private data class ActorInfo(val name: String, val photo: String, val bio: String, val birth: String, val place: String, val death: String)
