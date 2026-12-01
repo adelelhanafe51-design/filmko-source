@@ -20,6 +20,12 @@ object DeviceHunt {
     data class Link(val u: String, val q: Int, val s: Int, val e: Int)
 
     private val VIDRX by lazy { Regex("""https?://[^\s"'<>]+?\.(?:mp4)(?:\?[^\s"'<>]*)?""", RegexOption.IGNORE_CASE) }
+    // نمط لينك التحميل اللي اتلقى بإيد المستخدم: .../uploads/...mp4?dl=1 على نطاق cimanowtv، حتى لو الصفحة كاتباه بشرطات مهروبة أو من غير بروتوكول
+    private val REVARX by lazy { Regex("""(?:https?:)?//[A-Za-z0-9.-]*cimanowtv\.com/uploads/[^\s"'<>\\]+?\.mp4(?:\?[^\s"'<>\\]*)?""", RegexOption.IGNORE_CASE) }
+    private val ITEMRX by lazy { Regex("""<item>(.*?)</item>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)) }
+    private val TTLRX by lazy { Regex("""<title>\s*(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?\s*</title>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)) }
+    private val LINKRX by lazy { Regex("""<link>\s*(?:<!\[CDATA\[)?\s*(https?://[^<\s\]]+)""", RegexOption.IGNORE_CASE) }
+    private val LOCRX by lazy { Regex("""<loc>\s*(https?://[^<\s]+)\s*</loc>""", RegexOption.IGNORE_CASE) }
     private val QRX by lazy { Regex("""(1080|720|480|360|240)\s*p?""", RegexOption.IGNORE_CASE) }
     private val ARX by lazy { Regex("""<a[^>]+href=["']([^"']+)["'][^>]*>(.*?)</a>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)) }
     private val TAGRX by lazy { Regex("<[^>]+>") }
@@ -160,9 +166,51 @@ object DeviceHunt {
 
     private fun qualityOf(v: String) = QRX.find(v)?.groupValues?.get(1)?.toIntOrNull() ?: 0
 
+    /** لينكات نمط uploads/*.mp4 على cimanowtv: بعد فك الشرطات المهروبة وإضافة https للي من غير بروتوكول. إضافة بس جنب VIDRX. */
+    private fun revaLinks(html: String): List<String> {
+        val flat = html.replace("\\/", "/")
+        return REVARX.findAll(flat).map { m -> val v = m.value; if (v.startsWith("//")) "https:" + v else v }.distinct().toList()
+    }
+
+    /** احتياطي: لو صفحة البحث ما رجعتش روابط بوست مفيدة، نقرا /feed/ و sitemap.xml ونفتح البوست المطابق زي العادي. */
+    private suspend fun feedFallback(site: String, name: String, log: MutableList<String>): List<Link> {
+        val b = site.trimEnd('/')
+        val cands = mutableListOf<Pair<String, String>>()
+        val feed = get("$b/feed/", 1)
+        if (feed != null && !feed.challenged) {
+            for (im in ITEMRX.findAll(feed.html)) {
+                val body = im.groupValues[1]
+                val t = TTLRX.find(body)?.groupValues?.get(1).orEmpty()
+                val l = LINKRX.find(body)?.groupValues?.get(1).orEmpty()
+                if (l.isNotBlank()) cands.add(l to t)
+            }
+        }
+        val sm = get("$b/sitemap.xml", 1)
+        if (sm != null && !sm.challenged) {
+            val locs = LOCRX.findAll(sm.html).map { it.groupValues[1] }.toList()
+            for (l in locs) if (!l.endsWith(".xml", true)) cands.add(l to "")
+            for (sub in locs.filter { it.endsWith(".xml", true) }.take(3)) {
+                val sp = get(sub, 1) ?: continue
+                if (sp.challenged) continue
+                for (m in LOCRX.findAll(sp.html)) { val l = m.groupValues[1]; if (!l.endsWith(".xml", true)) cands.add(l to "") }
+            }
+        }
+        val hits = cands.filter { (h, l) -> isMatch(l, h, name) }.distinctBy { it.first }.take(3)
+        val out = mutableListOf<Link>()
+        for ((h, _) in hits) {
+            val pg = get(h, 1) ?: continue
+            if (pg.challenged) continue
+            extractFrom(pg.url, pg.html, 0, 0, out)
+            if (out.isNotEmpty()) break
+        }
+        log.add("feed/sitemap: ${cands.size} رابط، ${hits.size} مطابق، ${out.size} لينك")
+        return out
+    }
+
     // استخراج الفيديوهات من صفحة: كل روابط الحلقات/المواسم من غير أي سقف، ولو لقى صفحة فهرس موسم بينزل فيها مستوى كمان
     private suspend fun extractFrom(pageUrl: String, html: String, depth: Int, sHint: Int, found: MutableList<Link>) {
         for (v in VIDRX.findAll(html)) found.add(Link(v.value, qualityOf(v.value), sHint, 0))
+        for (u in revaLinks(html)) if (found.none { it.u == u }) found.add(Link(u, qualityOf(u), sHint, 0))
         if (depth >= 2) return
         val subs = anchors(pageUrl, html)
             .filter { (h, l) -> SUBRX.containsMatchIn(l) || SUBHRX.containsMatchIn(h) }
@@ -181,6 +229,7 @@ object DeviceHunt {
                 val eNo = EPRX.find(l)?.groupValues?.get(1)?.toIntOrNull() ?: 0
                 val before = found.size
                 for (v in VIDRX.findAll(h2)) found.add(Link(v.value, qualityOf(v.value), sNo, eNo))
+                for (u in revaLinks(h2)) if (found.none { it.u == u }) found.add(Link(u, qualityOf(u), sNo, eNo))
                 if (found.size == before) extractFrom(chunk[i].first, h2, depth + 1, sNo, found)
             }
         }
@@ -209,6 +258,7 @@ object DeviceHunt {
             if (found.isNotEmpty()) { log.add("site $site: ${found.size} links"); break }
             log.add("صفحة العنوان ${page.url.take(70)} (${page.html.length} حرف): مفيش لينكات اتستخرجت منها")
         }
+        if (found.isEmpty()) found += feedFallback(site, name, log)
         val seen = mutableSetOf<String>(); val out = mutableListOf<Link>()
         for (f in found.sortedByDescending { it.q }) if (seen.add(f.u)) out.add(f)
         return out
