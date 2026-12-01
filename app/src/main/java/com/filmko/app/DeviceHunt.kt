@@ -24,7 +24,7 @@ object DeviceHunt {
     private val ARX by lazy { Regex("""<a[^>]+href=["']([^"']+)["'][^>]*>(.*?)</a>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)) }
     private val TAGRX by lazy { Regex("<[^>]+>") }
     private val ALTRX by lazy { Regex("""alt=["']([^"']+)["']""") }
-    private val SUBRX by lazy { Regex("(حلقه|حلقة|episode|ep\b|مشاهده|مشاهدة|watch|تحميل|download)", RegexOption.IGNORE_CASE) }
+    private val SUBRX by lazy { Regex("(حلقه|حلقة|episode|ep\b|مشاهده|مشاهدة|watch|تحميل|download|موسم|season|جزء|part\b)", RegexOption.IGNORE_CASE) }
     private val SUBHRX by lazy { Regex("/(episode|ep|watch|download)[/-]", RegexOption.IGNORE_CASE) }
     private val SEARX by lazy { Regex("""(?:موسم|season)\s*(\d+)""", RegexOption.IGNORE_CASE) }
     private val EPRX by lazy { Regex("""(?:حلقه|حلقة|episode|ep)\s*(\d+)""", RegexOption.IGNORE_CASE) }
@@ -153,6 +153,32 @@ object DeviceHunt {
 
     private fun qualityOf(v: String) = QRX.find(v)?.groupValues?.get(1)?.toIntOrNull() ?: 0
 
+    // استخراج الفيديوهات من صفحة: كل روابط الحلقات/المواسم من غير أي سقف، ولو لقى صفحة فهرس موسم بينزل فيها مستوى كمان
+    private suspend fun extractFrom(pageUrl: String, html: String, depth: Int, sHint: Int, found: MutableList<Link>) {
+        for (v in VIDRX.findAll(html)) found.add(Link(v.value, qualityOf(v.value), sHint, 0))
+        if (depth >= 2) return
+        val subs = anchors(pageUrl, html)
+            .filter { (h, l) -> SUBRX.containsMatchIn(l) || SUBHRX.containsMatchIn(h) }
+            .distinctBy { it.first }
+        for (chunk in subs.chunked(8)) {
+            val pages = coroutineScope {
+                chunk.map { (h, _) ->
+                    async(Dispatchers.IO) { get(h, tries = 1)?.takeUnless { it.challenged }?.html ?: "" }
+                }.awaitAll()
+            }
+            for (i in pages.indices) {
+                val h2 = pages[i]
+                if (h2.isBlank()) continue
+                val l = chunk[i].second
+                val sNo = SEARX.find(l)?.groupValues?.get(1)?.toIntOrNull() ?: sHint
+                val eNo = EPRX.find(l)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                val before = found.size
+                for (v in VIDRX.findAll(h2)) found.add(Link(v.value, qualityOf(v.value), sNo, eNo))
+                if (found.size == before) extractFrom(chunk[i].first, h2, depth + 1, sNo, found)
+            }
+        }
+    }
+
     private suspend fun huntSite(site: String, pat: String, name: String, log: MutableList<String>): List<Link> {
         val found = mutableListOf<Link>()
         for (su in searchUrls(site, pat, name)) {
@@ -164,25 +190,7 @@ object DeviceHunt {
             val page = get(cands[0].first, tries = 1)
             if (page == null) { log.add("title page fail $site"); continue }
             if (page.challenged) { log.add("صفحة العنوان محمية على $site"); return emptyList() }
-            for (v in VIDRX.findAll(page.html)) found.add(Link(v.value, qualityOf(v.value), 0, 0))
-            val subs = anchors(page.url, page.html)
-                .filter { (h, l) -> SUBRX.containsMatchIn(l) || SUBHRX.containsMatchIn(h) }
-            // كل الحلقات/الأجزاء، على دفعات متوازية عشان السرعة
-            for (chunk in subs.take(120).chunked(8)) {
-                val pages = coroutineScope {
-                    chunk.map { (h, _) ->
-                        async(Dispatchers.IO) { get(h, tries = 1)?.takeUnless { it.challenged }?.html ?: "" }
-                    }.awaitAll()
-                }
-                for (i in pages.indices) {
-                    val html = pages[i]
-                    if (html.isBlank()) continue
-                    val l = chunk[i].second
-                    val sNo = SEARX.find(l)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-                    val eNo = EPRX.find(l)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-                    for (v in VIDRX.findAll(html)) found.add(Link(v.value, qualityOf(v.value), sNo, eNo))
-                }
-            }
+            extractFrom(page.url, page.html, 0, 0, found)
             if (found.isNotEmpty()) { log.add("site $site: ${found.size} links"); break }
         }
         val seen = mutableSetOf<String>(); val out = mutableListOf<Link>()
@@ -203,24 +211,7 @@ object DeviceHunt {
             if (!isMatch("", u, name)) continue
             val page = get(u, tries = 1) ?: continue
             if (page.challenged) { log.add("نتيجة ويب محمية — اتخطّت"); continue }
-            for (v in VIDRX.findAll(page.html)) found.add(Link(v.value, qualityOf(v.value), 0, 0))
-            val subs = anchors(page.url, page.html)
-                .filter { (h, l) -> SUBRX.containsMatchIn(l) || SUBHRX.containsMatchIn(h) }
-            for (chunk in subs.take(120).chunked(8)) {
-                val pages = coroutineScope {
-                    chunk.map { (h, _) ->
-                        async(Dispatchers.IO) { get(h, tries = 1)?.takeUnless { it.challenged }?.html ?: "" }
-                    }.awaitAll()
-                }
-                for (i in pages.indices) {
-                    val html = pages[i]
-                    if (html.isBlank()) continue
-                    val l = chunk[i].second
-                    val sNo = SEARX.find(l)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-                    val eNo = EPRX.find(l)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-                    for (v in VIDRX.findAll(html)) found.add(Link(v.value, qualityOf(v.value), sNo, eNo))
-                }
-            }
+            extractFrom(page.url, page.html, 0, 0, found)
             if (found.isNotEmpty()) { log.add("web fallback: ${found.size} links"); break }
         }
         return found
