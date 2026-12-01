@@ -19,32 +19,34 @@ import java.net.URLEncoder
 object DeviceHunt {
     data class Link(val u: String, val q: Int, val s: Int, val e: Int)
 
-    private val VIDRX = Regex("""https?://[^\s"'<>]+?\.(?:mp4|m3u8)(?:\?[^\s"'<>]*)?""", RegexOption.IGNORE_CASE)
-    private val QRX = Regex("""(1080|720|480|360|240)\s*p?""", RegexOption.IGNORE_CASE)
-    private val ARX = Regex("""<a[^>]+href=["']([^"']+)["'][^>]*>(.*?)</a>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-    private val TAGRX = Regex("<[^>]+>")
-    private val ALTRX = Regex("""alt=["']([^"']+)["']""")
-    private val SUBRX = Regex("(حلقه|حلقة|episode|ep\b|مشاهده|مشاهدة|watch|تحميل|download)", RegexOption.IGNORE_CASE)
-    private val SUBHRX = Regex("/(episode|ep|watch|download)[/-]", RegexOption.IGNORE_CASE)
-    private val SEARX = Regex("""(?:موسم|season)\s*(\d+)""", RegexOption.IGNORE_CASE)
-    private val EPRX = Regex("""(?:حلقه|حلقة|episode|ep)\s*(\d+)""", RegexOption.IGNORE_CASE)
-    private val HARAKAT = Regex("[ً-ْٰ]")
-    private val NONWORD = Regex("(?U)[^\\w\\s]")   // (?U) = unicode-aware \w زي Python
-    private val UDDG = Regex("""uddg=([^&"]+)""")
-    private val METAREF = listOf(
+    private val VIDRX by lazy { Regex("""https?://[^\s"'<>]+?\.(?:mp4|m3u8)(?:\?[^\s"'<>]*)?""", RegexOption.IGNORE_CASE) }
+    private val QRX by lazy { Regex("""(1080|720|480|360|240)\s*p?""", RegexOption.IGNORE_CASE) }
+    private val ARX by lazy { Regex("""<a[^>]+href=["']([^"']+)["'][^>]*>(.*?)</a>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)) }
+    private val TAGRX by lazy { Regex("<[^>]+>") }
+    private val ALTRX by lazy { Regex("""alt=["']([^"']+)["']""") }
+    private val SUBRX by lazy { Regex("(حلقه|حلقة|episode|ep\b|مشاهده|مشاهدة|watch|تحميل|download)", RegexOption.IGNORE_CASE) }
+    private val SUBHRX by lazy { Regex("/(episode|ep|watch|download)[/-]", RegexOption.IGNORE_CASE) }
+    private val SEARX by lazy { Regex("""(?:موسم|season)\s*(\d+)""", RegexOption.IGNORE_CASE) }
+    private val EPRX by lazy { Regex("""(?:حلقه|حلقة|episode|ep)\s*(\d+)""", RegexOption.IGNORE_CASE) }
+    private val HARAKAT by lazy { Regex("[ً-ْٰ]") }
+    private val UDDG by lazy { Regex("""uddg=([^&"]+)""") }
+    private val METAREF by lazy { listOf(
         Regex("""<meta[^>]+http-equiv=["']?refresh["']?[^>]*content=["'][^"']*url=([^"'>]+)""", RegexOption.IGNORE_CASE),
-        Regex("""<meta[^>]+content=["'][^"']*url=([^"'>]+)["'][^>]*http-equiv=["']?refresh""", RegexOption.IGNORE_CASE))
-    private val JSREPL = Regex("""location\.replace\(\s*["']([^"']+)["']""")
-    private val JSLOC = Regex("""(?:window\.)?location(?:\.href)?\s*=\s*["']([^"']+)["']""")
-    private val IFRAMERX = Regex("""<iframe[^>]+src=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
-    private val PLAYERISH = Regex("(embed|player|watch|video|play|stream|/v/|/e/)", RegexOption.IGNORE_CASE)
-    private val CONTLBL = Regex("(متابعة|استمرار|استمر|اضغط هنا|تخطي|تجاوز|اضغط للمشاهده|اضغط للمشاهدة|continue|click here|skip|proceed|go to)", RegexOption.IGNORE_CASE)
+        Regex("""<meta[^>]+content=["'][^"']*url=([^"'>]+)["'][^>]*http-equiv=["']?refresh""", RegexOption.IGNORE_CASE)) }
+    private val JSREPL by lazy { Regex("""location\.replace\(\s*["']([^"']+)["']""") }
+    private val JSLOC by lazy { Regex("""(?:window\.)?location(?:\.href)?\s*=\s*["']([^"']+)["']""") }
+    private val IFRAMERX by lazy { Regex("""<iframe[^>]+src=["']([^"']+)["']""", RegexOption.IGNORE_CASE) }
+    private val PLAYERISH by lazy { Regex("(embed|player|watch|video|play|stream|/v/|/e/)", RegexOption.IGNORE_CASE) }
+    private val CONTLBL by lazy { Regex("(متابعة|استمرار|استمر|اضغط هنا|تخطي|تجاوز|اضغط للمشاهده|اضغط للمشاهدة|continue|click here|skip|proceed|go to)", RegexOption.IGNORE_CASE) }
     private val CHALLENGE = listOf("just a moment", "cf-chl", "cf-turnstile", "challenge-platform", "attention required", "verify you are human")
 
     private fun norm(s: String): String {
         var t = HARAKAT.replace(s, "")
         t = t.replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا').replace('ة', 'ه').replace('ى', 'ي')
-        return NONWORD.replace(t.lowercase(), " ")
+        // بدون regex: (?U) مش مدعوم في ICU بتاع أندرويد 8 — حرف بحرف أضمن
+        val sb = StringBuilder(t.length)
+        for (ch in t) sb.append(if (Character.isLetterOrDigit(ch) || ch.isWhitespace()) ch.lowercase() else ' ')
+        return sb.toString()
     }
 
     private fun words(s: String): Set<String> =
