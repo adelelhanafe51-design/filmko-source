@@ -48,6 +48,10 @@ private val prepScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
 /** أطول دورة بحث حقيقية كانت حوالي ٤ دقايق — أي مهمة تعدّي ١٥ دقيقة على «searching» تبقى معلّقة */
 private const val PREP_STUCK_MS = 15L * 60L * 1000L
+// الحصاد السيرفري هو المسار الأساسي: الصف بيتكتب searching + srv والوكيل السيرفري بياخده.
+// لو محدش لقطه في 90 ثانية، الفون بيكمّل كخط احتياطي بدل ما الصف يفضل معلق.
+private const val SERVER_HARVEST = true
+private const val SERVER_PICKUP_WAIT_MS = 90_000L
 
 /**
  * قسم التهيئة: مواقع المصادر (إضافة/حذف/تحقق)، كتابة اسم فيلم أو مسلسل، ومتابعة الكارت لحد ما الروابط
@@ -398,6 +402,27 @@ fun PrepPanel() {
                                 "created" to System.currentTimeMillis(),
                                 "approvedAt" to System.currentTimeMillis(),   // بصمة تأكيد الأدمن نفسه
                             )).await()
+                        // السيرفر الأول: علامة srv + انتظار لقطة الوكيل السيرفري. مفيش لقطة = الفون يكمّل (fallback)
+                        var srvTook = false
+                        if (SERVER_HARVEST) {
+                            try {
+                                Repo.db.collection("prepjobs").document(jid)
+                                    .update(mapOf("srv" to true, "harvestAt" to System.currentTimeMillis())).await()
+                                msg = "التهيئة اتبعتت للسيرفر — بيحصد اللينك دلوقتي…"
+                                val deadline = System.currentTimeMillis() + SERVER_PICKUP_WAIT_MS
+                                while (System.currentTimeMillis() < deadline) {
+                                    kotlinx.coroutines.delay(10_000)
+                                    val d = try { Repo.db.collection("prepjobs").document(jid).get().await() } catch (_: Throwable) { null }
+                                    val st = d?.getString("state").orEmpty()
+                                    if (d != null && (d.getBoolean("harvestBy") != null || st != "searching")) { srvTook = true; break }
+                                }
+                            } catch (_: Throwable) {}
+                        }
+                        if (srvTook) {
+                            msg = "السيرفر بيحصد اللينك — هيكمل لوحده من غير فونك."
+                            busy = false
+                            return@launch
+                        }
                         msg = "اتأكد — بيدور في المواقع من جهازك دلوقتي…"
                         val enabled = sites.filter { it["on"] != false }
                             .map { ((it["u"] as? String).orEmpty()) to ((it["pat"] as? String).orEmpty()) }
