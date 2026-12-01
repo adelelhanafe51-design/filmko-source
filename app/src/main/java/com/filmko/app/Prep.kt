@@ -103,8 +103,17 @@ fun PrepPanel() {
             Text("المواقع اللي النظام بيدور فيها. بيجربها بالترتيب وياخد أعلى جودة وأسرع رابط.", fontSize = 11.sp, color = C.Muted)
             if (sites.isEmpty()) Text("مفيش مواقع لسه. ضيف رابط موقع واتحقق.", fontSize = 12.sp, color = C.Muted)
             sites.forEachIndexed { i, s ->
+                val on = s["on"] != false
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text((s["u"] as? String).orEmpty(), Modifier.weight(1f), fontSize = 12.sp, color = C.Soft, maxLines = 1)
+                    androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+                        val nm = (s["name"] as? String).orEmpty()
+                        if (nm.isNotBlank()) Text(nm, fontSize = 12.sp, color = if (on) C.Soft else C.Muted, fontWeight = FontWeight.SemiBold)
+                        Text((s["u"] as? String).orEmpty(), fontSize = 11.sp, color = C.Muted, maxLines = 1)
+                        Text(if (on) "شغال" else "متوقف", fontSize = 10.sp, color = if (on) C.Green else C.Muted)
+                    }
+                    androidx.compose.material3.Switch(checked = on, onCheckedChange = { v ->
+                        saveSites(sites.mapIndexed { j, x -> if (j == i) x + mapOf("on" to v) else x })
+                    })
                     TextButton(onClick = { saveSites(sites.filterIndexed { j, _ -> j != i }) }) { Text("حذف", color = C.Red, fontSize = 12.sp) }
                 }
             }
@@ -115,7 +124,7 @@ fun PrepPanel() {
                     val u = if (newSite.startsWith("http")) newSite else "https://$newSite"
                     val r = try { Http.call("GET", u) } catch (e: Exception) { null }
                     if (r != null && r.code in 200..399) {
-                        saveSites(sites + mapOf("u" to u.trimEnd('/')))
+                        saveSites(sites + mapOf("u" to u.trimEnd('/'), "on" to true))
                         newSite = ""; msg = "الموقع بيرد ✓ واتضاف"
                     } else msg = "الموقع مش بيرد (${r?.code ?: "شبكة"}) — اتأكد من الرابط"
                     busy = false
