@@ -291,8 +291,8 @@ var b=document.querySelector('a.downloadbtn');
 if(!b)return '';
 var href=b.href||'';var tgt=b.target||'';var tx=((b.innerText||b.textContent||'')+'').trim().slice(0,40);
 var dis=false;var pe='';
-try{dis=b.hasAttribute('disabled')||b.getAttribute('aria-disabled')==='true';}catch(e){}
-try{pe=(window.getComputedStyle(b).pointerEvents||'');}catch(e){}
+try{dis=b.hasAttribute('disabled')||b.getAttribute('aria-disabled')==='true'||b.hasAttribute('hidden');}catch(e){}
+try{var cs=window.getComputedStyle(b);pe=(cs.pointerEvents||'');if((cs.display||'')==='none'||(cs.visibility||'')==='hidden')dis=true;}catch(e){}
 var cd=0;
 try{var all=document.querySelectorAll('[id*=count],[class*=count],[id*=timer],[class*=timer],[id*=wait],[class*=wait]');
 for(var i=0;i<all.length;i++){var t=((all[i].innerText||all[i].textContent||'')+'');var m=t.match(/\d{1,3}/);if(m){var v=parseInt(m[0],10);if(v>cd&&v<=300)cd=v;}}}catch(e){}
@@ -329,6 +329,9 @@ if(t.indexOf('confirm you are human')>=0)return '1';
 if(t.indexOf('i am human')>=0)return '1';
 if(t.indexOf('not a robot')>=0)return '1';
 if(t.indexOf('human')>=0&&t.indexOf('confirm')>=0)return '1';
+var gateTxt=(t.indexOf('رابط المشاهدة')>=0)||(t.indexOf('سيتم اظهار')>=0)||(t.indexOf('سيتم إظهار')>=0);
+var ts=(document.querySelector('input[name="cf-turnstile-response"],[data-turnstile-cdata],.cf-turnstile')!==null)||(window.CimaTurnstile!==undefined);
+if(gateTxt||ts)return '1';
 if((u.indexOf('redirectingfree')>=0||u.indexOf('href.li')>=0)&&t.length<600)return '1';
 return '0';}catch(e){return '0'}})()"""
 
@@ -417,7 +420,7 @@ return '0';}catch(e){return '0'}})()"""
         var sameClicks = 0
         var clicks = 0
         var downs = 0
-        var directTried = false
+        var lastDirectHref = ""
         var fails = 0
         var waitedAt = 0L
         var pageSince = System.currentTimeMillis()
@@ -449,13 +452,21 @@ return '0';}catch(e){return '0'}})()"""
                 if (!humanAsked) {
                     humanAsked = true
                     humanAt = System.currentTimeMillis()
-                    note("تحقق بشري: الصفحة بتطلب «أنا إنسان» — وقفت الكليك وبستنى المستخدم على " + cur.take(80))
+                    note("تحقق بشري: الصفحة بتطلب تحقق (Turnstile/أنا إنسان) — وقفت الكليك وبستنى المستخدم على " + cur.take(80))
+                    try { Repo.prefs.edit().putString("solved_links", "").apply() } catch (_: Throwable) {}
                     try { onNeedUser?.invoke(cur) } catch (_: Throwable) {}
                     deadlineAt = maxOf(deadlineAt, System.currentTimeMillis() + 300_000L)
                 }
                 val solved = try { Repo.prefs.getLong("solved_at", 0L) } catch (_: Throwable) { 0L }
                 if (solved > humanAt) {
-                    note("المستخدم دوس «خلصت» — بعيد تحميل نفس الصفحة في نفس الجلسة: " + cur.take(80))
+                    val gotUser = try { Repo.prefs.getString("solved_links", "") ?: "" } catch (_: Throwable) { "" }
+                    val us = gotUser.split("\n").map { it.trim() }.filter { it.startsWith("http") }
+                    if (us.isNotEmpty()) {
+                        for (u in us) synchronized(hits) { if (!hits.contains(u)) hits.add(u) }
+                        note("من جلسة المستخدم: " + us.size + " رابط — أول واحد " + us[0].take(110))
+                        return Out(first.html, false, false, cur, first.nav, "gate-user", synchronized(hits) { hits.toList() })
+                    }
+                    note("المستخدم دوس «خلصت» بس مفيش رابط في جلسته — بعيد تحميل الصفحة في جلستنا: " + cur.take(80))
                     load(cur)
                     delay(4000)
                     humanAsked = false
@@ -478,7 +489,7 @@ return '0';}catch(e){return '0'}})()"""
                     note("الزرار: href=" + href.take(90) + " target=" + target + " text=" + btxt +
                         (if (blocked) " — مقفول" else "") + (if (httpHref) "" else " — href مش http"))
                 }
-                if (blocked || !httpHref) {
+                if (blocked) {
                     // 1) ممنوع نكليك والزرار مقفول أو الـhref مش رابط حقيقي: نستنى الرقم اللي الصفحة بتقوله
                     if (waitedAt == 0L) waitedAt = System.currentTimeMillis()
                     if (cd > 0) {
@@ -494,8 +505,8 @@ return '0';}catch(e){return '0'}})()"""
                     continue
                 }
                 // 2) الزرار جاهز: نفتح الـhref الحقيقي في نفس الجلسة قبل أي كليك
-                if (!directTried && !href.contains("freex2line")) {
-                    directTried = true
+                if (httpHref && href != lastDirectHref && !href.contains("freex2line")) {
+                    lastDirectHref = href
                     note("استراتيجية 1: فتح href مباشرة في نفس الجلسة: " + href.take(110))
                     load(href)
                     delay(3500)
@@ -512,7 +523,6 @@ return '0';}catch(e){return '0'}})()"""
                         fails++
                         note("استراتيجية فاشلة رقم " + fails + ": الكليك على نفس href مش بيعمل أي حاجة")
                         if (fails >= 2) { note("وقفت: استراتيجيتين فشلوا على " + cur.take(90)); break }
-                        directTried = true
                     }
                     continue
                 }
@@ -662,6 +672,7 @@ class DeviceModeService : Service() {
                 if (names.isEmpty()) continue
                 val log = TimedLog()
                 var dbg = ""
+                var searchDbg = ""
                 var gateDbg = ""
                 var gateUrl = ""
                 val found = try {
@@ -685,7 +696,7 @@ class DeviceModeService : Service() {
                                         // صفحة العنوان هي آخر صفحة حقيقية قبل البوابة: مش الرئيسية ولا feed ولا sitemap
                                         val pu = (r.finalUrl ?: url)
                                         val path = pu.substringAfter("://", "").substringAfter("/", "")
-                                        if (path.trim('/').isNotBlank() && !pu.contains("/feed") && !pu.contains("sitemap")) dbg = DeviceHunt.capHtml(r.html)
+                                        if (dbg.isEmpty() && path.trim('/').isNotBlank() && !pu.contains("/feed") && !pu.contains("sitemap")) dbg = DeviceHunt.capHtml(r.html)
                                     }
                                     if (r.links.isNotEmpty()) log.add("شبكة الجلسة: ${r.links.size} رابط لحد دلوقتي")
                                     DeviceHunt.Rendered(r.html, r.challenged, r.captcha, r.finalUrl, r.nav, r.how, r.links)
@@ -698,6 +709,9 @@ class DeviceModeService : Service() {
                                         log.add("صفحة البوابة اتحفظت: " + gateDbg.length + " حرف على " + gateUrl.take(80))
                                     }
                                     g.links
+                                }, onPage = { kind2, pu2, ph2 ->
+                                    val cap2 = DeviceHunt.capHtml(ph2)
+                                    if (kind2 == "title") { if (dbg.isEmpty()) dbg = cap2 } else if (searchDbg.isEmpty()) searchDbg = cap2
                                 })
                             }
                         } finally { try { ses.close() } catch (_: Throwable) {} }
@@ -706,6 +720,7 @@ class DeviceModeService : Service() {
                 if (found.isNullOrEmpty()) {
                     val upd = mutableMapOf<String, Any>("log" to log.takeLast(300))
                     if (dbg.isNotBlank()) upd["dbgHtml"] = dbg
+                    if (searchDbg.isNotBlank()) upd["searchHtml"] = searchDbg
                     if (gateDbg.isNotBlank()) { upd["gateHtml"] = gateDbg; upd["gateUrl"] = gateUrl }
                     if (log.any { it.contains("رجّعت الرئيسية") }) {
                         upd["state"] = "needs-session"

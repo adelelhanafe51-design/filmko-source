@@ -273,6 +273,7 @@ fun PrepPanel() {
                         ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
                         val site0 = enabled.firstOrNull()?.first ?: ""
                         var dbg = ""
+                        var searchDbg = ""
                         var gateDbg = ""
                         var gateUrl = ""
                         // كتابة اللوج أثناء الشغل: كل ثانيتين بالكتير (debounce) بدل كتابة مع كل سطر
@@ -309,7 +310,7 @@ fun PrepPanel() {
                                                 // صفحة العنوان هي آخر صفحة حقيقية قبل البوابة: مش الرئيسية ولا feed ولا sitemap
                                                 val pu = (r.finalUrl ?: url)
                                                 val path = pu.substringAfter("://", "").substringAfter("/", "")
-                                                if (path.trim('/').isNotBlank() && !pu.contains("/feed") && !pu.contains("sitemap")) dbg = DeviceHunt.capHtml(r.html)
+                                                if (dbg.isEmpty() && path.trim('/').isNotBlank() && !pu.contains("/feed") && !pu.contains("sitemap")) dbg = DeviceHunt.capHtml(r.html)
                                             }
                                             if (r.captcha && r.html.isNullOrBlank()) log.add("كابتشا على $url — محتاج تدخل، وقفت")
                                             else if (r.challenged) log.add("تحدي حماية على $site0 — لسه واقف")
@@ -327,6 +328,9 @@ fun PrepPanel() {
                                         log.add("صفحة البوابة اتحفظت: " + gateDbg.length + " حرف على " + gateUrl.take(80))
                                     }
                                     g.links
+                                }, onPage = { kind2, pu2, ph2 ->
+                                    val cap2 = DeviceHunt.capHtml(ph2)
+                                    if (kind2 == "title") { if (dbg.isEmpty()) dbg = cap2 } else if (searchDbg.isEmpty()) searchDbg = cap2
                                 })
                                     }
                                 } finally { try { ses.close() } catch (_: Throwable) {} }
@@ -364,6 +368,7 @@ fun PrepPanel() {
                                 "log" to log.takeLast(300),
                             )
                             if (dbg.isNotBlank()) upd["dbgHtml"] = dbg
+                            if (searchDbg.isNotBlank()) upd["searchHtml"] = searchDbg
                             if (gateDbg.isNotBlank()) { upd["gateHtml"] = gateDbg; upd["gateUrl"] = gateUrl }
                             Repo.db.collection("prepjobs").document(jid).update(upd).await()
                             msg = "الموقع رجّع الرئيسية بدل صفحة الفيلم — الجلسة مش مكمّلة."
@@ -375,6 +380,7 @@ fun PrepPanel() {
                                 "query" to names.firstOrNull().orEmpty(),
                                 "log" to log.takeLast(300),
                                 "dbgHtml" to dbg,
+                                "searchHtml" to searchDbg,
                                 "gateHtml" to gateDbg,
                                 "gateUrl" to gateUrl,
                             )).await()
@@ -385,6 +391,7 @@ fun PrepPanel() {
                                 "state" to "failed",
                                 "log" to (log.takeLast(19) + tlStamp(why)),
                                 "foundAt" to System.currentTimeMillis(),
+                                "searchHtml" to searchDbg,
                                 "gateHtml" to gateDbg,
                                 "gateUrl" to gateUrl,
                             )).await()

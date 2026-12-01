@@ -21,7 +21,8 @@ object DeviceHunt {
     data class Link(val u: String, val q: Int, val s: Int, val e: Int)
 
     /** حالة المهمة الواحدة: مصدر الصفحات + اللوج. مش حالة عامة، عشان مهمتين ما يتلخبطوش. */
-    class Ctx(val render: (suspend (String) -> Rendered)?, val log: MutableList<String>, val gate: (suspend (String) -> List<String>)? = null) {
+    class Ctx(val render: (suspend (String) -> Rendered)?, val log: MutableList<String>, val gate: (suspend (String) -> List<String>)? = null,
+              val onPage: ((String, String, String) -> Unit)? = null) {
         @Volatile var note: String = ""
     }
 
@@ -86,7 +87,7 @@ object DeviceHunt {
      * يقصّ صفحة HTML عشان تدخل في مستند Firestore (الحد 1MB): أول 40 ألف حرف
      * + كل مقطع حوالين علامة لينك (تحميل/download/mp4/بوابة) لحد السقف.
      */
-    fun capHtml(html: String?, limit: Int = 200_000): String {
+    fun capHtml(html: String?, limit: Int = 150_000): String {
         val h = html ?: return ""
         if (h.isBlank()) return ""
         if (h.length <= limit) return h
@@ -427,6 +428,7 @@ object DeviceHunt {
             n++
             val p = get(su, 2, c)
             if (p == null) { c.log.add("search fail $su"); continue }
+            try { c.onPage?.invoke("search", p.url, p.html) } catch (_: Throwable) {}
             if (p.challenged) { c.log.add("تحدي حماية على $site — اتخطّى"); return emptyList() }
             if (!isRootUrl(su) && isRootUrl(p.url)) {
                 c.log.add("الصفحة المطلوبة ${su.take(70)} رجّعت الرئيسية ${p.url.take(70)} — الجلسة مش مكمّلة")
@@ -450,6 +452,8 @@ object DeviceHunt {
                 c.note = "needs-session"
                 break
             }
+            // صفحة العنوان نفسها بتتحفظ هنا (المكان اللي الـHTML فيه فعلاً) قبل أي استخراج
+            try { c.onPage?.invoke("title", page.url, page.html) } catch (_: Throwable) {}
             // أهم مصدر: اللينكات اللي الپلاير نفسه طلبها (jetload/vk/reva) — بتتجمع من شبكة الـWebView
             for (u in page.links) if (found.none { it.u == u }) found.add(Link(u, qualityOf(u), 0, 0))
             if (page.links.isNotEmpty()) c.log.add("شبكة الپلاير: ${page.links.size} رابط على ${page.url.take(60)}")
@@ -501,9 +505,10 @@ object DeviceHunt {
     /** يدور في مواقع قايمة التهيئة بس ويدمج النتايج — أعلى جودة تكسب. مفيش أي بحث ويب خارجي: لو المواقع مرجّعتش حاجة بنقول كده صريح. */
     suspend fun hunt(names: List<String>, kind: String, sites: List<Pair<String, String>>, log: MutableList<String>,
                     render: (suspend (String) -> Rendered)? = null,
-                    gate: (suspend (String) -> List<String>)? = null): List<Link> =
+                    gate: (suspend (String) -> List<String>)? = null,
+                    onPage: ((String, String, String) -> Unit)? = null): List<Link> =
         withContext(Dispatchers.IO) {
-            val c = Ctx(render, log, gate)
+            val c = Ctx(render, log, gate, onPage)
             val all = mutableListOf<Link>()
             for ((u, pat) in sites) {
                 if (u.isBlank()) continue
