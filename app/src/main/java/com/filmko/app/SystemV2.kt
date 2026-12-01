@@ -408,7 +408,8 @@ fun LogTab() {
  * لو الصورة صغيرة كفاية بتتخزن **زي ما هي بالحرف** (بايتات من غير أي ضغط أو تصغير).
  * الكبيرة بتتصغّر لأن وثيقة Firestore حدها 1 ميجا — والأصل بيتحفظ على الجهاز في photoOriginalFile.
  */
-fun thumbB64(ctx: android.content.Context, uri: android.net.Uri): String? = try {
+fun thumbB64(ctx: android.content.Context, uri: android.net.Uri): String? {
+    return try {
     val raw = ctx.contentResolver.openInputStream(uri).use { it?.readBytes() } ?: return null
     val asIs = Base64.encodeToString(raw, Base64.NO_WRAP)
     if (asIs.length <= 700_000) asIs else {
@@ -419,12 +420,14 @@ fun thumbB64(ctx: android.content.Context, uri: android.net.Uri): String? = try 
         Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP)
     }
 } catch (_: Exception) { null }
+}
 
 /** ملف الصورة الأصلية زي ما المستخدم اختارها بالحرف (من غير ضغط ولا تصغير) */
 fun photoOriginalFile(ctx: android.content.Context): java.io.File = java.io.File(ctx.filesDir, "profile_photo_original")
 
 /** بيحفظ الأصل على الجهاز بايتات زي ما هي، عشان العرض الكامل يطلع نفس الملف المرفوع بالظبط */
-fun savePhotoOriginal(ctx: android.content.Context, uri: android.net.Uri): Boolean = try {
+fun savePhotoOriginal(ctx: android.content.Context, uri: android.net.Uri): Boolean {
+    return try {
     val bytes = ctx.contentResolver.openInputStream(uri).use { it?.readBytes() } ?: return false
     if (bytes.isEmpty()) return false
     photoOriginalFile(ctx).writeBytes(bytes)
@@ -433,6 +436,7 @@ fun savePhotoOriginal(ctx: android.content.Context, uri: android.net.Uri): Boole
         .putString("photo_mime", ctx.contentResolver.getType(uri).orEmpty()).apply()
     true
 } catch (_: Exception) { false }
+}
 
 /** بيفضّل الأصل المحفوظ على الجهاز، ويرجع لنسخة قاعدة البيانات لو الأصل مش موجود */
 private fun decodeAvatar(ctx: android.content.Context, b64: String): androidx.compose.ui.graphics.ImageBitmap? {
@@ -474,6 +478,7 @@ fun AvatarFullView(b64: String, onClose: () -> Unit) {
     }
 }
 
+@Composable
 fun AvatarB64(b64: String, size: Int = 40) {
     val bmp = remember(b64) {
         try {
