@@ -288,24 +288,35 @@ object DeviceHunt {
         val usable = links.filter { usableForFetch(it.u) }
         val dropped = links.size - usable.size
         if (dropped > 0) log.add("استبعدت " + dropped + " لينك صفحة مش ملف (forafile/frdl/listeamed) — مش هيتجاب من السيرفر")
-        val cand = usable.take(3)
-        if (cand.isEmpty()) {
+        if (usable.isEmpty()) {
             if (links.isNotEmpty()) log.add("مفيش لينك ملف مباشر في اللي اتلقى — كلهم صفحات. مش هيتحفظ حاجة.")
             return null
         }
-        if (cand.size == 1) { log.add("لينك واحد بس متاح: " + srvName(cand[0].u)); return cand[0] }
-        var best: Link? = null
-        var bestBps = -1L
-        for (l in cand) {
-            val (bps, got, ms) = speedOf(l.u)
-            val mbps = bps * 8.0 / 1_000_000.0
-            val mbs = bps / 1_000_000.0
-            log.add("سرعة " + srvName(l.u) + ": " + String.format(java.util.Locale.US, "%.2f", mbs) + " ميجا/ث (" +
-                String.format(java.util.Locale.US, "%.1f", mbps) + " ميجابت/ث) — " + got + " بايت في " + ms + " مللي")
-            if (bps > bestBps) { bestBps = bps; best = l }
+        // الترتيب اللي المستخدم طلبه: jetload الأول. لو فيه مشكلة (توكن منتهي، ملف مش مطابق، صفر بايت) نروح لـ vk.
+        val jet = usable.filter { it.u.lowercase().contains("jetload.") }
+        val vk = usable.filter {
+            val x = it.u.lowercase()
+            x.contains("vk.com/s/v1/doc/") || x.contains("vk.ru/doc") || x.contains("vk.com/doc")
         }
-        if (best != null) log.add("الأسرع: " + srvName(best.u) + " — بيتحفظ هو بس")
-        return best
+        val other = usable.filter { it !in jet && it !in vk }
+        for ((label, group) in listOf("jetload" to jet, "vk" to vk, "غيرهم" to other)) {
+            if (group.isEmpty()) continue
+            var best: Link? = null
+            var bestBps = -1L
+            for (l in group.take(3)) {
+                val (bps, got, ms) = speedOf(l.u)
+                val mbs = bps / 1_000_000.0
+                log.add("سرعة " + srvName(l.u) + ": " + String.format(java.util.Locale.US, "%.2f", mbs) + " ميجا/ث — " + got + " بايت في " + ms + " مللي")
+                if (got > 0 && bps > bestBps) { bestBps = bps; best = l }
+            }
+            if (best != null) {
+                log.add("الفايز من " + label + ": " + srvName(best.u) + " — بيتحفظ هو بس")
+                return best
+            }
+            log.add(label + ": مفيش لينك رد بملف — بنجرّب اللي بعده")
+        }
+        log.add("مفيش لينك ملف شغال في السيرفرات المتاحة")
+        return null
     }
 
     /** تحقق الجهاز قبل قبول أي لينك: الحجم من Content-Range/Length والمدة من الميديا نفسها. بيرجّع سبب الرفض أو null */
