@@ -220,6 +220,14 @@ object Tmdb {
         return try { JSONObject(r.body) } catch (e: Exception) { null }
     }
 
+    /** مفتاح TMDb من secrets/tmdb — يقرأ النص العادي (القديم) أو المختوم "_c" (الجديد) */
+    suspend fun serverKey(): String {
+        val d = try { Repo.db.collection("secrets").document("tmdb").get().await() } catch (_: Throwable) { return "" }
+        val m = d.data ?: return ""
+        val o = Seal.open("secrets/tmdb", m)
+        return ((o["key"] as? String) ?: (o["api_key"] as? String) ?: "").trim()
+    }
+
     suspend fun test(key: String): String {
         return try {
             if (getJson("configuration", key = key) != null) "✓ مفتاح TMDb شغال" else "✗ المفتاح غير صحيح"

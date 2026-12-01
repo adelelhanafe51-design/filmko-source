@@ -134,7 +134,7 @@ fun EditorScreen(id: String?, nav: Nav) {
         // تقييم تلقائي: لو الخانة فاضية يجيبه من TMDB بأول نتيجة بحث بالاسم
         if ((g("rating").toDoubleOrNull() ?: 0.0) <= 0.0) {
             try {
-                val key = Repo.db.collection("secrets").document("tmdb").get().await().getString("key").orEmpty()
+                val key = Tmdb.serverKey()
                 if (key.isNotBlank()) {
                     val kind = if (type == "series") "tv" else "movie"
                     val txt = httpGet(
@@ -182,7 +182,7 @@ fun EditorScreen(id: String?, nav: Nav) {
         scope.launch {
             busy = true
             try {
-                val key = Repo.db.collection("secrets").document("tmdb").get().await().getString("key").orEmpty()
+                val key = Tmdb.serverKey()
                 if (key.isBlank()) { ctx.toast("أضف مفتاح TMDB من تبويب الإعدادات"); return@launch }
                 if (g("name").isBlank()) { ctx.toast("اكتب اسم العمل للبحث"); return@launch }
                 val kind = if (type == "series") "tv" else "movie"
@@ -216,7 +216,7 @@ fun EditorScreen(id: String?, nav: Nav) {
         scope.launch {
             busy = true
             try {
-                val key = Repo.db.collection("secrets").document("tmdb").get().await().getString("key").orEmpty()
+                val key = Tmdb.serverKey()
                 val tv = type == "series"
                 val kind = if (tv) "tv" else "movie"
                                 val d = JSONObject(

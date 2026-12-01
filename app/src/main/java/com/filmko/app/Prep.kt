@@ -130,7 +130,7 @@ fun PrepPanel() {
                 if (name.isBlank()) msg = "اكتب الاسم الأول" else scope.launch {
                     busy = true; msg = ""
                     try {
-                        val key = Repo.db.collection("secrets").document("tmdb").get().await().getString("key").orEmpty()
+                        val key = Tmdb.serverKey()
                         val k = if (kind == "series") "tv" else "movie"
                         var hit: org.json.JSONObject? = null
                         for (lang in listOf("ar", "en-US")) {

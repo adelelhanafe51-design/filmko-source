@@ -537,9 +537,11 @@ fun SettingsTab() {
             if (tmdb.isBlank()) return@Button
             scope.launch {
                 try {
-                    Repo.db.collection("secrets").document("tmdb").set(mapOf("key" to tmdb)).await()
+                    val blob = Seal.seal("secrets/tmdb", mapOf("key" to tmdb))
+                    if (blob == null) { ctx.toast("مفتاح التشفير مش موجود في البناء"); return@launch }
+                    Repo.db.collection("secrets").document("tmdb").set(mapOf("_c" to blob)).await()
                     tmdb = ""
-                    ctx.toast("تم حفظ المفتاح")
+                    ctx.toast("تم حفظ المفتاح (مشفَّر)")
                 } catch (e: Exception) { ctx.toast("تعذر الحفظ") }
             }
         }) { Text("حفظ المفتاح") }
