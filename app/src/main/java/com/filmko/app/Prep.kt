@@ -273,6 +273,8 @@ fun PrepPanel() {
                         ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
                         val site0 = enabled.firstOrNull()?.first ?: ""
                         var dbg = ""
+                        var gateDbg = ""
+                        var gateUrl = ""
                         // كتابة اللوج أثناء الشغل: كل ثانيتين بالكتير (debounce) بدل كتابة مع كل سطر
                         var lastW = 0L
                         val pushLog: suspend () -> Unit = {
@@ -297,7 +299,12 @@ fun PrepPanel() {
                                             log.add("جلسة ${ses.id} خطوة ${ses.hopCount()}: ${url.take(60)} ← ${(r.finalUrl ?: url).take(60)}")
                                             if (r.nav.size > 2) log.add("تنقل (${r.nav.size}): " + r.nav.drop(1).joinToString(" → ") { it.take(70) })
                                             if (r.how.isNotBlank() && r.how != "none") log.add("نوع التحويل: ${r.how}")
-                                            if (dbg.isEmpty() && (r.how == "meta" || r.how == "js" || r.how == "30x") && !r.html.isNullOrBlank()) dbg = r.html.take(200000)
+                                            if (!r.html.isNullOrBlank()) {
+                                                // صفحة العنوان هي آخر صفحة حقيقية قبل البوابة: مش الرئيسية ولا feed ولا sitemap
+                                                val pu = (r.finalUrl ?: url)
+                                                val path = pu.substringAfter("://", "").substringAfter("/", "")
+                                                if (path.trim('/').isNotBlank() && !pu.contains("/feed") && !pu.contains("sitemap")) dbg = DeviceHunt.capHtml(r.html)
+                                            }
                                             if (r.captcha && r.html.isNullOrBlank()) log.add("كابتشا على $url — محتاج تدخل، وقفت")
                                             else if (r.challenged) log.add("تحدي حماية على $site0 — لسه واقف")
                                             else if (r.captcha) log.add("الصفحة فيها كود كابتشا والمحتوى موجود — مش تحدي")
@@ -308,6 +315,11 @@ fun PrepPanel() {
                                         }, { u: String ->
                                     val g = ses.gateFlow(u)
                                     for (x in ses.steps) log.add(x); ses.steps.clear()
+                                    if (gateDbg.isEmpty() && !ses.gateHtml.isNullOrBlank()) {
+                                        gateDbg = DeviceHunt.capHtml(ses.gateHtml)
+                                        gateUrl = ses.gateUrl.orEmpty()
+                                        log.add("صفحة البوابة اتحفظت: " + gateDbg.length + " حرف على " + gateUrl.take(80))
+                                    }
                                     g.links
                                 })
                                     }
@@ -346,6 +358,7 @@ fun PrepPanel() {
                                 "log" to log.takeLast(300),
                             )
                             if (dbg.isNotBlank()) upd["dbgHtml"] = dbg
+                            if (gateDbg.isNotBlank()) { upd["gateHtml"] = gateDbg; upd["gateUrl"] = gateUrl }
                             Repo.db.collection("prepjobs").document(jid).update(upd).await()
                             msg = "الموقع رجّع الرئيسية بدل صفحة الفيلم — الجلسة مش مكمّلة."
                         } else if (chSite != null) {
@@ -356,6 +369,8 @@ fun PrepPanel() {
                                 "query" to names.firstOrNull().orEmpty(),
                                 "log" to log.takeLast(300),
                                 "dbgHtml" to dbg,
+                                "gateHtml" to gateDbg,
+                                "gateUrl" to gateUrl,
                             )).await()
                             msg = "بيدور في المواقع وهيكمل لوحده."
                         } else {
@@ -364,6 +379,8 @@ fun PrepPanel() {
                                 "state" to "failed",
                                 "log" to (log.takeLast(19) + tlStamp(why)),
                                 "foundAt" to System.currentTimeMillis(),
+                                "gateHtml" to gateDbg,
+                                "gateUrl" to gateUrl,
                             )).await()
                             msg = "$why — فعّل مواقع تانية أو اتأكد إنها شغالة."
                         }

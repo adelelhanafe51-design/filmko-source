@@ -128,6 +128,9 @@ class WebSession(ctx: Context) {
     // سطر لكل خطوة جوه البوابة، عشان اللوج يقولنا فشلت فين بالظبط
     val steps = mutableListOf<String>()
     private var t0 = 0L
+    // آخر صفحة وقفت عليها البوابة ونصّها، عشان المستند يحمل الدليل من أول تشغيل
+    @Volatile var gateHtml: String? = null
+    @Volatile var gateUrl: String? = null
 
     private fun note(m: String) {
         val el = if (t0 == 0L) 0L else (System.currentTimeMillis() - t0) / 1000
@@ -317,6 +320,8 @@ window.open=function(u,n,f){try{if(u)window.__flkOpened.push(String(u));}catch(e
 try{return o.call(window,u,n,f);}catch(e){return null;}};
 return 'ok';}catch(e){return 'err'}})()"""
 
+    private val HTMLJS = """(function(){try{return document.documentElement.outerHTML}catch(e){return ''}})()"""
+
     private val DRAINJS = """(function(){try{var a=window.__flkOpened||[];window.__flkOpened=[];return a.join('\n');}catch(e){return ''}})()"""
 
     suspend fun load(u: String) { withContext(Dispatchers.Main) { try { wv?.loadUrl(u) } catch (_: Throwable) {} } }
@@ -500,6 +505,9 @@ return 'ok';}catch(e){return 'err'}})()"""
             }
             delay(2500)
         }
+        gateUrl = currentUrl()
+        gateHtml = js(HTMLJS)
+        note("صفحة البوابة محفوظة: " + (gateHtml?.length ?: 0) + " حرف على " + (gateUrl ?: "").take(90))
         val got = synchronized(hits) { hits.toList() }
         note("انتهى: downloadbtn " + clicks + "، Download " + downs + "، استراتيجيات فاشلة " + fails + "، طلبات مرشحة " + got.size)
         for (h in got.takeLast(6)) note("مرشح: " + h.take(110))
@@ -619,6 +627,8 @@ class DeviceModeService : Service() {
                 if (names.isEmpty()) continue
                 val log = TimedLog()
                 var dbg = ""
+                var gateDbg = ""
+                var gateUrl = ""
                 val found = try {
                     WebQueue.run {
                         val ses = WebSession(this@DeviceModeService)
@@ -635,12 +645,22 @@ class DeviceModeService : Service() {
                                     else if (r.challenged) { log.add("تحدي حماية على $url — لسه واقف"); askUser(r.finalUrl ?: url) }
                                     else if (r.captcha) log.add("الصفحة فيها كود كابتشا والمحتوى موجود — مش تحدي")
                                     else if (r.html.isNullOrBlank()) log.add("جلسة الجهاز رجّعت صفحة فاضية على $url")
-                                    if (dbg.isEmpty() && (r.how == "meta" || r.how == "js" || r.how == "30x") && !r.html.isNullOrBlank()) dbg = r.html.take(200000)
+                                    if (!r.html.isNullOrBlank()) {
+                                        // صفحة العنوان هي آخر صفحة حقيقية قبل البوابة: مش الرئيسية ولا feed ولا sitemap
+                                        val pu = (r.finalUrl ?: url)
+                                        val path = pu.substringAfter("://", "").substringAfter("/", "")
+                                        if (path.trim('/').isNotBlank() && !pu.contains("/feed") && !pu.contains("sitemap")) dbg = DeviceHunt.capHtml(r.html)
+                                    }
                                     if (r.links.isNotEmpty()) log.add("شبكة الجلسة: ${r.links.size} رابط لحد دلوقتي")
                                     DeviceHunt.Rendered(r.html, r.challenged, r.captcha, r.finalUrl, r.nav, r.how, r.links)
                                 }, { u: String ->
                                     val g = ses.gateFlow(u)
                                     for (x in ses.steps) log.add(x); ses.steps.clear()
+                                    if (gateDbg.isEmpty() && !ses.gateHtml.isNullOrBlank()) {
+                                        gateDbg = DeviceHunt.capHtml(ses.gateHtml)
+                                        gateUrl = ses.gateUrl.orEmpty()
+                                        log.add("صفحة البوابة اتحفظت: " + gateDbg.length + " حرف على " + gateUrl.take(80))
+                                    }
                                     g.links
                                 })
                             }
@@ -650,6 +670,7 @@ class DeviceModeService : Service() {
                 if (found.isNullOrEmpty()) {
                     val upd = mutableMapOf<String, Any>("log" to log.takeLast(300))
                     if (dbg.isNotBlank()) upd["dbgHtml"] = dbg
+                    if (gateDbg.isNotBlank()) { upd["gateHtml"] = gateDbg; upd["gateUrl"] = gateUrl }
                     if (log.any { it.contains("رجّعت الرئيسية") }) {
                         upd["state"] = "needs-session"
                         upd["needsSession"] = true
@@ -660,7 +681,11 @@ class DeviceModeService : Service() {
                 val verified = try { DeviceHunt.verifyOnDevice(found, log) } catch (_: Throwable) { emptyList() }
                 if (verified.isEmpty()) {
                     try {
-                        d.reference.update(mapOf("log" to (log.takeLast(19) + tlStamp("لاقى ${found.size} لينك بس ولا واحد رد من الجهاز")))).await()
+                        d.reference.update(mapOf(
+                            "log" to (log.takeLast(19) + tlStamp("لاقى ${found.size} لينك بس ولا واحد رد من الجهاز")),
+                            "gateHtml" to gateDbg,
+                            "gateUrl" to gateUrl,
+                        )).await()
                     } catch (_: Throwable) {}
                     continue
                 }

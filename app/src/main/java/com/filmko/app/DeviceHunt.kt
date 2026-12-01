@@ -79,6 +79,37 @@ object DeviceHunt {
         return want.intersect(have).size.toDouble() / want.size >= 0.7
     }
 
+    /**
+     * يقصّ صفحة HTML عشان تدخل في مستند Firestore (الحد 1MB): أول 40 ألف حرف
+     * + كل مقطع حوالين علامة لينك (تحميل/download/mp4/بوابة) لحد السقف.
+     */
+    fun capHtml(html: String?, limit: Int = 200_000): String {
+        val h = html ?: return ""
+        if (h.isBlank()) return ""
+        if (h.length <= limit) return h
+        val marks = listOf("download", "تحميل", ".mp4", "downloadbtn", "freex2line", "watching", "bysetayico", "cimanowtv", "uploads/", "api/videos")
+        val low = h.lowercase()
+        val sb = StringBuilder(h.take(40_000))
+        var endOfLast = 40_000
+        for (m in marks) {
+            var i = low.indexOf(m)
+            var n = 0
+            while (i >= 0 && n < 20 && sb.length < limit) {
+                val at = i.coerceIn(0, (h.length - 1).coerceAtLeast(0))
+                val st = (at - 2000).coerceAtLeast(0)
+                val en = (at + 2000).coerceAtMost(h.length)
+                if (st >= endOfLast) {
+                    sb.append("\n<!-- مقطع -->\n")
+                    sb.append(h.substring(st, en))
+                    endOfLast = en
+                }
+                i = low.indexOf(m, i + 1)
+                n++
+            }
+        }
+        return if (sb.length <= limit) sb.toString() else sb.substring(0, limit)
+    }
+
     /** نتيجة جلسة الجهاز: HTML + حالة الحماية + الرابط النهائي اللي الصفحة استقرت عليه */
     class Rendered(val html: String?, val challenged: Boolean, val captcha: Boolean, val finalUrl: String?,
                    val nav: List<String> = emptyList(), val how: String = "", val links: List<String> = emptyList())
