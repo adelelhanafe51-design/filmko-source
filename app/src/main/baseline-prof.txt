@@ -1,0 +1,2 @@
+HSPLcom/filmko/app/**;->**(**)**
+Lcom/filmko/app/**;

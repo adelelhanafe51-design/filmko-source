@@ -26,6 +26,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -64,6 +67,21 @@ class MainActivity : ComponentActivity() {
         val startId = intent?.getStringExtra("titleId")
         DeferredLink.fromIntent(intent)?.let { DeepLink.pending.value = it }
         setContent { FilmkoTheme { App(startId); CrashDialog() } }
+        // قياس صامت لزمن البدء البارد (من غير أي عرض في الواجهة): أول إطار، ثم ظهور المحتوى
+        val t0 = if (android.os.Build.VERSION.SDK_INT >= 24) android.os.Process.getStartElapsedRealtime() else android.os.SystemClock.elapsedRealtime()
+        val sp = getSharedPreferences("filmko", MODE_PRIVATE)
+        window.decorView.post {
+            val first = android.os.SystemClock.elapsedRealtime() - t0
+            kotlinx.coroutines.GlobalScope.launch {
+                try {
+                    withTimeoutOrNull(30_000L) { Repo.loaded.first { it } }
+                    val full = android.os.SystemClock.elapsedRealtime() - t0
+                    reportFullyDrawn()
+                    sp.edit().putLong("cold_first_ms", first).putLong("cold_full_ms", full).apply()
+                    DevLog.event("cold_start", "first=${first}ms full=${full}ms")
+                } catch (_: Throwable) {}
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

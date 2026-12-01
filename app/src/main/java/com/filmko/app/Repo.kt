@@ -56,8 +56,7 @@ object Repo {
         db.collection("config").document("app").addSnapshotListener { s, _ -> appCfg.value = s?.data ?: emptyMap() }
         db.collection("config").document("dbptr").addSnapshotListener { s, _ -> DbSwitch.cachePointer(appCtx, s?.getString("url"), s?.getString("pub")) }
         kotlinx.coroutines.GlobalScope.launch { kotlinx.coroutines.delay(20_000L); DbSwitch.checkPointer(appCtx); DbSwitch.autoFailover(appCtx) }
-        Storage.watch()
-        Support.watch()
+        Thread { try { Storage.watch(); Support.watch() } catch (_: Throwable) {} }.start()
         ensureUser()
     }
 
