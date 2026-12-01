@@ -91,7 +91,7 @@ object Support {
     }
 
     fun due(ctx: Context): Boolean {
-        if (cfg.value["enabled"] != true || link(ctx).isBlank() || Ctl.adsOff || Repo.isAdmin.value) return false
+        if (cfg.value["enabled"] != true || link(ctx).isBlank() || Ctl.adsOff) return false
         val now = System.currentTimeMillis()
         return now - p().getLong("sup_last", 0L) >= gapMs()
     }
@@ -158,15 +158,18 @@ fun SupportHost() {
     // الإعلان لازم يتحمّل ويظهر فعلًا، وبعدها العد الكامل. لو فشل: محاولة تانية، ولو فشل برضه (رابط ميت / مفيش نت) نعدّي المشاهد بعد مهلة أطول.
     androidx.compose.runtime.LaunchedEffect(cur) {
         if (url.isBlank()) { done(); return@LaunchedEffect }
+        // سقف صارم: الإعلان مايقدرش يعلّق التطبيق. لو الرابط ميت أو مش بيفتح، بعد 20 ثانية بنعدّي المشاهد عادي
+        val until = System.currentTimeMillis() + 20_000L
         var w = 0
-        while (!shown) {
+        while (!shown && System.currentTimeMillis() < until) {
             kotlinx.coroutines.delay(1000); w++
-            if (failed || w >= 12) {   // بوابة صارمة: نعيد التحميل بتأخير متزايد لحد ما الإعلان يفتح فعلًا، بدون تجاوز بالوقت
+            if ((failed || w >= 8) && tries < 2) {
                 tries++; failed = false; w = 0
-                kotlinx.coroutines.delay(minOf(15_000L, 2_000L * tries))
+                kotlinx.coroutines.delay(minOf(4_000L, 1_500L * tries))
                 wv[0]?.loadUrl(url)
             }
         }
+        if (!shown) { Support.noteFail(); done(); return@LaunchedEffect }
         while (left > -3) { kotlinx.coroutines.delay(1000); left -= 1 }
         Support.noteShown(); done()
     }
