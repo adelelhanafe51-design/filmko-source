@@ -56,7 +56,17 @@ function deny(reason, status) {
 // uploaded after the parts; it lists each part's file id, size and sha256.
 // Serving: the app must never see a Telegram URL (it carries the bot token) and must never need the file
 // to fit in one message. /s presents the whole file - one document or many parts - as a single byte range.
+const TGCACHE = new Map(); // ref -> { at, parts }: a Telegram file url is good for at least an hour, so
+                           // resolving it on every byte request only adds a round trip to time-to-first-byte
 async function tgFile(env, ref) {
+  const hit = TGCACHE.get(ref);
+  if (hit && Date.now() - hit.at < 1800000) return hit.parts;
+  const parts = await tgFileUncached(env, ref);
+  if (parts && parts.length) TGCACHE.set(ref, { at: Date.now(), parts });
+  return parts;
+}
+
+async function tgFileUncached(env, ref) {
   const tail = ref.split("/").pop() || "";
   if (tail.startsWith("m:")) {
     const man = await partsOf(env, ref);
@@ -72,26 +82,49 @@ async function tgFile(env, ref) {
   return total > 0 ? [{ url, size: total }] : null;
 }
 
+// Streaming a file that is spread over several Telegram documents must feel like one file: the first
+// bytes go out immediately, the next part is already downloading before the playhead reaches the end of
+// the current one, and the part boundary is never visible to the client.
 function sliceStream(parts, start, end) {
   let idx = 0, skip = start;
   while (idx < parts.length - 1 && skip >= parts[idx].size) { skip -= parts[idx].size; idx++; }
   let pos = skip;
   let remaining = end - start + 1;
+  let firstChunk = true;
+  let preIdx = -1, pre = null;
+  const whole = async (i) => {
+    const r = await fetch(parts[i].url);
+    if (!r.ok) throw new Error("part " + i + " HTTP " + r.status);
+    return new Uint8Array(await r.arrayBuffer());
+  };
   return new ReadableStream({
     async pull(ctrl) {
-      if (remaining <= 0 || idx >= parts.length) { ctrl.close(); return; }
-      const part = parts[idx];
-      if (pos >= part.size) { idx++; pos = 0; return; }
-      const want = Math.min(remaining, 8388608); // 8 MiB per subrequest: Workers cap subrequests per request, so small chunks would truncate big reads
-      const r = await fetch(part.url, { headers: { Range: `bytes=${pos}-${pos + want - 1}` } });
-      if (!r.ok) { ctrl.error(new Error("part fetch " + r.status)); return; }
-      const buf = new Uint8Array(await r.arrayBuffer());
-      if (!buf.length) { idx++; pos = 0; return; }
-      const out = buf.length > remaining ? buf.subarray(0, remaining) : buf;
-      ctrl.enqueue(out);
-      pos += out.length;
-      remaining -= out.length;
-      if (pos >= part.size) { idx++; pos = 0; }
+      try {
+        if (remaining <= 0 || idx >= parts.length) { ctrl.close(); return; }
+        const part = parts[idx];
+        if (pos >= part.size) { idx++; pos = 0; firstChunk = false; return; }
+        // start the next part well before this one runs out, so its first-byte latency is hidden
+        if (idx + 1 < parts.length && preIdx !== idx + 1 && pos + 12582912 >= part.size) {
+          preIdx = idx + 1;
+          pre = whole(preIdx);
+        }
+        let bytes;
+        if (pre && preIdx === idx && pos === 0) {
+          bytes = await pre;            // already downloading (or done): no stall at the boundary
+          pre = null;
+        } else {
+          // small first read so playback starts fast, larger reads afterwards
+          const want = Math.min(remaining, part.size - pos, firstChunk ? 1048576 : 4194304);
+          const r = await fetch(part.url, { headers: { Range: `bytes=${pos}-${pos + want - 1}` } });
+          if (!r.ok) throw new Error("part HTTP " + r.status);
+          bytes = new Uint8Array(await r.arrayBuffer());
+        }
+        firstChunk = false;
+        const out = bytes.length > remaining ? bytes.subarray(0, remaining) : bytes;
+        pos += out.length;
+        remaining -= out.length;
+        ctrl.enqueue(out);
+      } catch (e) { ctrl.error(e); }
     },
     cancel() {},
   });
@@ -272,6 +305,9 @@ export default {
             if (end < start) end = total - 1;
           }
         }
+        // one Worker request may only make so many subrequests, so never promise more than it can deliver:
+        // cap the window and let the client ask for the next one (players do this naturally).
+        if (end - start + 1 > 402653184) end = start + 402653184 - 1;
         const len = end - start + 1;
         return new Response(sliceStream(parts, start, end), {
           status: rng ? 206 : 200,
