@@ -115,7 +115,7 @@ fun PrepPanel() {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Switch(checked = dmOn, onCheckedChange = { on -> dmOn = on; DeviceMode.setOn(ctx, on) })
             Column(Modifier.weight(1f)) {
-                Text("وضع الجهاز المخصص", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = C.Text)
+                Text("وضع الجهاز المخصص", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = C.Soft)
                 Text(
                     if (dmOn) "تلقائي: " + dmStatus else "مقفول — شغّله عشان المهام اللي الموقع بيرد عليها بتحدي تتحل من الجهاز",
                     fontSize = 11.sp, color = C.Muted
@@ -239,24 +239,6 @@ fun PrepPanel() {
             }, Modifier.fillMaxWidth(), enabled = !busy)
         }
 
-        if (matches.isNotEmpty()) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("اختار العنوان الصح:", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = C.Soft)
-                matches.forEach { m ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.Card2).clickable { matches = emptyList(); startPrep(m) }.padding(8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val pu = (m["poster"] as? String).orEmpty()
-                        if (pu.isNotBlank()) AsyncImage(model = pu, contentDescription = null, contentScale = ContentScale.Crop,
-                            modifier = Modifier.width(46.dp).height(69.dp).clip(RoundedCornerShape(8.dp)).background(C.Card))
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(((m["title"] as? String).orEmpty() + " " + (m["year"] as? String).orEmpty()).trim(), fontSize = 13.sp, color = C.Soft, fontWeight = FontWeight.SemiBold)
-                            Text(if (m["type"] == "series") "مسلسل" else "فيلم", fontSize = 11.sp, color = C.Muted)
-                        }
-                    }
-                }
-            }
-        }
-
         // التهيئة منتج نقي: اختيار العنوان الصح = بدء المهمة فورًا، مفيش زر تأكيد ولا خطوة بشرية
         fun startPrep(pc: Map<String, Any?>) {
             if (busy) return
@@ -332,6 +314,25 @@ fun PrepPanel() {
                     busy = false
             }
         }
+
+        if (matches.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("اختار العنوان الصح:", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = C.Soft)
+                matches.forEach { m ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.Card2).clickable { matches = emptyList(); startPrep(m) }.padding(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val pu = (m["poster"] as? String).orEmpty()
+                        if (pu.isNotBlank()) AsyncImage(model = pu, contentDescription = null, contentScale = ContentScale.Crop,
+                            modifier = Modifier.width(46.dp).height(69.dp).clip(RoundedCornerShape(8.dp)).background(C.Card))
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(((m["title"] as? String).orEmpty() + " " + (m["year"] as? String).orEmpty()).trim(), fontSize = 13.sp, color = C.Soft, fontWeight = FontWeight.SemiBold)
+                            Text(if (m["type"] == "series") "مسلسل" else "فيلم", fontSize = 11.sp, color = C.Muted)
+                        }
+                    }
+                }
+            }
+        }
+
 
         if (msg.isNotBlank()) Text(msg, fontSize = 12.sp, color = C.Muted)
 
