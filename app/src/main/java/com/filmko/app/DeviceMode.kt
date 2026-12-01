@@ -193,7 +193,7 @@ class WebSession(ctx: Context) {
                         val u = try { req?.url?.toString() ?: "" } catch (_: Throwable) { "" }
                         if (u.isNotBlank()) {
                             val x = u.lowercase()
-                            if (x.contains(".mp4") || x.contains("jetload") || x.contains("vk.com/video") || x.contains("vk.ru/video") || x.contains("vkuser") || x.contains("reva.")) {
+                            if (x.contains(".mp4") || x.contains("jetload") || x.contains("vk.com/video") || x.contains("vk.ru/video") || x.contains("vkuser") || x.contains("reva.") || x.contains("/api/videos/stream") || x.contains("bysetayico")) {
                                 synchronized(hits) { if (!hits.contains(u)) hits.add(u) }
                             }
                         }
@@ -204,6 +204,52 @@ class WebSession(ctx: Context) {
                 web.loadUrl(url)
             } catch (_: Throwable) { finish(Out(null, false, false, landed)) }
         }
+    }
+
+    private suspend fun js(code: String): String = withContext(Dispatchers.Main) {
+        val w = wv ?: return@withContext ""
+        suspendCoroutine<String> { cont ->
+            try { w.evaluateJavascript(code) { raw -> cont.resume(decodeJs(raw)) } } catch (_: Throwable) { cont.resume("") }
+        }
+    }
+
+    private suspend fun currentUrl(): String = withContext(Dispatchers.Main) {
+        try { wv?.url ?: "" } catch (_: Throwable) { "" }
+    }
+
+    private suspend fun clickText(txt: String): Boolean {
+        val q = org.json.JSONObject.quote(txt)
+        val out = js("(function(){try{var t=" + q + ";var e=document.querySelectorAll('a,button,[role=button]');" +
+            "for(var i=0;i<e.length;i++){var s=((e[i].innerText||e[i].textContent||'')+'').trim();" +
+            "if(s.indexOf(t)>=0){e[i].click();return 'ok'}}return ''}catch(x){return ''}})()")
+        return out == "ok"
+    }
+
+    private suspend fun clickSelector(sel: String): Boolean {
+        val q = org.json.JSONObject.quote(sel)
+        val out = js("(function(){try{var a=document.querySelector(" + q + ");if(a){a.click();return 'ok'}return ''}catch(x){return ''}})()")
+        return out == "ok"
+    }
+
+    suspend fun gateFlow(pageUrl: String, maxMs: Long = 120_000): Out {
+        val first = render(pageUrl, settleMs = 3500, maxMs = 30_000)
+        if (first.challenged || first.captcha) return first
+        clickText("شاهد وحمل") || clickText("شاهد و حمل") || clickText("مشاهدة")
+        val deadline = System.currentTimeMillis() + maxMs
+        var clickedDl = 0
+        var clickedDown = 0
+        while (System.currentTimeMillis() < deadline) {
+            val got0 = synchronized(hits) { hits.toList() }
+            if (got0.any { it.contains("/api/videos/stream") }) return Out(first.html, false, false, currentUrl(), first.nav, "gate", got0)
+            delay(2500)
+            if (clickSelector("a.downloadbtn")) { clickedDl++; continue }
+            if (clickedDl > 0 && clickedDown < 3) {
+                if (clickText("Download") || clickText("تحميل") || clickSelector("a[href*='bysetayico']")) { clickedDown++; continue }
+            }
+            if (clickedDl == 0) { clickText("شاهد وحمل") || clickText("شاهد و حمل") }
+        }
+        val got = synchronized(hits) { hits.toList() }
+        return Out(first.html, false, false, currentUrl(), first.nav, "gate-timeout", got)
     }
 
     private fun grab(web: WebView, want: String, landed: () -> String, nav: List<String>, done: (Out) -> Unit) {
@@ -325,7 +371,7 @@ class DeviceModeService : Service() {
                             ses.open()
                             log.add("جلسة واحدة ${ses.id} — من أول البحث لآخر صفحة")
                             withTimeoutOrNull(600_000) {
-                                DeviceHunt.hunt(names, d.getString("kind") ?: "", listOf(site to ""), log) { url: String ->
+                                DeviceHunt.hunt(names, d.getString("kind") ?: "", listOf(site to ""), log, { url: String ->
                                     val r = ses.render(url)
                                     log.add("جلسة ${ses.id} خطوة ${ses.hopCount()}: ${url.take(60)} ← ${(r.finalUrl ?: url).take(60)}")
                                     if (r.nav.size > 2) log.add("تنقل (${r.nav.size}): " + r.nav.drop(1).joinToString(" → ") { it.take(70) })
@@ -337,7 +383,7 @@ class DeviceModeService : Service() {
                                     if (dbg.isEmpty() && (r.how == "meta" || r.how == "js" || r.how == "30x") && !r.html.isNullOrBlank()) dbg = r.html.take(200000)
                                     if (r.links.isNotEmpty()) log.add("شبكة الجلسة: ${r.links.size} رابط لحد دلوقتي")
                                     DeviceHunt.Rendered(r.html, r.challenged, r.captcha, r.finalUrl, r.nav, r.how, r.links)
-                                }
+                                }, { u: String -> ses.gateFlow(u).links })
                             }
                         } finally { try { ses.close() } catch (_: Throwable) {} }
                     }

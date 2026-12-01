@@ -21,7 +21,7 @@ object DeviceHunt {
     data class Link(val u: String, val q: Int, val s: Int, val e: Int)
 
     /** حالة المهمة الواحدة: مصدر الصفحات + اللوج. مش حالة عامة، عشان مهمتين ما يتلخبطوش. */
-    class Ctx(val render: (suspend (String) -> Rendered)?, val log: MutableList<String>) {
+    class Ctx(val render: (suspend (String) -> Rendered)?, val log: MutableList<String>, val gate: (suspend (String) -> List<String>)? = null) {
         @Volatile var note: String = ""
     }
 
@@ -358,6 +358,16 @@ object DeviceHunt {
             extractFrom(page.url, page.html, 0, 0, found, c)
             if (found.isNotEmpty()) { c.log.add("site $site: ${found.size} links"); break }
             c.log.add("صفحة العنوان ${page.url.take(70)} (${page.html.length} حرف): مفيش لينكات اتستخرجت منها")
+            val g = c.gate
+            if (g != null) {
+                c.log.add("بمشي مسار البوابة على ${page.url.take(60)}")
+                val extra = try { g(page.url) } catch (t: Throwable) { c.log.add("البوابة فشلت: ${t.message?.take(50)}"); emptyList() }
+                if (extra.isNotEmpty()) {
+                    for (u in extra) if (found.none { it.u == u }) found.add(Link(u, qualityOf(u), 0, 0))
+                    c.log.add("البوابة رجّعت ${extra.size} رابط مباشر")
+                    break
+                } else c.log.add("البوابة ملقيتش لينك مباشر")
+            }
         }
         if (found.isEmpty()) found += feedFallback(site, pairs.first().first, c)
         val seen = mutableSetOf<String>(); val out = mutableListOf<Link>()
@@ -390,9 +400,10 @@ object DeviceHunt {
 
     /** يدور في مواقع قايمة التهيئة بس ويدمج النتايج — أعلى جودة تكسب. مفيش أي بحث ويب خارجي: لو المواقع مرجّعتش حاجة بنقول كده صريح. */
     suspend fun hunt(names: List<String>, kind: String, sites: List<Pair<String, String>>, log: MutableList<String>,
-                    render: (suspend (String) -> Rendered)? = null): List<Link> =
+                    render: (suspend (String) -> Rendered)? = null,
+                    gate: (suspend (String) -> List<String>)? = null): List<Link> =
         withContext(Dispatchers.IO) {
-            val c = Ctx(render, log)
+            val c = Ctx(render, log, gate)
             val all = mutableListOf<Link>()
             for ((u, pat) in sites) {
                 if (u.isBlank()) continue
