@@ -233,14 +233,15 @@ object AutoPilot {
      * لنفس الحلقة قبل ما يحط الجديدة. التكرار بيتحكم بـ tmdbId + season + number،
      * فإعادة تشغيل نفس الحلقة مش بتعمل نسخة زيادة — بتحدّث اللينك بس.
      */
-    fun upsertEpisode(tmdbId: Long, title: String, type: String, season: Int, number: Int, link: String, epName: String = ""): Boolean {
-        if (link.isBlank()) return false
+    fun upsertEpisode(tmdbId: Long, title: String, type: String, season: Int, number: Int, link: String, epName: String = "",
+                      state: String = "new", err: String = ""): Boolean {
+        if (link.isBlank() && state == "new") return false
         synchronized(this) {
             val cur = jobs.value
             val ix = cur.indexOfFirst { j ->
                 if (tmdbId > 0L) j.tmdbId == tmdbId else (j.title == title && j.type == type)
             }
-            val item = PItem(id = VidLink.mkId(), season = season, number = number, name = epName, src = link)
+            val item = PItem(id = VidLink.mkId(), season = season, number = number, name = epName, src = link, state = state, err = err)
             if (ix >= 0) {
                 val j = cur[ix]
                 val items = (j.items.filterNot { it.season == season && it.number == number } + item)

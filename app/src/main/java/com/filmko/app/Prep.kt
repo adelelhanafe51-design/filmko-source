@@ -287,6 +287,29 @@ fun PrepPanel() {
             }, Modifier.fillMaxWidth(), enabled = !busy)
         }
 
+        // قائمة المسلسل الكاملة من TMDb: كل موسم وكل حلقة باسمها
+        suspend fun tmdbAllEpisodes(tvId: Long): List<Triple<Int, Int, String>> {
+            val out = mutableListOf<Triple<Int, Int, String>>()
+            try {
+                val key = Tmdb.serverKey()
+                val root = org.json.JSONObject(httpGet("https://api.themoviedb.org/3/tv/$tvId?api_key=$key&language=ar"))
+                val arr = root.optJSONArray("seasons") ?: return out
+                for (i in 0 until arr.length()) {
+                    val sn = arr.getJSONObject(i).optInt("season_number", -1)
+                    if (sn <= 0) continue
+                    val se = org.json.JSONObject(httpGet("https://api.themoviedb.org/3/tv/$tvId/season/$sn?api_key=$key&language=ar"))
+                    val eps = se.optJSONArray("episodes") ?: continue
+                    for (j in 0 until eps.length()) {
+                        val e = eps.getJSONObject(j)
+                        val en = e.optInt("episode_number", 0)
+                        if (en <= 0) continue
+                        out.add(Triple(sn, en, e.optString("name")))
+                    }
+                }
+            } catch (_: Throwable) {}
+            return out
+        }
+
         // التهيئة منتج نقي: اختيار العنوان الصح = بدء المهمة فورًا، مفيش زر تأكيد ولا خطوة بشرية.
         // مسلسل = حلقة ورا حلقة، كل واحدة صف لوحدها وجلسة لوحدها.
         fun startPrep(pc: Map<String, Any?>) {
@@ -296,19 +319,31 @@ fun PrepPanel() {
             val f = (epFrom.toIntOrNull() ?: 1).coerceAtLeast(1)
             val t = (epTo.toIntOrNull() ?: f).coerceAtLeast(f)
             if (t - f > 199) { msg = "عدد الحلقات كبير — أقل من 200"; return }
+            val tvId = (pc["tmdbId"] as? Number)?.toLong() ?: 0L
             busy = true
             prepScope.launch {
                 val base = (pc["name"] as? String).orEmpty()
-                for (n in f..t) {
+                val ttl = (pc["title"] as? String).orEmpty().ifBlank { base }
+                // قائمة المسلسل الكاملة من TMDb (كل المواسم وكل الحلقات) — لو مش متاحة نرجع للمدى اليدوي
+                val all = if (tvId > 0L) tmdbAllEpisodes(tvId) else emptyList()
+                val list = if (all.isNotEmpty()) all else (f..t).map { Triple(s, it, "") }
+                // كل حلقة بتتعلّم في المهام من الأول — اللي مش هيتجاب بيفضل معلّم إنه مش موجود
+                for (e in list) {
+                    try {
+                        AutoPilot.upsertEpisode(tvId, ttl, "series", e.first, e.second, "",
+                            (base + " م" + e.first + " ح" + e.second).trim(), state = "error", err = "لسه — لسه ما اتجابتش")
+                    } catch (_: Throwable) {}
+                }
+                for (e in list) {
                     val pcc = pc + mapOf(
-                        "season" to s, "episode" to n,
-                        "name" to (base + " الحلقة " + n).trim(),
+                        "season" to e.first, "episode" to e.second,
+                        "name" to (base + " م" + e.first + " ح" + e.second + " " + e.third).trim(),
                     )
                     try { startPrepOne(pcc).join() } catch (_: Throwable) {}
                     kotlinx.coroutines.delay(2000)
                 }
                 busy = false
-                msg = "المسلسل دخل: " + (t - f + 1) + " حلقة، كل حلقة مهمة لوحدها"
+                msg = "المسلسل دخل: " + list.size + " حلقة في المهام (اللي مش موجود على الموقع بيفضل معلّم)"
             }
         }
 
@@ -485,6 +520,16 @@ fun PrepPanel() {
                                 } catch (e: Exception) { log.add("ربط المهام فشل: " + (e.message ?: "").take(60)) }
                                 msg = "لاقى ${verified.size} لينك شغال ✓ (اتحقق منهم على جهازك نفسه) — السيرفر بيكمل الدورة لوحده."
                             } else {
+                                if ((pc["kind"] as? String) == "series") {
+                                    try {
+                                        AutoPilot.upsertEpisode(
+                                            (pc["tmdbId"] as? Number)?.toLong() ?: 0L,
+                                            (pc["title"] as? String).orEmpty().ifBlank { names.firstOrNull().orEmpty() },
+                                            "series", (pc["season"] as? Number)?.toInt() ?: 1, (pc["episode"] as? Number)?.toInt() ?: 1,
+                                            "", (pc["name"] as? String).orEmpty(), state = "error", err = "مش موجود على الموقع"
+                                        )
+                                    } catch (_: Throwable) {}
+                                }
                                 val why = "لاقى ${found.size} لينك بس ولا واحد رد من جهازك"
                                 Repo.db.collection("prepjobs").document(jid).update(mapOf(
                                     "state" to "failed",
