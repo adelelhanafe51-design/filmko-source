@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
@@ -43,6 +45,9 @@ import org.json.JSONObject
 
 /** نطاق على مستوى العملية: البحث يكمل حتى لو الشاشة اتقفلت أو اتغيّرت */
 private val prepScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+/** أطول دورة بحث حقيقية كانت حوالي ٤ دقايق — أي مهمة تعدّي ١٥ دقيقة على «searching» تبقى معلّقة */
+private const val PREP_STUCK_MS = 15L * 60L * 1000L
 
 /**
  * قسم التهيئة: مواقع المصادر (إضافة/حذف/تحقق)، كتابة اسم فيلم أو مسلسل، ومتابعة الكارت لحد ما الروابط
@@ -94,6 +99,30 @@ fun PrepPanel() {
                 }
             }
         onDispose { r1.remove(); r2.remove(); r3.remove() }
+    }
+
+    // قاتل المهام المعلّقة: مهمة فضلت «searching» أطول من PREP_STUCK_MS من غير needsBrowser بتتقفل فاشلة.
+    // اللي عليها needsBrowser مستنية سيرفر المتصفح تكملها، فمش بنلمسها.
+    LaunchedEffect(Unit) {
+        while (true) {
+            try {
+                val qs = Repo.db.collection("prepjobs").whereEqualTo("state", "searching").get().await()
+                val now = System.currentTimeMillis()
+                for (d in qs.documents) {
+                    if (d.get("needsBrowser") != null) continue
+                    val c = (d.get("created") as? Number)?.toLong() ?: 0L
+                    if (c <= 0L || now - c <= PREP_STUCK_MS) continue
+                    val oldLog = (d.get("log") as? List<*>)?.map { it.toString() }.orEmpty()
+                    d.reference.update(mapOf(
+                        "state" to "failed",
+                        "note" to "انتهى الوقت — المهمة علّقت من غير نتيجة",
+                        "foundAt" to now,
+                        "log" to (oldLog.takeLast(18) + tlStamp("انتهى الوقت: المهمة علّقت " + ((now - c) / 60000L) + " دقيقة من غير نتيجة")),
+                    )).await()
+                }
+            } catch (_: Throwable) {}
+            delay(60_000L)
+        }
     }
 
     fun saveSites(list: List<Map<String, Any?>>) {
@@ -252,7 +281,29 @@ fun PrepPanel() {
             prepScope.launch {
                     busy = true; msg = ""
                     try {
-                        val jid = "p" + System.currentTimeMillis().toString(36)
+                        // صف واحد لكل فيلم: بنعيد استخدام مهمة نفس tmdbId بدل ما نعمل صف جديد مع كل ضغطة
+                        val tmdb = (pc["tmdbId"] as? Number)?.toInt() ?: 0
+                        var jid = ""
+                        if (tmdb > 0) {
+                            val ex = try {
+                                Repo.db.collection("prepjobs").whereEqualTo("tmdbId", tmdb).get().await().documents
+                            } catch (_: Throwable) { emptyList() }
+                            val now0 = System.currentTimeMillis()
+                            val live = ex.firstOrNull { (it.getString("state") ?: "") == "searching" && now0 - ((it.get("created") as? Number)?.toLong() ?: 0L) < PREP_STUCK_MS }
+                            val done = ex.firstOrNull { (it.getString("state") ?: "") in listOf("found", "confirm", "queued", "approved", "done", "published") }
+                            if (live != null) {
+                                msg = "الفيلم ده بيدور عليه دلوقتي — استنى نتيجته في القايمة تحت"
+                                busy = false
+                                return@launch
+                            }
+                            if (done != null) {
+                                msg = "الفيلم ده عنده لينكات بالفعل (" + done.id.take(10) + ") — مش هعيد البحث"
+                                busy = false
+                                return@launch
+                            }
+                            jid = ex.maxByOrNull { (it.get("created") as? Number)?.toLong() ?: 0L }?.id.orEmpty()
+                        }
+                        if (jid.isBlank()) jid = "p" + System.currentTimeMillis().toString(36)
                         Repo.db.collection("prepjobs").document(jid)
                             .set(pc + mapOf(
                                 "state" to "searching",
