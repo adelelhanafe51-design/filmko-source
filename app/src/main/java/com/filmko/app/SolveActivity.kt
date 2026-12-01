@@ -58,6 +58,19 @@ var a=document.querySelector('a[href^="http"][href*="bysetayico"],a[href^="http"
 if(a)return '1';
 return '0';}catch(e){return '0'}})()"""
 
+    /** السكربتات: اللي اتحمّل واللي فشل، وهل jQuery والبلجن اللي الصفحة مستنياها موجودين */
+    private val SCRIPTS = """(function(){try{
+var out=[];var ss=document.scripts||[];
+for(var i=0;i<ss.length;i++){if(ss[i].src)out.push(ss[i].src);}
+var bad=[];
+try{var es=performance.getEntriesByType('resource')||[];
+for(var j=0;j<es.length;j++){var e=es[j];var n=e.name||'';
+if(/\.js(\?|$)/.test(n)&&(!e.transferSize||e.transferSize===0)&&e.duration>0)bad.push(n);}}catch(e){}
+var jq=(typeof window.jQuery);
+var cd='no-jq';
+try{if(window.jQuery&&window.jQuery.fn)cd=(typeof window.jQuery.fn.countdown360);}catch(e){}
+return 'scripts:'+out.length+'|fail:'+bad.slice(0,4).join(',')+'|jq:'+jq+'|countdown360:'+cd;}catch(e){return 'ERR';}})()"""
+
     /** عنوان الصفحة + أول 600 حرف من نصها + UA الحقيقي اللي الموقع شايفه */
     private val SNAP = """(function(){try{
 var t=document.title||'';
@@ -97,7 +110,8 @@ return t+'||'+b+'||'+ua;}catch(e){return 'ERR||'+(e&&e.message?e.message:'')+'||
         val now = System.currentTimeMillis()
         if (!force && now - lastPush < 2000) return
         lastPush = now
-        val txt = diag.toString().takeLast(3000)
+        val all = diag.toString()
+        val txt = if (all.length <= 4000) all else all.take(2000) + "\n…\n" + all.takeLast(2000)
         try {
             val ref = Repo.db.collection("prepjobs").document(j)
             ref.get().addOnCompleteListener { t ->
@@ -208,6 +222,12 @@ return t+'||'+b+'||'+ua;}catch(e){return 'ERR||'+(e&&e.message?e.message:'')+'||
                         val mk = markers(title + " " + body)
                         if (mk.isNotBlank()) d("الصفحة دي رد الموقع نفسه: " + mk)
                         if (body.length < 20 && mk.isBlank()) d("نص شبه فاضي — الموقع رد صفحة من غير محتوى")
+                        try {
+                            view?.evaluateJavascript(SCRIPTS) { raw2 ->
+                                val v2 = (raw2 ?: "").trim().trim('"')
+                                if (v2.isNotBlank()) d("سكربتات: " + v2.take(300))
+                            }
+                        } catch (_: Throwable) {}
                         // المرحلة الأولى (صفحة الفيلم) خلصت: نروح للبوابة في نفس الجلسة
                         if (stage == 0 && target.isNotBlank() && target != u) {
                             stage = 1
@@ -280,6 +300,13 @@ return t+'||'+b+'||'+ua;}catch(e){return 'ERR||'+(e&&e.message?e.message:'')+'||
         if (target.isBlank()) {
             d("الرابط مش وصل — مفيش url في الطلب ولا في prefs:solve_url")
         } else {
+            // الـbase64 بيتلوث لما الـ+ يبقى مسافة (بيحصل لما الرابط يعدي من getUrl أو نسخ/لصق):
+            // بنرجّعها %2B قبل الفتح، وبنسجّل الرابط الخام زي ما وصل عشان يبان في اللوج
+            d("الرابط الخام: " + target.take(300))
+            if (target.contains(" ")) {
+                target = target.replace(" ", "%2B")
+                d("فيه مسافات في الرابط — رجّعت الـ+ كـ%2B: " + target.take(300))
+            }
             showUrl(target)
             d("المطلوب: " + target.take(200))
             if (refUrl.isNotBlank() && refUrl != target) {
