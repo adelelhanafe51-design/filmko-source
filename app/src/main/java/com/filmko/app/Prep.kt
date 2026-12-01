@@ -292,7 +292,7 @@ fun PrepPanel() {
                                     ses.open()
                                     log.add("جلسة واحدة ${ses.id} — من أول البحث لآخر صفحة")
                                     withTimeoutOrNull(600_000) {
-                                        DeviceHunt.hunt(names, (pc["kind"] as? String).orEmpty(), enabled, log) { url: String ->
+                                        DeviceHunt.hunt(names, (pc["kind"] as? String).orEmpty(), enabled, log, { url: String ->
                                             val r = ses.render(url)
                                             log.add("جلسة ${ses.id} خطوة ${ses.hopCount()}: ${url.take(60)} ← ${(r.finalUrl ?: url).take(60)}")
                                             if (r.nav.size > 2) log.add("تنقل (${r.nav.size}): " + r.nav.drop(1).joinToString(" → ") { it.take(70) })
@@ -305,9 +305,8 @@ fun PrepPanel() {
                                             pushLog()
                                             if (r.links.isNotEmpty()) log.add("شبكة الجلسة: ${r.links.size} رابط لحد دلوقتي")
                                             DeviceHunt.Rendered(r.html, r.challenged, r.captcha, r.finalUrl, r.nav, r.how, r.links)
-                                        }
-                                    }, { u: String -> ses.gateFlow(u).links })
-                                }
+                                        }, { u: String -> ses.gateFlow(u).links })
+                                    }
                                 } finally { try { ses.close() } catch (_: Throwable) {} }
                             }
                         } catch (_: Throwable) { null }
