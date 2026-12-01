@@ -164,6 +164,16 @@ class WebSession(ctx: Context) {
             w.settings.setSupportMultipleWindows(true)
             w.settings.javaScriptCanOpenWindowsAutomatically = true
         } catch (_: Throwable) {}
+        // أي رابط تحميل مباشر الـWebView بيطلبه بنفسه (زرار عليه download أو ملف بيفتح في المتصفح)
+        try {
+            w.setDownloadListener { url, _, _, _, _ ->
+                val u = try { url ?: "" } catch (_: Throwable) { "" }
+                if (u.isNotBlank()) {
+                    note("رابط تحميل مباشر: " + u.take(120))
+                    synchronized(hits) { if (!hits.contains(u)) hits.add(u) }
+                }
+            }
+        } catch (_: Throwable) {}
         try {
             w.webChromeClient = object : android.webkit.WebChromeClient() {
                 override fun onCreateWindow(view: android.webkit.WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean {
@@ -268,11 +278,102 @@ class WebSession(ctx: Context) {
         return out == "ok"
     }
 
-    private val BTNJS = "(function(){try{var a=document.querySelector('a.downloadbtn');if(!a)return '';" +
-        "return (a.href||'')+'\\u0001'+(a.target||'')+'\\u0001'+((a.innerText||a.textContent||'')+'').trim().slice(0,40)}catch(e){return ''}})()"
     private val TXTJS = "(function(){try{return (document.body.innerText||'').replace(/\\s+/g,' ').slice(0,160)}catch(e){return ''}})()"
 
+    /** حالة زرار التحميل + عدّاد الصفحة: href، target، النص، مقفول؟، الثواني المتبقية */
+    private val CDJS = """(function(){try{
+var b=document.querySelector('a.downloadbtn');
+if(!b)return '';
+var href=b.href||'';var tgt=b.target||'';var tx=((b.innerText||b.textContent||'')+'').trim().slice(0,40);
+var dis=false;var pe='';
+try{dis=b.hasAttribute('disabled')||b.getAttribute('aria-disabled')==='true';}catch(e){}
+try{pe=(window.getComputedStyle(b).pointerEvents||'');}catch(e){}
+var cd=0;
+try{var all=document.querySelectorAll('[id*=count],[class*=count],[id*=timer],[class*=timer],[id*=wait],[class*=wait]');
+for(var i=0;i<all.length;i++){var t=((all[i].innerText||all[i].textContent||'')+'');var m=t.match(/\d{1,3}/);if(m){var v=parseInt(m[0],10);if(v>cd&&v<=300)cd=v;}}}catch(e){}
+if(cd===0){try{var t2=((document.body.innerText||'')+'').slice(0,500);var mm=t2.match(/(\d{1,3})\s*(ث|sec|second)/i);if(mm){var v2=parseInt(mm[1],10);if(v2<=300)cd=v2;}}catch(e){}}
+return href+'\u0001'+tgt+'\u0001'+tx+'\u0001'+((dis||pe==='none')?'1':'0')+'\u0001'+cd;
+}catch(e){return ''}})()"""
+
+    /** صفحة /watching/?token=: التوكن + أي أثر لرابط bysetayico في الصفحة */
+    private val WATCHJS = """(function(){try{
+var h=(document.documentElement.outerHTML||'');
+var inPage='';
+try{var m=h.match(/https?:\/\/[^\s"'<>]*bysetayico[^\s"'<>]*/i);if(m)inPage=m[0];}catch(e){}
+var dl='';
+try{var as=document.querySelectorAll('a');for(var i=0;i<as.length;i++){var x=(as[i].getAttribute('href')||'');if(x.indexOf('bysetayico')>=0){dl=as[i].href||x;break;}}}catch(e){}
+var tok='';
+try{var q=(location.search||'');var t=q.match(/[?&]token=([^&]+)/);if(t)tok=t[1];}catch(e){}
+if(!tok){try{var m2=h.match(/[?&]token=([A-Za-z0-9_\-]{6,})/);if(m2)tok=m2[1];}catch(e){}}
+return inPage+'\u0001'+tok+'\u0001'+dl;
+}catch(e){return ''}})()"""
+
+    /** مراقبة window.open قبل أي كليك: بنسجّل أي رابط النافذة الجديدة حاولت تفتحه */
+    private val OPENJS = """(function(){try{
+if(window.__flkOpen)return 'ok';
+window.__flkOpen=1;window.__flkOpened=[];
+var o=window.open;
+window.open=function(u,n,f){try{if(u)window.__flkOpened.push(String(u));}catch(e){}
+try{return o.call(window,u,n,f);}catch(e){return null;}};
+return 'ok';}catch(e){return 'err'}})()"""
+
+    private val DRAINJS = """(function(){try{var a=window.__flkOpened||[];window.__flkOpened=[];return a.join('\n');}catch(e){return ''}})()"""
+
     suspend fun load(u: String) { withContext(Dispatchers.Main) { try { wv?.loadUrl(u) } catch (_: Throwable) {} } }
+
+    /** كل رابط حاولت النافذة الجديدة تفتحه: يتسجل ويتضاف للمرشحين */
+    private suspend fun drainOpened() {
+        val raw = js(DRAINJS)
+        if (raw.isBlank()) return
+        for (x in raw.split("\n")) {
+            val u = x.trim()
+            if (u.isEmpty()) continue
+            note("window.open: " + u.take(120))
+            synchronized(hits) { if (!hits.contains(u)) hits.add(u) }
+        }
+    }
+
+    /** رابط bysetayico من التوكن. الترتيب: href الزرار ← أثر في الصفحة ← شكل شفناه في نفس الجلسة. مفيش تخمين. */
+    private fun buildBy(tok: String, inPage: String, dl: String): String {
+        if (dl.startsWith("http")) return dl
+        if (inPage.startsWith("http")) return inPage
+        if (tok.isBlank()) return ""
+        val seen = synchronized(hits) { hits.toList() }.firstOrNull { it.contains("bysetayico") }
+        if (seen != null) {
+            return if (seen.contains("token=")) seen.replace(Regex("token=[^&]*"), "token=" + tok)
+            else seen + (if (seen.contains("?")) "&" else "?") + "token=" + tok
+        }
+        return ""
+    }
+
+    /** مسار /watching/?token= صريح: التوكن ← رابط bysetayico ← عدّاد الصفحة الجديدة */
+    private suspend fun watchStep() {
+        val p = js(WATCHJS).split('\u0001')
+        val inPage = p.getOrNull(0).orEmpty().trim()
+        val tok = p.getOrNull(1).orEmpty().trim()
+        val dl = p.getOrNull(2).orEmpty().trim()
+        if (inPage.isNotBlank()) note("bysetayico في الصفحة: " + inPage.take(110))
+        if (tok.isBlank()) note("توكن watching: مش موجود لا في الرابط ولا في الصفحة")
+        else note("توكن watching: " + tok.take(70))
+        val built = buildBy(tok, inPage, dl)
+        if (built.isBlank()) {
+            note("bysetayico: الشكل مش في الصفحة — هستنى الزرار بدل ما أخمّن رابط")
+        } else {
+            note("bysetayico مبني: " + built.take(120))
+            load(built)
+            delay(2500)
+            val cd = js(CDJS).split('\u0001').getOrNull(4).orEmpty().toIntOrNull() ?: 0
+            note("عدّاد bysetayico: " + cd + "ث")
+        }
+        if (tok.isNotBlank()) {
+            val origin = try { java.net.URI(currentUrl()).let { it.scheme + "://" + it.host } } catch (_: Throwable) { "" }
+            if (origin.isNotBlank()) {
+                val cand = origin + "/api/videos/stream/" + tok
+                note("مرشح مشتق: " + cand.take(120))
+                synchronized(hits) { if (!hits.contains(cand)) hits.add(cand) }
+            }
+        }
+    }
 
     suspend fun gateFlow(pageUrl: String, maxMs: Long = 120_000): Out {
         t0 = System.currentTimeMillis()
@@ -282,19 +383,26 @@ class WebSession(ctx: Context) {
         note("الصفحة: " + (first.finalUrl ?: pageUrl).take(90) + " — " + (first.html?.length ?: 0) + " حرف" +
             (if (first.challenged) " — تحدي" else "") + (if (first.captcha) " — كابتشا" else ""))
         if (first.challenged || first.captcha) return first
+        val wo = js(OPENJS)
+        note("مراقبة window.open: " + (if (wo == "ok") "اتعملت" else "فشلت: " + wo.take(30)))
         val w1 = clickText("شاهد وحمل") || clickText("شاهد و حمل") || clickText("مشاهدة")
         note("كليك شاهد وحمل: " + (if (w1) "اتعمل" else "الزرار مش موجود في الصفحة"))
         delay(3000)
+        drainOpened()
         note("بعد الكليك الصفحة بقت: " + currentUrl().take(100))
         val deadline = System.currentTimeMillis() + maxMs
         var lastUrl = ""
         var lastHref = ""
+        var lastBtn = ""
         var sameClicks = 0
         var clicks = 0
         var downs = 0
-        var waitedHere = false
         var directTried = false
         var fails = 0
+        var waitedAt = 0L
+        var pageSince = System.currentTimeMillis()
+        var cdLogged = -1
+        val watched = mutableSetOf<String>()
         while (System.currentTimeMillis() < deadline) {
             val got0 = synchronized(hits) { hits.toList() }
             val st0 = got0.firstOrNull { it.contains("/api/videos/stream") }
@@ -305,55 +413,85 @@ class WebSession(ctx: Context) {
             val cur = currentUrl()
             if (cur != lastUrl) {
                 lastUrl = cur
-                waitedHere = false
+                lastBtn = ""
                 sameClicks = 0
+                waitedAt = 0L
+                pageSince = System.currentTimeMillis()
+                cdLogged = -1
                 note("الصفحة بقت: " + cur.take(100))
                 note("نص الصفحة: " + js(TXTJS).take(150))
+                if (cur.contains("/watching/") && watched.add(cur)) watchStep()
             }
-            val bi = js(BTNJS)
+            val bi = js(CDJS)
             val parts = bi.split('\u0001')
             val href = parts.getOrNull(0).orEmpty()
             val target = parts.getOrNull(1).orEmpty()
             val btxt = parts.getOrNull(2).orEmpty()
+            val blocked = parts.getOrNull(3).orEmpty() == "1"
+            val cd = parts.getOrNull(4).orEmpty().toIntOrNull() ?: 0
+            val httpHref = href.startsWith("http")
             if (bi.isNotBlank()) {
-                note("downloadbtn: href=" + href.take(90) + " target=" + target + " text=" + btxt)
-                // 1) استنى العدّاد الأول قبل أي كليك
-                if (!waitedHere) {
-                    waitedHere = true
-                    note("استنى 12 ثانية قبل ما ألمس الزرار (عدّاد الصفحة)")
-                    delay(12_000)
+                if (cd != cdLogged) { cdLogged = cd; note("عدّاد: " + cd + "ث") }
+                val sig = href + "|" + blocked + "|" + target
+                if (sig != lastBtn) {
+                    lastBtn = sig
+                    note("الزرار: href=" + href.take(90) + " target=" + target + " text=" + btxt +
+                        (if (blocked) " — مقفول" else "") + (if (httpHref) "" else " — href مش http"))
+                }
+                if (blocked || !httpHref) {
+                    // 1) ممنوع نكليك والزرار مقفول أو الـhref مش رابط حقيقي: نستنى الرقم اللي الصفحة بتقوله
+                    if (waitedAt == 0L) waitedAt = System.currentTimeMillis()
+                    if (cd > 0) {
+                        val wsec = minOf(cd, 20)
+                        note("استنى " + wsec + "ث (عدّاد الصفحة " + cd + "ث" + (if (blocked) "، الزرار مقفول" else "") + ")")
+                        delay(wsec * 1000L)
+                    } else if (System.currentTimeMillis() - waitedAt >= 20_000L) {
+                        fails++
+                        note("فشل استراتيجية رقم " + fails + ": الزرار مش جاهز بعد 20ث (مقفول=" + blocked + " href=" + href.take(60) + ")")
+                        if (fails >= 2) { note("وقفت: استراتيجيتين فشلوا على " + cur.take(90)); break }
+                        waitedAt = System.currentTimeMillis()
+                    } else delay(2000)
                     continue
                 }
-                // 2) لو الـhref رابط حقيقي: افتحه في نفس الجلسة بدل الكليك
-                if (href.startsWith("http") && !href.contains("freex2line") && !directTried) {
+                // 2) الزرار جاهز: نفتح الـhref الحقيقي في نفس الجلسة قبل أي كليك
+                if (!directTried && !href.contains("freex2line")) {
                     directTried = true
                     note("استراتيجية 1: فتح href مباشرة في نفس الجلسة: " + href.take(110))
                     load(href)
                     delay(3500)
+                    drainOpened()
                     continue
                 }
-            }
-            if (clickSelector("a.downloadbtn")) {
-                clicks++
-                if (href == lastHref) sameClicks++ else { sameClicks = 1; lastHref = href }
-                note("كليك a.downloadbtn رقم " + clicks + " (نفس href " + sameClicks + " مرة)")
-                if (sameClicks >= 3) {
-                    fails++
-                    note("استراتيجية فاشلة رقم " + fails + ": الكليك على نفس href مش بيعمل أي حاجة")
-                    if (fails >= 2) {
-                        note("وقفت: استراتيجيتين فشلوا على " + cur.take(90))
-                        break
+                if (clickSelector("a.downloadbtn")) {
+                    clicks++
+                    if (href == lastHref) sameClicks++ else { sameClicks = 1; lastHref = href }
+                    note("كليك a.downloadbtn رقم " + clicks + " (نفس href " + sameClicks + " مرة)")
+                    delay(2500)
+                    drainOpened()
+                    if (sameClicks >= 3) {
+                        fails++
+                        note("استراتيجية فاشلة رقم " + fails + ": الكليك على نفس href مش بيعمل أي حاجة")
+                        if (fails >= 2) { note("وقفت: استراتيجيتين فشلوا على " + cur.take(90)); break }
+                        directTried = true
                     }
-                    directTried = true
+                    continue
                 }
-                delay(3000)
+            } else if (System.currentTimeMillis() - pageSince >= 20_000L) {
+                // 5) الزرار مش ظهر خلال 20 ثانية على الصفحة = استراتيجية فاشلة
+                fails++
+                note("فشل استراتيجية رقم " + fails + ": الزرار مش ظهر خلال 20ث على " + cur.take(70))
+                if (fails >= 2) { note("وقفت: استراتيجيتين فشلوا على " + cur.take(90)); break }
+                pageSince = System.currentTimeMillis()
+                if (clickText("شاهد وحمل") || clickText("شاهد و حمل")) note("إعادة كليك شاهد وحمل بعد فشل")
+                delay(2000)
                 continue
             }
             if (clicks > 0 && downs < 3) {
                 if (clickText("Download") || clickText("تحميل") || clickSelector("a[href*='bysetayico']")) {
                     downs++
                     note("كليك Download رقم " + downs + " على " + currentUrl().take(90))
-                    delay(3500)
+                    delay(2500)
+                    drainOpened()
                     continue
                 }
             }
