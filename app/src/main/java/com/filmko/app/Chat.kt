@@ -224,15 +224,23 @@ object ChatAdmin {
     val target = MutableStateFlow<String?>(null)
     private val keys = HashMap<String, ByteArray>()
 
+    /** المفتاح الخاص: بيقبل المستند المختوم (_c) أو النص العادي القديم */
+    private fun privB64(): String? {
+        val raw = GhStore.doc("secrets/chat").data ?: return null
+        return (Seal.open("secrets/chat", raw)["priv"] as? String)?.takeIf { it.isNotBlank() }
+    }
+
     private fun privKey(): java.security.PrivateKey? = try {
-        val p = GhStore.doc("secrets/chat").getString("priv") ?: return null
+        val p = privB64() ?: return null
         KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(Base64.decode(p, Base64.NO_WRAP)))
     } catch (_: Throwable) { null }
 
     suspend fun ensureKeys() {
-        if (!GhStore.doc("secrets/chat").getString("priv").isNullOrBlank() && !GhStore.doc("config/chatpub").getString("pub").isNullOrBlank()) return
+        if (!privB64().isNullOrBlank() && !GhStore.doc("config/chatpub").getString("pub").isNullOrBlank()) return
         val kp = withContext(Dispatchers.Default) { KeyPairGenerator.getInstance("RSA").apply { initialize(3072) }.generateKeyPair() }
-        Repo.db.collection("secrets").document("chat").set(mapOf("priv" to Base64.encodeToString(kp.private.encoded, Base64.NO_WRAP))).await()
+        val b64 = Base64.encodeToString(kp.private.encoded, Base64.NO_WRAP)
+        val blob = Seal.seal("secrets/chat", mapOf("priv" to b64))
+        Repo.db.collection("secrets").document("chat").set(if (blob != null) mapOf("_c" to blob) else mapOf("priv" to b64)).await()
         Repo.db.collection("config").document("chatpub").set(mapOf("pub" to Base64.encodeToString(kp.public.encoded, Base64.NO_WRAP))).await()
     }
 

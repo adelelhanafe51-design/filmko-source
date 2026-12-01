@@ -246,13 +246,14 @@ object DbSwitch {
         val priv: String
         val pub: String
         val d = Repo.db.collection("secrets").document("dbptr").get().await()
-        val ep = d.getString("priv")
+        val ep = Seal.open("secrets/dbptr", d.data ?: emptyMap())["priv"] as? String
         val eb = Repo.db.collection("config").document("dbptr").get().await().getString("pub")
         if (!ep.isNullOrBlank() && !eb.isNullOrBlank()) { priv = ep; pub = eb } else {
             val kp = withContext(Dispatchers.Default) { KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair() }
             priv = android.util.Base64.encodeToString(kp.private.encoded, android.util.Base64.NO_WRAP)
             pub = android.util.Base64.encodeToString(kp.public.encoded, android.util.Base64.NO_WRAP)
-            Repo.db.collection("secrets").document("dbptr").set(mapOf("priv" to priv)).await()
+            val blob = Seal.seal("secrets/dbptr", mapOf("priv" to priv))
+            Repo.db.collection("secrets").document("dbptr").set(if (blob != null) mapOf("_c" to blob) else mapOf("priv" to priv)).await()
         }
         Repo.db.collection("config").document("dbptr").set(mapOf("url" to url.trim(), "pub" to pub, "at" to System.currentTimeMillis())).await()
         sp(c).edit().putString("ptr_url", url.trim()).putString("ptr_pub", pub).apply()
@@ -261,7 +262,8 @@ object DbSwitch {
 
     /** الإدارة: يوقّع إعداد قاعدة جديدة وينتج نص JSON تحطه على الرابط */
     suspend fun signedJson(cfg: Cfg): String {
-        val priv = Repo.db.collection("secrets").document("dbptr").get().await().getString("priv")
+        val snap = Repo.db.collection("secrets").document("dbptr").get().await()
+        val priv = Seal.open("secrets/dbptr", snap.data ?: emptyMap())["priv"] as? String
             ?: throw IllegalStateException("احفظ رابط التوجيه أولًا")
         val pk = KeyFactory.getInstance("EC").generatePrivate(PKCS8EncodedKeySpec(android.util.Base64.decode(priv, android.util.Base64.NO_WRAP)))
         val v = System.currentTimeMillis()

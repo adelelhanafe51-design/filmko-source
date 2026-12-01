@@ -69,7 +69,10 @@ object Vault {
         Repo.prefs.edit().putString("cloud_pass", p).apply()
         // نسخة في secrets/bkpass (للأدمن بس) عشان إعادة التثبيت ما تطلبهاش تاني
         if (Repo.isAdmin.value) kotlinx.coroutines.GlobalScope.launch(Dispatchers.IO) {
-            try { Repo.db.collection("secrets").document("bkpass").set(mapOf("p" to p)).await() } catch (_: Exception) {}
+            try {
+                val blob = Seal.seal("secrets/bkpass", mapOf("p" to p))
+                Repo.db.collection("secrets").document("bkpass").set(if (blob != null) mapOf("_c" to blob) else mapOf("p" to p)).await()
+            } catch (_: Exception) {}
         }
     }
 
@@ -79,7 +82,7 @@ object Vault {
         if (!Repo.isAdmin.value) return false
         return try {
             val d = kotlinx.coroutines.withTimeoutOrNull(15_000L) { Repo.db.collection("secrets").document("bkpass").get().await() }
-            val p = d?.getString("p").orEmpty()
+            val p = (Seal.open("secrets/bkpass", d?.data ?: emptyMap())["p"] as? String).orEmpty()
             if (p.isNotBlank()) { Repo.prefs.edit().putString("cloud_pass", p).apply(); true } else false
         } catch (_: Exception) { false }
     }
