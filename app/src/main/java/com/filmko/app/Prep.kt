@@ -74,6 +74,16 @@ fun PrepPanel() {
     var matches by remember { mutableStateOf<List<Map<String, Any?>>>(emptyList()) }
     var siteMsg by remember { mutableStateOf("") }
 
+    // السلسلة بتكمل لوحدها: محرك المهام لازم يكون شغال من أول ما الشاشة تفتح،
+    // مش لما حد يفتح تبويب المهام — الجلب والتحويل والتشفير والرفع كلهم بيمشوا من المحرك ده
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        try {
+            AutoPilot.start()
+            AutoPilot.watchStatus()
+            AutoPilot.watchQueue()
+        } catch (_: Throwable) {}
+    }
+
     fun normSite(u: String): String {
         var h = u.trim().lowercase()
         h = h.replace(Regex("^https?://"), "").trimEnd('/')
