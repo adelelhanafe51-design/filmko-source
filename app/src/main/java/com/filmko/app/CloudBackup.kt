@@ -553,7 +553,7 @@ object CloudBackup {
         val doc = try { JSONObject(p.body) } catch (_: Exception) { return null }
         if (!doc.optBoolean("verified", false)) return null
         val ref = doc.optString("ref"); if (ref.isBlank()) return null
-        val t = FlkCrypto.token(); if (t.isBlank()) return null
+        val t = Flk.token(); if (t.isBlank()) return null
         val u = "https://filmko-cron.maser0000000.workers.dev/s?ref=" +
             java.net.URLEncoder.encode(ref, "UTF-8") + "&t=" + java.net.URLEncoder.encode(t, "UTF-8")
         val r = Http.call("GET", u)
