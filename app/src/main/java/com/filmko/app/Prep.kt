@@ -305,7 +305,11 @@ fun PrepPanel() {
                                             pushLog()
                                             if (r.links.isNotEmpty()) log.add("شبكة الجلسة: ${r.links.size} رابط لحد دلوقتي")
                                             DeviceHunt.Rendered(r.html, r.challenged, r.captcha, r.finalUrl, r.nav, r.how, r.links)
-                                        }, { u: String -> ses.gateFlow(u).links })
+                                        }, { u: String ->
+                                    val g = ses.gateFlow(u)
+                                    for (x in ses.steps) log.add(x); ses.steps.clear()
+                                    g.links
+                                })
                                     }
                                 } finally { try { ses.close() } catch (_: Throwable) {} }
                             }

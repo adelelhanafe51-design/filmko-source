@@ -125,6 +125,16 @@ class WebSession(ctx: Context) {
     // كل رابط فيديو الپلاير نفسه طلبه (jetload/vk/reva) — الـHTML لوحده مبيبقاش فيه
     private val hits = mutableListOf<String>()
     val id: String = "s" + System.currentTimeMillis().toString(36)
+    // سطر لكل خطوة جوه البوابة، عشان اللوج يقولنا فشلت فين بالظبط
+    val steps = mutableListOf<String>()
+    private var t0 = 0L
+
+    private fun note(m: String) {
+        val el = if (t0 == 0L) 0L else (System.currentTimeMillis() - t0) / 1000
+        val s = "بوابة +" + el + "ث: " + m
+        steps.add(s)
+        try { android.util.Log.i("FilmkoGate", s) } catch (_: Throwable) {}
+    }
 
     fun hopCount(): Int = hops
 
@@ -148,6 +158,33 @@ class WebSession(ctx: Context) {
             val cm = android.webkit.CookieManager.getInstance()
             cm.setAcceptCookie(true)
             cm.setAcceptThirdPartyCookies(w, true)
+        } catch (_: Throwable) {}
+        // البوابة بتفتح أحيانًا في نافذة/تاب جديد: بنسمح بيها وبنرجّعها لنفس الـWebView
+        try {
+            w.settings.setSupportMultipleWindows(true)
+            w.settings.javaScriptCanOpenWindowsAutomatically = true
+        } catch (_: Throwable) {}
+        try {
+            w.webChromeClient = object : android.webkit.WebChromeClient() {
+                override fun onCreateWindow(view: android.webkit.WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean {
+                    val tr = try { resultMsg?.obj as? android.webkit.WebView.WebViewTransport } catch (_: Throwable) { null } ?: return false
+                    val tmp = try { android.webkit.WebView(app) } catch (_: Throwable) { null } ?: return false
+                    tmp.webViewClient = object : android.webkit.WebViewClient() {
+                        private fun go(u: String?) {
+                            val x = u ?: return
+                            note("نافذة جديدة: " + x.take(120))
+                            synchronized(hits) { if (!hits.contains(x)) hits.add(x) }
+                            try { w.loadUrl(x) } catch (_: Throwable) {}
+                        }
+                        override fun shouldOverrideUrlLoading(v: android.webkit.WebView?, req: android.webkit.WebResourceRequest?): Boolean { go(req?.url?.toString()); return true }
+                        @Suppress("DEPRECATION")
+                        override fun shouldOverrideUrlLoading(v: android.webkit.WebView?, u: String?): Boolean { go(u); return true }
+                    }
+                    tr.webView = tmp
+                    try { resultMsg?.sendToTarget() } catch (_: Throwable) { return false }
+                    return true
+                }
+            }
         } catch (_: Throwable) {}
         return w
     }
@@ -232,23 +269,51 @@ class WebSession(ctx: Context) {
     }
 
     suspend fun gateFlow(pageUrl: String, maxMs: Long = 120_000): Out {
+        t0 = System.currentTimeMillis()
+        steps.clear()
+        note("بداية على " + pageUrl.take(90))
         val first = render(pageUrl, settleMs = 3500, maxMs = 30_000)
+        note("الصفحة: " + (first.finalUrl ?: pageUrl).take(90) + " — " + (first.html?.length ?: 0) + " حرف" +
+            (if (first.challenged) " — تحدي" else "") + (if (first.captcha) " — كابتشا" else ""))
         if (first.challenged || first.captcha) return first
-        clickText("شاهد وحمل") || clickText("شاهد و حمل") || clickText("مشاهدة")
+        val w1 = clickText("شاهد وحمل") || clickText("شاهد و حمل") || clickText("مشاهدة")
+        note("كليك شاهد وحمل: " + (if (w1) "اتعمل" else "الزرار مش موجود في الصفحة"))
+        delay(3000)
+        note("بعد الكليك الصفحة بقت: " + currentUrl().take(100))
         val deadline = System.currentTimeMillis() + maxMs
         var clickedDl = 0
         var clickedDown = 0
+        var lastUrl = ""
         while (System.currentTimeMillis() < deadline) {
             val got0 = synchronized(hits) { hits.toList() }
-            if (got0.any { it.contains("/api/videos/stream") }) return Out(first.html, false, false, currentUrl(), first.nav, "gate", got0)
-            delay(2500)
-            if (clickSelector("a.downloadbtn")) { clickedDl++; continue }
-            if (clickedDl > 0 && clickedDown < 3) {
-                if (clickText("Download") || clickText("تحميل") || clickSelector("a[href*='bysetayico']")) { clickedDown++; continue }
+            val st0 = got0.firstOrNull { it.contains("/api/videos/stream") }
+            if (st0 != null) {
+                note("اتمسك لينك الستريم: " + st0.take(120))
+                return Out(first.html, false, false, currentUrl(), first.nav, "gate", got0)
             }
-            if (clickedDl == 0) { clickText("شاهد وحمل") || clickText("شاهد و حمل") }
+            val cur = currentUrl()
+            if (cur != lastUrl) { lastUrl = cur; note("الصفحة بقت: " + cur.take(100)) }
+            if (clickSelector("a.downloadbtn")) {
+                clickedDl++
+                note("كليك a.downloadbtn رقم " + clickedDl + " على " + cur.take(90))
+                delay(3500); continue
+            }
+            if (clickedDl > 0 && clickedDown < 3) {
+                if (clickText("Download") || clickText("تحميل") || clickSelector("a[href*='bysetayico']")) {
+                    clickedDown++
+                    note("كليك Download رقم " + clickedDown + " على " + currentUrl().take(90))
+                    delay(3500); continue
+                }
+            }
+            if (clickedDl == 0) {
+                if (clickText("شاهد وحمل") || clickText("شاهد و حمل")) note("إعادة كليك شاهد وحمل — لسه مفيش downloadbtn")
+            }
+            delay(2500)
         }
         val got = synchronized(hits) { hits.toList() }
+        note("انتهى الوقت: downloadbtn " + clickedDl + "، Download " + clickedDown + "، طلبات مرشحة " + got.size)
+        for (h in got.takeLast(6)) note("مرشح: " + h.take(110))
+        if (got.isEmpty()) note("مفيش أي طلب على /api/videos/stream أو bysetayico أو mp4 — البوابة عمرها ما فتحت")
         return Out(first.html, false, false, currentUrl(), first.nav, "gate-timeout", got)
     }
 
@@ -383,7 +448,11 @@ class DeviceModeService : Service() {
                                     if (dbg.isEmpty() && (r.how == "meta" || r.how == "js" || r.how == "30x") && !r.html.isNullOrBlank()) dbg = r.html.take(200000)
                                     if (r.links.isNotEmpty()) log.add("شبكة الجلسة: ${r.links.size} رابط لحد دلوقتي")
                                     DeviceHunt.Rendered(r.html, r.challenged, r.captcha, r.finalUrl, r.nav, r.how, r.links)
-                                }, { u: String -> ses.gateFlow(u).links })
+                                }, { u: String ->
+                                    val g = ses.gateFlow(u)
+                                    for (x in ses.steps) log.add(x); ses.steps.clear()
+                                    g.links
+                                })
                             }
                         } finally { try { ses.close() } catch (_: Throwable) {} }
                     }
