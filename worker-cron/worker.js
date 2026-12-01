@@ -45,7 +45,9 @@ async function checkUser(t) {
   let c;
   try { c = JSON.parse(new TextDecoder().decode(b64urlDec(p))); } catch { return "bad"; }
   const now = Math.floor(Date.now() / 1000);
-  if (c.aud !== "filmko-main" || c.iss !== "https://securetoken.google.com/filmko-main" || !(c.exp > now)) return "bad";
+  // devices may be on the primary project or, after a pointer switch, on the alternate: both are ours
+  const PROJ = ["filmko-main", "filmko-alt"];
+  if (!PROJ.includes(c.aud) || c.iss !== "https://securetoken.google.com/" + c.aud || !(c.exp > now)) return "bad";
   return "ok";
 }
 function deny(reason, status) {
