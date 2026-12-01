@@ -319,25 +319,7 @@ fun PrepPanel() {
                                     try { ses.freshSession() } catch (_: Throwable) {}
                                     ses.open()
                                     log.add("جلسة جديدة ${ses.id} للحلقة «" + (pc["name"] as? String).orEmpty().take(40) + "»: كوكيز وتخزين المتصفح ممسوحين — التوكن والانتظار للحلقة دي بس")
-                                    // المسار المباشر الأول: توكن /watching/?token= محفوظ لنفس الفيلم من حصاد سابق.
-                                    // لو رجّع پيلز خلاص — مفيش بوابة ولا تحقق. لو منتهي أو فاضي بنرجع للمسار العادي.
-                                    var directLinks: List<DeviceHunt.Link>? = null
-                                    val savedTok = (pc["tokenUrl"] as? String).orEmpty()
-                                    if (savedTok.isNotBlank()) {
-                                        try {
-                                            log.add("مسار مباشر أولاً: توكن محفوظ للفيلم ده — " + savedTok.take(100))
-                                            val dr = ses.render(savedTok)
-                                            log.add("جلسة ${ses.id} خطوة ${ses.hopCount()}: ${savedTok.take(60)} ← ${(dr.finalUrl ?: savedTok).take(60)}")
-                                            if (dr.links.isNotEmpty()) {
-                                                directLinks = dr.links.mapIndexed { i, u -> DeviceHunt.Link(u, 0, i + 1, 0) }
-                                                log.add("المسار المباشر: ${dr.links.size} رابط من غير بوابة — هيتحقق منهم على الجهاز")
-                                            } else {
-                                                log.add("التوكن المحفوظ مش جاب پيلز (" + (if (dr.html.isNullOrBlank()) "صفحة فاضية" else "مفيش لينكات") + ") — برجع للمسار العادي")
-                                            }
-                                            pushLog()
-                                        } catch (_: Throwable) { log.add("المسار المباشر وقع — برجع للمسار العادي") }
-                                    }
-                                    if (directLinks != null) directLinks else withTimeoutOrNull(600_000) {
+                                    withTimeoutOrNull(600_000) {
                                         val renderOne: suspend (String, Boolean) -> DeviceHunt.Rendered = { url, pressIt ->
                                             val r = if (pressIt) ses.renderClick(url) else ses.render(url)
                                             log.add("جلسة ${ses.id} خطوة ${ses.hopCount()}: ${url.take(60)} ← ${(r.finalUrl ?: url).take(60)}")
@@ -358,14 +340,38 @@ fun PrepPanel() {
                                             DeviceHunt.Rendered(r.html, r.challenged, r.captcha, r.finalUrl, r.nav, r.how, r.links)
                                         }
                                         DeviceHunt.hunt(names, (pc["kind"] as? String).orEmpty(), enabled, log, { url: String -> renderOne(url, false) }, { u: String ->
-                                    val g = ses.gateFlow(u)
-                                    for (x in ses.steps) log.add(x); ses.steps.clear()
-                                    if (gateDbg.isEmpty() && !ses.gateHtml.isNullOrBlank()) {
-                                        gateDbg = DeviceHunt.capHtml(ses.gateHtml)
-                                        gateUrl = ses.gateUrl.orEmpty()
-                                        log.add("صفحة البوابة اتحفظت: " + gateDbg.length + " حرف على " + gateUrl.take(80))
+                                    // المسار المباشر الأول — بس في نفس التاب ونفس الجلسة وصفحة الفيلم مفتوحة،
+                                    // لأن الـreferer من الصفحة دي جزء من اللي الموقع بيقبله. مفيش تاب جديد ولا جلسة نضيفة.
+                                    var direct: List<String>? = null
+                                    val savedTok = (pc["tokenUrl"] as? String).orEmpty()
+                                    if (savedTok.isNotBlank()) {
+                                        try {
+                                            log.add("مسار مباشر: بحاول التوكن المحفوظ في نفس التاب قبل البوابة — " + savedTok.take(90))
+                                            val dr = ses.render(savedTok)
+                                            log.add("جلسة ${ses.id} خطوة ${ses.hopCount()}: توكن ← ${(dr.finalUrl ?: savedTok).take(70)}")
+                                            if (dr.links.isNotEmpty()) {
+                                                direct = dr.links
+                                                log.add("المسار المباشر نجح: ${dr.links.size} رابط — مفيش بوابة ولا تحقق")
+                                            } else {
+                                                log.add("التوكن المحفوظ مش جاب پيلز (" + (if (dr.html.isNullOrBlank()) "صفحة فاضية" else "مفيش لينكات") + ") — برجع لنفس الصفحة وأكمل المسار العادي")
+                                            }
+                                        } catch (_: Throwable) { log.add("المسار المباشر وقع — بكمل المسار العادي") }
+                                        if (direct == null) { try { ses.back() } catch (_: Throwable) {} }
+                                        pushLog()
                                     }
-                                    DeviceHunt.GateResult(g.links, ses.gateHtml.orEmpty(), ses.gateUrl.orEmpty())
+                                    if (direct != null) {
+                                        for (x in ses.steps) log.add(x); ses.steps.clear()
+                                        DeviceHunt.GateResult(direct.mapIndexed { i, x -> DeviceHunt.Link(x, 0, i + 1, 0) }, ses.gateHtml.orEmpty(), ses.gateUrl.orEmpty())
+                                    } else {
+                                        val g = ses.gateFlow(u)
+                                        for (x in ses.steps) log.add(x); ses.steps.clear()
+                                        if (gateDbg.isEmpty() && !ses.gateHtml.isNullOrBlank()) {
+                                            gateDbg = DeviceHunt.capHtml(ses.gateHtml)
+                                            gateUrl = ses.gateUrl.orEmpty()
+                                            log.add("صفحة البوابة اتحفظت: " + gateDbg.length + " حرف على " + gateUrl.take(80))
+                                        }
+                                        DeviceHunt.GateResult(g.links, ses.gateHtml.orEmpty(), ses.gateUrl.orEmpty())
+                                    }
                                 }, onPage = { kind2, pu2, ph2 ->
                                     if (kind2 == "title") {
                                         if (dbg.isEmpty()) dbg = DeviceHunt.capHtml(ph2)

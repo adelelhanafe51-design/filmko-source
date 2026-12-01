@@ -150,6 +150,8 @@ class WebSession(ctx: Context) {
     suspend fun open() { withContext(Dispatchers.Main) { if (wv == null) wv = make() } }
 
     suspend fun close() { withContext(Dispatchers.Main) { closeLocked() } }
+    /** رجوع في نفس التاب — من غير إعادة تحميل ولا تاب جديد */
+    suspend fun back() = withContext(Dispatchers.Main) { try { if (wv?.canGoBack() == true) wv?.goBack() } catch (_: Throwable) {} }
 
     /**
      * جلسة جديدة لكل حلقة/مهمة: بنقفل الـWebView وبنمسح كل كوكيز المتصفح ومساحة التخزين
