@@ -417,6 +417,33 @@ fun PrepPanel() {
                                     "foundAt" to System.currentTimeMillis(),
                                 )).await()
                                 kick("ext_watch.yml")
+                                // ربط المهام: اللينك الفايز بيتحفظ في حقل link على المهمة،
+                                // والمهمة بتتولّد وتشتغل على طول — التأكيد اتعمل هنا في التهيئة، مفيش تأكيد تاني في كارت المهام
+                                val win = verified.first()
+                                try {
+                                    Repo.db.collection("prepjobs").document(jid).update(mapOf(
+                                        "link" to win.u,
+                                        "linkQ" to win.q,
+                                        "linkServer" to win.s,
+                                    )).await()
+                                } catch (_: Throwable) {}
+                                if ((pc["kind"] as? String) != "series") {
+                                    try {
+                                        val tm = (pc["tmdbId"] as? Number)?.toLong() ?: 0L
+                                        val dup = AutoPilot.jobs.value.any { tm > 0L && it.tmdbId == tm }
+                                        if (dup) {
+                                            log.add("المهام: مهمة للفيلم ده موجودة بالفعل — مفيش تكرار")
+                                        } else {
+                                            val nm = (pc["name"] as? String).orEmpty().ifBlank { names.firstOrNull().orEmpty() }
+                                            AutoPilot.add(PJob(
+                                                id = VidLink.mkId(), type = "movie", query = nm, tmdbId = tm,
+                                                title = nm, auto = true,
+                                                items = listOf(PItem(VidLink.mkId(), 1, 1, "", win.u))
+                                            ))
+                                            log.add("المهام: مهمة جديدة اتعملت باللينك " + win.u.take(100) + " وبدأت على طول")
+                                        }
+                                    } catch (e: Exception) { log.add("ربط المهام فشل: " + (e.message ?: "").take(60)) }
+                                }
                                 msg = "لاقى ${verified.size} لينك شغال ✓ (اتحقق منهم على جهازك نفسه) — السيرفر بيكمل الدورة لوحده."
                             } else {
                                 val why = "لاقى ${found.size} لينك بس ولا واحد رد من جهازك"

@@ -399,6 +399,25 @@ fun AutoAddCard() {
     var searching by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf("") }
     var confirmReplace by remember { mutableStateOf<(() -> Unit)?>(null) }
+    // لينك التهيئة: لو الفيلم ده خلص تهيئة، اللينك الفايز بيتحط في الخانة لوحده — مفيش لصق يدوي
+    var prepLink by remember { mutableStateOf("") }
+    var prepQ by remember { mutableStateOf("") }
+    androidx.compose.runtime.LaunchedEffect(picked?.id) {
+        val id = picked?.id ?: 0L
+        prepLink = ""; prepQ = ""
+        if (id > 0L) {
+            try {
+                val qs = Repo.db.collection("prepjobs").whereEqualTo("tmdbId", id).get().await()
+                val hit = qs.documents.firstOrNull { (it.getString("link") ?: "").startsWith("http") }
+                if (hit != null) {
+                    prepLink = hit.getString("link").orEmpty()
+                    prepQ = hit.getString("linkQ").orEmpty()
+                    if (src.isBlank()) src = prepLink
+                    info = "لينك التهيئة جاهز" + (if (prepQ.isNotBlank()) " ($prepQ)" else "") + " — المهمة هتبدأ بيه على طول"
+                }
+            } catch (_: Throwable) {}
+        }
+    }
 
     Box2 {
         Text("إضافة تلقائية", fontWeight = FontWeight.Bold, fontSize = 16.sp)
@@ -503,7 +522,7 @@ fun AutoAddCard() {
                 var n = first.toIntOrNull() ?: 1
                 for (u in urls) items.add(PItem(VidLink.mkId(), s, n++, "", u))
             } else {
-                val u = VidLink.pickUrl(src)
+                val u = VidLink.pickUrl(src).ifBlank { prepLink }
                 if (u.isBlank()) { ctx.toast("الصق رابط صحيح"); return@BrandButton }
                 items.add(PItem(VidLink.mkId(), 1, 1, "", u))
             }
