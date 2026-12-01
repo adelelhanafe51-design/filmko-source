@@ -21,7 +21,10 @@ object DeviceHunt {
     data class Link(val u: String, val q: Int, val s: Int, val e: Int)
 
     /** حالة المهمة الواحدة: مصدر الصفحات + اللوج. مش حالة عامة، عشان مهمتين ما يتلخبطوش. */
-    class Ctx(val render: (suspend (String) -> Rendered)?, val log: MutableList<String>, val gate: (suspend (String) -> List<String>)? = null,
+    /** نتيجة مسار البوابة: اللينكات المباشرة (لو ظهرت) + آخر صفحة بوابة اتقرت (HTML والرابط) */
+    class GateResult(val links: List<String>, val html: String = "", val url: String = "")
+
+    class Ctx(val render: (suspend (String) -> Rendered)?, val log: MutableList<String>, val gate: (suspend (String) -> GateResult)? = null,
               val onPage: ((String, String, String) -> Unit)? = null,
               val click: (suspend (String) -> Rendered)? = null) {
         @Volatile var note: String = ""
@@ -54,6 +57,16 @@ object DeviceHunt {
     private val INPRX by lazy { Regex("""<input[^>]+name=["'](q|s|search|query|keyword|keys)["']""", RegexOption.IGNORE_CASE) }
     // رابط البوابة اللي على صفحة العنوان: loadon/?link=<base64> وبيفك لرابط /watching/
     private val LOADONRX by lazy { Regex("""freex2line\.online/loadon/\?link=([^"'<>\s&]+)""", RegexOption.IGNORE_CASE) }
+    // مدخل سيرفر jetload: jetload.top/Jetloadon4/?link=<base64> — الباراميتر بيفك لرابط mp4 مباشر على CDN
+    private val JETRX by lazy { Regex("""https?://[A-Za-z0-9.-]*jetload\.[a-z]{2,6}/[^\s"'<>]*?[?&]link=([A-Za-z0-9_\-=%]+)""", RegexOption.IGNORE_CASE) }
+    private val JETANY by lazy { Regex("""https?://[A-Za-z0-9.-]*jetload\.[a-z]{2,6}/[^\s"'<>\\]+""", RegexOption.IGNORE_CASE) }
+    // سيرفر vk: vk.com/video… أو vk.ru/doc… (زي اللي بيطلع من الجهاز)
+    private val VKRX by lazy { Regex("""https?://(?:vk\.(?:com|ru)|vkvideo\.ru)/(?:video|doc)[^\s"'<>\\]*""", RegexOption.IGNORE_CASE) }
+    // صفحة تالية محتملة على نفس الموقع (هدف زرار التحميل المخفي أو رابط مشاهدة)
+    private val HOPRX by lazy { Regex("""https?://[A-Za-z0-9.-]*cimanow[A-Za-z0-9.-]*/[^\s"'<>\\]*""", RegexOption.IGNORE_CASE) }
+    private const val MIN_BYTES = 5_000_000L
+    private const val MIN_MS = 60_000L
+    private const val UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
     private val ABSURLRX by lazy { Regex("""https?://[^\s"'<>\\]+""", RegexOption.IGNORE_CASE) }
     private val SIGNRX by lazy { Regex("""/(signin|sign-in|login|log-in|auth)(/|[?#]|$)""", RegexOption.IGNORE_CASE) }
 
@@ -193,6 +206,98 @@ object DeviceHunt {
         val x = URL(u)
         (x.path.isNullOrBlank() || x.path == "/") && x.query.isNullOrBlank()
     } catch (_: Exception) { true }
+
+    /** سيرفرات الصفحة بترتيبها: لينك + وسم السيرفر. jetload بيفك base64 لرابط mp4 مباشر لو ينفع */
+    private fun serversOf(html: String): List<Pair<String, String>> {
+        val seen = mutableSetOf<String>()
+        val out = mutableListOf<Pair<String, String>>()
+        fun add(u0: String, srv: String) {
+            val u = u0.trim().replace("&amp;", "&").trimEnd('.', ',', ')', ']')
+            if (u.length < 12 || !u.startsWith("http")) return
+            if (seen.add(u)) out.add(u to srv)
+        }
+        for (m in JETRX.findAll(html)) {
+            val raw = m.groupValues[1].replace("&amp;", "&")
+            val dec = try { URLDecoder.decode(raw, "UTF-8") } catch (_: Throwable) { raw }
+            val direct = b64http(dec).ifBlank { b64http(raw) }
+            if (direct.isNotBlank() && VIDRX.containsMatchIn(direct)) add(direct, "jetload") else add(m.value, "jetload")
+        }
+        for (m in JETANY.findAll(html)) add(m.value, "jetload")
+        for (m in VKRX.findAll(html)) add(m.value, "vk")
+        for (u in revaLinks(html)) add(u, "reva")
+        for (m in VIDRX.findAll(html)) add(m.value, "direct")
+        return out
+    }
+
+    /** تحقق الجهاز قبل قبول أي لينك: الحجم من Content-Range/Length والمدة من الميديا نفسها. بيرجّع سبب الرفض أو null */
+    private fun probeDevice(u: String): String? {
+        var size = 0L
+        try {
+            val c = URL(u).openConnection() as HttpURLConnection
+            c.connectTimeout = 10_000
+            c.readTimeout = 15_000
+            c.instanceFollowRedirects = true
+            c.setRequestProperty("User-Agent", UA)
+            c.setRequestProperty("Range", "bytes=0-1")
+            val code = c.responseCode
+            if (code !in 200..299 && code != 206) { c.disconnect(); return "رد $code" }
+            val cr = c.getHeaderField("Content-Range")
+            val cl = c.getHeaderField("Content-Length")
+            size = when {
+                cr != null && cr.contains("/") -> cr.substringAfter("/").trim().toLongOrNull() ?: 0L
+                cl != null -> cl.toLongOrNull() ?: 0L
+                else -> 0L
+            }
+            c.disconnect()
+        } catch (t: Throwable) { return "شبكة: ${t.message?.take(40)}" }
+        if (size <= 0) return "الحجم مش معروف"
+        if (size < MIN_BYTES) return "الحجم صغير ($size بايت)"
+        var dur = 0L
+        try {
+            val mmr = android.media.MediaMetadataRetriever()
+            try {
+                mmr.setDataSource(u, emptyMap<String, String>())
+                dur = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            } finally { try { mmr.release() } catch (_: Throwable) {} }
+        } catch (_: Throwable) {}
+        if (dur <= 0) return "المدة مش مقروءة"
+        if (dur < MIN_MS) return "المدة قصيرة (${dur / 1000}ث)"
+        return null
+    }
+
+    /** سلسلة السيرفرات على الجهاز: jetload ثم vk ثم reva ثم mp4 مباشر — أول واحد بيعدّي تحقق الحجم والمدة */
+    private suspend fun chainFrom(html: String, pageUrl: String, c: Ctx): List<Link> {
+        var cands = serversOf(html)
+        if (cands.isEmpty()) {
+            c.log.add("مفيش سيرفر على ${pageUrl.take(60)} — بدوّر على الصفحة اللي بعدها")
+            for (m in HOPRX.findAll(html).take(2)) {
+                val hop = m.value.replace("&amp;", "&")
+                if (hop.trimEnd('/') == pageUrl.trimEnd('/')) continue
+                val hp = get(hop, 1, c) ?: continue
+                if (hp.challenged || hp.html.isBlank()) continue
+                cands = serversOf(hp.html)
+                if (cands.isNotEmpty()) { c.log.add("سيرفرات من ${hop.take(70)} (${hp.html.length} حرف)"); break }
+            }
+        }
+        if (cands.isEmpty()) return emptyList()
+        c.log.add("سلسلة السيرفرات: " + cands.joinToString(" ") { it.second })
+        for ((u, srv) in cands.sortedBy { srvRank(it.first) }) {
+            var direct = u
+            if (!VIDRX.containsMatchIn(direct)) {
+                // مدخل سيرفر (jetload/vk): بنفتحه على الجهاز ونستخرج منه الـmp4
+                val pg = get(u, 1, c)
+                val h2 = pg?.html.orEmpty()
+                val inner = VIDRX.find(h2)?.value ?: serversOf(h2).firstOrNull { VIDRX.containsMatchIn(it.first) }?.first ?: ""
+                if (inner.isBlank()) { c.log.add("سيرفر $srv: مفيش mp4 جوه ${u.take(60)}"); continue }
+                direct = inner
+            }
+            val why = probeDevice(direct)
+            if (why != null) { c.log.add("سيرفر $srv مرفوض: $why — ${direct.take(70)}"); continue }
+            c.log.add("سيرفر $srv عدّى تحقق الجهاز: ${direct.take(90)}")
+            return listOf(Link(direct, qualityOf(direct), 0, 0))
+        }
+        return emptyList()
+    }
 
     /** بيفتح نتيجة البحث بالضغط عليها جوه الجلسة، وبيرجّع الصفحة اللي الصفحة استقرت عليها فعلاً */
     private suspend fun clickResult(href: String, c: Ctx): Page? {
@@ -489,12 +594,18 @@ object DeviceHunt {
                 if (gurl != page.url) c.log.add("رابط البوابة من loadon: " + gurl.take(90))
                 delay(900)   // وقفة قبل البوابة
                 c.log.add("بمشي مسار البوابة على ${gurl.take(60)}")
-                val extra = try { g(gurl) } catch (t: Throwable) { c.log.add("البوابة فشلت: ${t.message?.take(50)}"); emptyList() }
+                val gr = try { g(gurl) } catch (t: Throwable) { c.log.add("البوابة فشلت: ${t.message?.take(50)}"); GateResult(emptyList()) }
+                val extra = gr.links
                 if (extra.isNotEmpty()) {
                     for (u in extra) if (found.none { it.u == u }) found.add(Link(u, qualityOf(u), 0, 0))
                     c.log.add("البوابة رجّعت ${extra.size} رابط مباشر")
                     break
-                } else c.log.add("البوابة ملقيتش لينك مباشر")
+                }
+                c.log.add("البوابة ملقيتش لينك مباشر — بمشي سلسلة السيرفرات على الجهاز")
+                // سلسلة السيرفرات: jetload ← vk ← reva ← mp4 مباشر، كلها من الجهاز، وتحقق حجم+مدة قبل القبول
+                val chain = try { chainFrom(gr.html.ifBlank { page.html }, gr.url.ifBlank { gurl }, c) } catch (t: Throwable) { c.log.add("السلسلة فشلت: ${t.message?.take(50)}"); emptyList() }
+                if (chain.isNotEmpty()) { found += chain; break }
+                c.log.add("السلسلة ما لقيتش سيرفر بيعدّي التحقق")
             }
         }
         if (found.isEmpty()) found += feedFallback(site, pairs.first().first, c)
@@ -529,7 +640,7 @@ object DeviceHunt {
     /** يدور في مواقع قايمة التهيئة بس ويدمج النتايج — أعلى جودة تكسب. مفيش أي بحث ويب خارجي: لو المواقع مرجّعتش حاجة بنقول كده صريح. */
     suspend fun hunt(names: List<String>, kind: String, sites: List<Pair<String, String>>, log: MutableList<String>,
                     render: (suspend (String) -> Rendered)? = null,
-                    gate: (suspend (String) -> List<String>)? = null,
+                    gate: (suspend (String) -> GateResult)? = null,
                     onPage: ((String, String, String) -> Unit)? = null,
                     click: (suspend (String) -> Rendered)? = null): List<Link> =
         withContext(Dispatchers.IO) {

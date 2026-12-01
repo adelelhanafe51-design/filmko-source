@@ -384,7 +384,7 @@ fun PrepPanel() {
                                         gateUrl = ses.gateUrl.orEmpty()
                                         log.add("صفحة البوابة اتحفظت: " + gateDbg.length + " حرف على " + gateUrl.take(80))
                                     }
-                                    g.links
+                                    DeviceHunt.GateResult(g.links, ses.gateHtml.orEmpty(), ses.gateUrl.orEmpty())
                                 }, onPage = { kind2, pu2, ph2 ->
                                     if (kind2 == "title") {
                                         if (dbg.isEmpty()) dbg = DeviceHunt.capHtml(ph2)
