@@ -195,13 +195,16 @@ fun PrepPanel() {
                         }
                         if (out.isEmpty()) msg = "مش لاقي الاسم ده — جرب تكتبه بطريقة تانية"
                         else matches = out.take(6).map { hit ->
-                            val t = hit.optString(if (kind == "series") "name" else "title").ifBlank {
-                                hit.optString(if (kind == "series") "original_name" else "original_title")
-                            }
+                            // القاعدة الثابتة: الأجنبي يفضل باسمه الأصلي/الإنجليزي، العربي بالعربي
+                            val loc = hit.optString(if (kind == "series") "name" else "title")
+                            val orig = hit.optString(if (kind == "series") "original_name" else "original_title")
+                            val isAr = hit.optString("original_language") == "ar"
+                            val t = if (isAr) loc.ifBlank { orig } else orig.ifBlank { loc }
                             val pp = hit.optString("poster_path")
                             mapOf(
                                 "name" to name.trim(), "title" to t, "tmdbId" to hit.optInt("id"),
                                 "otitle" to hit.optString(if (kind == "series") "original_name" else "original_title"),
+                                "atitle" to loc,
                                 "kind" to kind, "type" to if (kind == "series") "series" else "movie",
                                 "year" to hit.optString(if (kind == "series") "first_air_date" else "release_date").take(4),
                                 "poster" to (if (pp.isBlank() || pp == "null") "" else "https://image.tmdb.org/t/p/w500$pp"),
@@ -264,6 +267,7 @@ fun PrepPanel() {
                                 (pc["name"] as? String).orEmpty(),
                                 (pc["title"] as? String).orEmpty(),
                                 (pc["otitle"] as? String).orEmpty(),
+                                (pc["atitle"] as? String).orEmpty(),
                             ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
                             val found = withTimeoutOrNull(150_000) {
                                 DeviceHunt.hunt(names, (pc["kind"] as? String).orEmpty(), enabled, log)
