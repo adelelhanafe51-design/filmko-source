@@ -19,6 +19,11 @@ import java.net.URLEncoder
 object DeviceHunt {
     data class Link(val u: String, val q: Int, val s: Int, val e: Int)
 
+    /** حالة المهمة الواحدة: مصدر الصفحات + اللوج. مش حالة عامة، عشان مهمتين ما يتلخبطوش. */
+    class Ctx(val render: (suspend (String) -> Rendered)?, val log: MutableList<String>) {
+        @Volatile var note: String = ""
+    }
+
     private val VIDRX by lazy { Regex("""https?://[^\s"'<>]+?\.(?:mp4)(?:\?[^\s"'<>]*)?""", RegexOption.IGNORE_CASE) }
     // نمط لينك التحميل اللي اتلقى بإيد المستخدم: .../uploads/...mp4?dl=1 على نطاق cimanowtv، حتى لو الصفحة كاتباه بشرطات مهروبة أو من غير بروتوكول
     private val REVARX by lazy { Regex("""(?:https?:)?//[A-Za-z0-9.-]*cimanowtv\.com/uploads/[^\s"'<>\\]+?\.mp4(?:\?[^\s"'<>\\]*)?""", RegexOption.IGNORE_CASE) }
@@ -42,6 +47,9 @@ object DeviceHunt {
     private val JSLOC by lazy { Regex("""(?:window\.)?location(?:\.href)?\s*=\s*["']([^"']+)["']""") }
     private val CONTLBL by lazy { Regex("(متابعة|استمرار|استمر|اضغط هنا|تخطي|تجاوز|اضغط للمشاهده|اضغط للمشاهدة|continue|click here|skip|proceed|go to)", RegexOption.IGNORE_CASE) }
     private val CHALLENGE = listOf("just a moment", "cf-chl", "cf-turnstile", "challenge-platform", "attention required", "verify you are human")
+    private val FORMRX by lazy { Regex("""<form[^>]+action=["']([^"']+)["']""", RegexOption.IGNORE_CASE) }
+    private val INPRX by lazy { Regex("""<input[^>]+name=["'](q|s|search|query|keyword|keys)["']""", RegexOption.IGNORE_CASE) }
+    private val SIGNRX by lazy { Regex("""/(signin|sign-in|login|log-in|auth)(/|[?#]|$)""", RegexOption.IGNORE_CASE) }
 
     private fun norm(s: String): String {
         var t = HARAKAT.replace(s, "")
@@ -73,11 +81,7 @@ object DeviceHunt {
     /** نتيجة جلسة الجهاز: HTML + حالة الحماية + الرابط النهائي اللي الصفحة استقرت عليه */
     class Rendered(val html: String?, val challenged: Boolean, val captcha: Boolean, val finalUrl: String?)
 
-    /** جلسة الجهاز (WebView واحد لكل مهمة). لو موجودة، كل الجلب بيمشي عليها. */
-    @Volatile var renderer: (suspend (String) -> Rendered)? = null
 
-    /** ملاحظة آخر مهمة: needs-session لو الصفحة المطلوبة رجّعت الرئيسية */
-    @Volatile var lastNote: String = ""
 
     private class Page(val url: String, val html: String, val challenged: Boolean)
 
@@ -101,14 +105,15 @@ object DeviceHunt {
         return null
     }
 
-    private suspend fun get(u: String, tries: Int = 2): Page? {
-        var page = fetchOnce(u, tries) ?: return null
+    private suspend fun get(u: String, tries: Int = 2, c: Ctx): Page? {
+        var page = fetchOnce(u, tries, c) ?: return null
         val seen = mutableSetOf(page.url)
         var hops = 0
         while (hops < 4 && !page.challenged) {
             val next = hopTarget(page) ?: break
             if (!seen.add(next)) break
-            val np = fetchOnce(next, 1) ?: break
+            if (SIGNRX.containsMatchIn(next)) { c.log.add("اتخطّى هوب لتسجيل الدخول: ${next.take(60)}"); break }
+            val np = fetchOnce(next, 1, c) ?: break
             page = np
             hops++
         }
@@ -125,8 +130,8 @@ object DeviceHunt {
         (x.path.isNullOrBlank() || x.path == "/") && x.query.isNullOrBlank()
     } catch (_: Exception) { true }
 
-    private suspend fun fetchOnce(u: String, tries: Int = 2): Page? {
-        val rr = renderer
+    private suspend fun fetchOnce(u: String, tries: Int = 2, c: Ctx): Page? {
+        val rr = c.render
         if (rr != null) {
             val o = try { rr(u) } catch (_: Throwable) { null }
             val html = o?.html
@@ -138,7 +143,7 @@ object DeviceHunt {
             if (o != null && (o.challenged || o.captcha)) return Page(o.finalUrl ?: u, "", true)
             // جلسة الجهاز هي المسار الوحيد على cimanow: مفيش رجوع لطلب شبكة من غير جلسة
             if (isCimanow(u)) {
-                lastNote = "جلسة الجهاز رجّعت صفحة فاضية على ${u.take(70)} — مفيش رجوع لطلب شبكة"
+                c.note = "جلسة الجهاز رجّعت صفحة فاضية على ${u.take(70)} — مفيش رجوع لطلب شبكة"
                 return null
             }
         }
@@ -164,6 +169,26 @@ object DeviceHunt {
             } catch (_: Exception) {}
         }
         return null
+    }
+
+    /** صيغ البحث: فورم الموقع نفسه الأول، وبعدها الصيغ الاحتياطية */
+    private suspend fun searchUrlsLive(base: String, pat: String, q: String, c: Ctx): List<String> {
+        val out = mutableListOf<String>()
+        try {
+            val home = get(base.trimEnd('/') + "/", 1, c)
+            val action = home?.let { FORMRX.find(it.html)?.groupValues?.get(1) }?.trim().orEmpty()
+            val fname = home?.let { INPRX.find(it.html)?.groupValues?.get(1) }?.trim().orEmpty()
+            if (action.isNotBlank() && fname.isNotBlank()) {
+                val a = resolveHop(base, action) ?: action
+                if (a.startsWith("http")) {
+                    val eq = URLEncoder.encode(q, "UTF-8")
+                    out.add(if (a.contains("?")) "$a&$fname=$eq" else "$a?$fname=$eq")
+                    c.log.add("بحث بفورم الموقع: ${a.take(60)} ($fname)")
+                }
+            }
+        } catch (_: Throwable) {}
+        out.addAll(searchUrls(base, pat, q))
+        return out.distinct()
     }
 
     private fun searchUrls(base: String, pat: String, q: String): List<String> {
@@ -197,10 +222,10 @@ object DeviceHunt {
     }
 
     /** احتياطي: لو صفحة البحث ما رجعتش روابط بوست مفيدة، نقرا /feed/ و sitemap.xml ونفتح البوست المطابق زي العادي. */
-    private suspend fun feedFallback(site: String, name: String, log: MutableList<String>): List<Link> {
+    private suspend fun feedFallback(site: String, name: String, c: Ctx): List<Link> {
         val b = site.trimEnd('/')
         val cands = mutableListOf<Pair<String, String>>()
-        val feed = get("$b/feed/", 1)
+        val feed = get("$b/feed/", 1, c)
         if (feed != null && !feed.challenged) {
             for (im in ITEMRX.findAll(feed.html)) {
                 val body = im.groupValues[1]
@@ -209,12 +234,12 @@ object DeviceHunt {
                 if (l.isNotBlank()) cands.add(l to t)
             }
         }
-        val sm = get("$b/sitemap.xml", 1)
+        val sm = get("$b/sitemap.xml", 1, c)
         if (sm != null && !sm.challenged) {
             val locs = LOCRX.findAll(sm.html).map { it.groupValues[1] }.toList()
             for (l in locs) if (!l.endsWith(".xml", true)) cands.add(l to "")
             for (sub in locs.filter { it.endsWith(".xml", true) }.take(3)) {
-                val sp = get(sub, 1) ?: continue
+                val sp = get(sub, 1, c) ?: continue
                 if (sp.challenged) continue
                 for (m in LOCRX.findAll(sp.html)) { val l = m.groupValues[1]; if (!l.endsWith(".xml", true)) cands.add(l to "") }
             }
@@ -222,17 +247,17 @@ object DeviceHunt {
         val hits = cands.filter { (h, l) -> isMatch(l, h, name) }.distinctBy { it.first }.take(3)
         val out = mutableListOf<Link>()
         for ((h, _) in hits) {
-            val pg = get(h, 1) ?: continue
+            val pg = get(h, 1, c) ?: continue
             if (pg.challenged) continue
-            extractFrom(pg.url, pg.html, 0, 0, out)
+            extractFrom(pg.url, pg.html, 0, 0, out, c)
             if (out.isNotEmpty()) break
         }
-        log.add("feed/sitemap: ${cands.size} رابط، ${hits.size} مطابق، ${out.size} لينك")
+        c.log.add("feed/sitemap: ${cands.size} رابط، ${hits.size} مطابق، ${out.size} لينك")
         return out
     }
 
     // استخراج الفيديوهات من صفحة: كل روابط الحلقات/المواسم من غير أي سقف، ولو لقى صفحة فهرس موسم بينزل فيها مستوى كمان
-    private suspend fun extractFrom(pageUrl: String, html: String, depth: Int, sHint: Int, found: MutableList<Link>) {
+    private suspend fun extractFrom(pageUrl: String, html: String, depth: Int, sHint: Int, found: MutableList<Link>, c: Ctx) {
         for (v in VIDRX.findAll(html)) found.add(Link(v.value, qualityOf(v.value), sHint, 0))
         for (u in revaLinks(html)) if (found.none { it.u == u }) found.add(Link(u, qualityOf(u), sHint, 0))
         if (depth >= 2) return
@@ -242,7 +267,7 @@ object DeviceHunt {
         for (chunk in subs.chunked(8)) {
             val pages = coroutineScope {
                 chunk.map { (h, _) ->
-                    async(Dispatchers.IO) { get(h, tries = 1)?.takeUnless { it.challenged }?.html ?: "" }
+                    async(Dispatchers.IO) { get(h, tries = 1, c)?.takeUnless { it.challenged }?.html ?: "" }
                 }.awaitAll()
             }
             for (i in pages.indices) {
@@ -254,46 +279,46 @@ object DeviceHunt {
                 val before = found.size
                 for (v in VIDRX.findAll(h2)) found.add(Link(v.value, qualityOf(v.value), sNo, eNo))
                 for (u in revaLinks(h2)) if (found.none { it.u == u }) found.add(Link(u, qualityOf(u), sNo, eNo))
-                if (found.size == before) extractFrom(chunk[i].first, h2, depth + 1, sNo, found)
+                if (found.size == before) extractFrom(chunk[i].first, h2, depth + 1, sNo, found, c)
             }
         }
     }
 
-    private suspend fun huntSite(site: String, pat: String, names: List<String>, log: MutableList<String>): List<Link> {
+    private suspend fun huntSite(site: String, pat: String, names: List<String>, c: Ctx): List<Link> {
         for (nm in names) {
-            val r = huntSiteAs(site, pat, nm, log)
+            val r = huntSiteAs(site, pat, nm, c)
             if (r.isNotEmpty()) return r
         }
         return emptyList()
     }
 
-    private suspend fun huntSiteAs(site: String, pat: String, name: String, log: MutableList<String>): List<Link> {
+    private suspend fun huntSiteAs(site: String, pat: String, name: String, c: Ctx): List<Link> {
         val found = mutableListOf<Link>()
-        for (su in searchUrls(site, pat, name)) {
-            val p = get(su)
-            if (p == null) { log.add("search fail $su"); continue }
-            if (p.challenged) { log.add("تحدي حماية على $site — اتخطّى"); return emptyList() }
+        for (su in searchUrlsLive(site, pat, name, c)) {
+            val p = get(su, 2, c)
+            if (p == null) { c.log.add("search fail $su"); continue }
+            if (p.challenged) { c.log.add("تحدي حماية على $site — اتخطّى"); return emptyList() }
             if (!isRootUrl(su) && isRootUrl(p.url)) {
-                log.add("الصفحة المطلوبة ${su.take(70)} رجّعت الرئيسية ${p.url.take(70)} — الجلسة مش مكمّلة")
-                lastNote = "needs-session"
-                return emptyList()
+                c.log.add("الصفحة المطلوبة ${su.take(70)} رجّعت الرئيسية ${p.url.take(70)} — الجلسة مش مكمّلة")
+                c.note = "needs-session"
+                continue
             }
             val cands = anchors(p.url, p.html).filter { (h, l) -> isMatch(l, h, name) }
-            if (cands.isEmpty()) { log.add("no match on $su"); continue }
+            if (cands.isEmpty()) { c.log.add("no match on $su"); continue }
             val want = cands[0].first
-            val page = get(want, tries = 1)
-            if (page == null) { log.add("title page fail $site"); continue }
-            if (page.challenged) { log.add("صفحة العنوان محمية على $site"); return emptyList() }
+            val page = get(want, tries = 1, c)
+            if (page == null) { c.log.add("title page fail $site"); continue }
+            if (page.challenged) { c.log.add("صفحة العنوان محمية على $site"); return emptyList() }
             if (!isRootUrl(want) && isRootUrl(page.url)) {
-                log.add("صفحة الفيلم ${want.take(70)} رجّعت الرئيسية ${page.url.take(70)} — الجلسة مش مكمّلة")
-                lastNote = "needs-session"
-                return emptyList()
+                c.log.add("صفحة الفيلم ${want.take(70)} رجّعت الرئيسية ${page.url.take(70)} — الجلسة مش مكمّلة")
+                c.note = "needs-session"
+                break
             }
-            extractFrom(page.url, page.html, 0, 0, found)
-            if (found.isNotEmpty()) { log.add("site $site: ${found.size} links"); break }
-            log.add("صفحة العنوان ${page.url.take(70)} (${page.html.length} حرف): مفيش لينكات اتستخرجت منها")
+            extractFrom(page.url, page.html, 0, 0, found, c)
+            if (found.isNotEmpty()) { c.log.add("site $site: ${found.size} links"); break }
+            c.log.add("صفحة العنوان ${page.url.take(70)} (${page.html.length} حرف): مفيش لينكات اتستخرجت منها")
         }
-        if (found.isEmpty()) found += feedFallback(site, name, log)
+        if (found.isEmpty()) found += feedFallback(site, name, c)
         val seen = mutableSetOf<String>(); val out = mutableListOf<Link>()
         for (f in found.sortedByDescending { it.q }) if (seen.add(f.u)) out.add(f)
         return out
@@ -323,13 +348,14 @@ object DeviceHunt {
     }
 
     /** يدور في مواقع قايمة التهيئة بس ويدمج النتايج — أعلى جودة تكسب. مفيش أي بحث ويب خارجي: لو المواقع مرجّعتش حاجة بنقول كده صريح. */
-    suspend fun hunt(names: List<String>, kind: String, sites: List<Pair<String, String>>, log: MutableList<String>): List<Link> =
+    suspend fun hunt(names: List<String>, kind: String, sites: List<Pair<String, String>>, log: MutableList<String>,
+                    render: (suspend (String) -> Rendered)? = null): List<Link> =
         withContext(Dispatchers.IO) {
-            lastNote = ""
+            val c = Ctx(render, log)
             val all = mutableListOf<Link>()
             for ((u, pat) in sites) {
                 if (u.isBlank()) continue
-                all += huntSite(u, pat, names, log)
+                all += huntSite(u, pat, names, c)
             }
             val seen = mutableSetOf<String>(); val merged = mutableListOf<Link>()
             for (f in all.sortedByDescending { it.q }) if (seen.add(f.u)) merged.add(f)
