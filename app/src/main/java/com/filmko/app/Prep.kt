@@ -3,6 +3,7 @@ package com.filmko.app
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -625,29 +627,33 @@ fun PrepPanel() {
         // تلقائي تمامًا: لو فيه نتيجة واحدة واضحة، المهمة بتبدأ لوحدها من غير أي ضغطة
         androidx.compose.runtime.LaunchedEffect(matches) {
             if (matches.isEmpty()) return@LaunchedEffect
-            val q0 = name.trim().lowercase()
-            val best = matches.firstOrNull { m ->
-                listOf("title", "otitle", "atitle").any { k ->
-                    val v = (m[k] as? String).orEmpty().lowercase()
-                    v.isNotBlank() && (v == q0 || v.contains(q0) || q0.contains(v))
-                }
-            } ?: matches.firstOrNull().takeIf { matches.size == 1 }
+            // نتيجتين أو أكتر = كروت يختار منها بنفسه. نتيجة واحدة بس = تبدأ لوحدها
+            val best = matches.firstOrNull().takeIf { matches.size == 1 }
             if (best != null) { matches = emptyList(); startPrep(best) }
         }
 
         if (matches.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("اختار العنوان الصح:", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = C.Soft)
-                matches.forEach { m ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.Card2).clickable { matches = emptyList(); startPrep(m) }.padding(8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val pu = (m["poster"] as? String).orEmpty()
-                        if (pu.isNotBlank()) AsyncImage(model = pu, contentDescription = null, contentScale = ContentScale.Crop,
-                            modifier = Modifier.width(46.dp).height(69.dp).clip(RoundedCornerShape(8.dp)).background(C.Card))
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(((m["title"] as? String).orEmpty() + " " + (m["year"] as? String).orEmpty()).trim(), fontSize = 13.sp, color = C.Soft, fontWeight = FontWeight.SemiBold)
-                            Text(if (m["type"] == "series") "مسلسل" else "فيلم", fontSize = 11.sp, color = C.Muted)
+                Text("اختار من الكروت:", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = C.Soft)
+                matches.chunked(2).forEach { pair ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pair.forEach { m ->
+                            val pu = (m["poster"] as? String).orEmpty()
+                            val tt = (m["title"] as? String).orEmpty().ifBlank { (m["name"] as? String).orEmpty() }
+                            val yr = (m["year"] as? String).orEmpty()
+                            val kindAr = if (m["type"] == "series") "مسلسل" else "فيلم"
+                            Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(C.Card2)
+                                .clickable { matches = emptyList(); startPrep(m) }.padding(6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(8.dp)).background(C.Card), contentAlignment = Alignment.Center) {
+                                    if (pu.isNotBlank()) AsyncImage(model = pu, contentDescription = tt, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                    else Text(tt.trim().take(1).ifBlank { "؟" }, fontSize = 40.sp, fontWeight = FontWeight.Bold, color = C.Muted)
+                                }
+                                Text(tt, fontSize = 12.sp, color = C.Soft, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(listOf(yr, kindAr).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 11.sp, color = C.Muted)
+                            }
                         }
+                        if (pair.size == 1) Box(Modifier.weight(1f))
                     }
                 }
             }
