@@ -147,6 +147,18 @@ class WebSession(ctx: Context) {
 
     suspend fun close() { withContext(Dispatchers.Main) { closeLocked() } }
 
+    /**
+     * جلسة جديدة لكل حلقة/مهمة: بنقفل الـWebView وبنمسح كل كوكيز المتصفح ومساحة التخزين
+     * قبل ما الصفحة تفتح، فالتوكن اللي الموقع بيديه بيتولد للحلقة دي بس، والانتظار بتاعها هي.
+     * الكاش مش بنمسحه: مش محتاجينه وبيبطّأ.
+     */
+    suspend fun freshSession() = withContext(Dispatchers.Main) {
+        closeLocked()
+        try { android.webkit.CookieManager.getInstance().removeAllCookies(null) } catch (_: Throwable) {}
+        try { android.webkit.CookieManager.getInstance().flush() } catch (_: Throwable) {}
+        try { android.webkit.WebStorage.getInstance().deleteAllData() } catch (_: Throwable) {}
+    }
+
     private fun make(): WebView? {
         val w = try { WebView(app) } catch (_: Throwable) { return null }
         try {

@@ -354,8 +354,11 @@ fun PrepPanel() {
                                     } catch (_: Throwable) {}
                                 }
                                 try {
+                                    // جلسة جديدة لكل مهمة (كل حلقة على حدة): الكوكيز والتخزين بيتمسحوا قبل الفتح،
+                                    // فالتوكن والانتظار بتوع الحلقة دي بس — مش مشتركين مع حلقة تانية
+                                    try { ses.freshSession() } catch (_: Throwable) {}
                                     ses.open()
-                                    log.add("جلسة واحدة ${ses.id} — من أول البحث لآخر صفحة")
+                                    log.add("جلسة جديدة ${ses.id} للحلقة «" + (pc["name"] as? String).orEmpty().take(40) + "»: كوكيز وتخزين المتصفح ممسوحين — التوكن والانتظار للحلقة دي بس")
                                     withTimeoutOrNull(600_000) {
                                         val renderOne: suspend (String, Boolean) -> DeviceHunt.Rendered = { url, pressIt ->
                                             val r = if (pressIt) ses.renderClick(url) else ses.render(url)
