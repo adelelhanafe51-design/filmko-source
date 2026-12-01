@@ -268,8 +268,8 @@ fun PrepPanel() {
                             DeviceHunt.hunt(names, (pc["kind"] as? String).orEmpty(), enabled, log)
                         }
                         // موقع رد بتحدي؟ يتسجّل needsBrowser والدورة تكمل أوتوماتيك من غير أي عنصر واجهة
-                        val chSite = log.firstOrNull { it.startsWith("تحدي حماية على ") }
-                            ?.removePrefix("تحدي حماية على ")?.trim()?.substringBefore(' ')
+                        val chSite = log.firstOrNull { it.contains("تحدي حماية على ") }
+                            ?.substringAfter("تحدي حماية على ")?.trim()?.substringBefore(' ')
                         if (!found.isNullOrEmpty()) {
                             // التحقق على الجهاز نفسه: التوكنات الموقّعة مربوطة بآي بي الجهاز، ففحص السيرفر بيرفضها غلط
                             val verified = DeviceHunt.verifyOnDevice(found, log)

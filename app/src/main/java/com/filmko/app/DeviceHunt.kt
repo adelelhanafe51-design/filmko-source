@@ -207,6 +207,7 @@ object DeviceHunt {
             if (page.challenged) { log.add("صفحة العنوان محمية على $site"); return emptyList() }
             extractFrom(page.url, page.html, 0, 0, found)
             if (found.isNotEmpty()) { log.add("site $site: ${found.size} links"); break }
+            log.add("صفحة العنوان ${page.url.take(70)} (${page.html.length} حرف): مفيش لينكات اتستخرجت منها")
         }
         val seen = mutableSetOf<String>(); val out = mutableListOf<Link>()
         for (f in found.sortedByDescending { it.q }) if (seen.add(f.u)) out.add(f)
