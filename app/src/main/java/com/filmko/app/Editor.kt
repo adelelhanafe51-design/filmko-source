@@ -222,9 +222,17 @@ fun EditorScreen(id: String?, nav: Nav) {
                                 val d = JSONObject(
                     httpGet("https://api.themoviedb.org/3/$kind/${o.getInt("id")}?api_key=$key&language=ar&append_to_response=credits")
                 )
-                // الاسم المعروض: الأصلي دايمًا — ممنوع الترجمة الحرفية
-                var nm = d.optString(if (tv) "original_name" else "original_title").ifBlank { d.optString(if (tv) "name" else "title") }
+                // الاسم المعروض: الأصلي دايمًا — ولو عربي متسوّق بالإنجليزي (المعرب ترجمة) يعرض الإنجليزي
+                val oT = d.optString(if (tv) "original_name" else "original_title")
+                val lT = d.optString(if (tv) "name" else "title")
+                var nm = oT.ifBlank { lT }
                 var pp = d.optString("poster_path")
+                if (d.optString("original_language") == "ar" && oT.isNotBlank() && lT.isNotBlank() && oT != lT) {
+                    try {
+                        val en = JSONObject(httpGet("https://api.themoviedb.org/3/$kind/${o.getInt("id")}?api_key=$key&language=en-US"))
+                        en.optString(if (tv) "name" else "title").takeIf { it.isNotBlank() }?.let { nm = it }
+                    } catch (e: Exception) { }
+                }
                 if (d.optString("original_language") != "ar") {
                     try {
                         val en = JSONObject(httpGet("https://api.themoviedb.org/3/$kind/${o.getInt("id")}?api_key=$key&language=en-US"))

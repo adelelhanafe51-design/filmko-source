@@ -253,8 +253,13 @@ object Tmdb {
         val out = ArrayList<Hit>()
         for (i in 0 until minOf(arr.length(), 8)) {
             var o = arr.optJSONObject(i) ?: continue
+            val arO = o
             if (o.s("original_language") != "ar") enById[o.optLong("id")]?.let { o = it }
-            val title = o.s(if (kind == "tv") "original_name" else "original_title").ifBlank { o.s(if (kind == "tv") "name" else "title") }
+            val origT = o.s(if (kind == "tv") "original_name" else "original_title")
+            val locT = arO.s(if (kind == "tv") "name" else "title")
+            val enT = enById[o.optLong("id")]?.s(if (kind == "tv") "name" else "title").orEmpty()
+            // عربي متسوّق باسم إنجليزي: المعرب ترجمة (مش الاسم) -> الإنجليزي
+            val title = if (o.s("original_language") == "ar" && origT.isNotBlank() && locT.isNotBlank() && origT != locT) enT.ifBlank { origT } else origT.ifBlank { locT }
             val date = o.s(if (kind == "tv") "first_air_date" else "release_date")
             val pp = o.s("poster_path")
             out.add(Hit(o.optLong("id"), type, title, date.take(4), if (pp.isNotBlank()) "https://image.tmdb.org/t/p/w500$pp" else ""))
@@ -289,8 +294,14 @@ object Tmdb {
             for (i in 0 until minOf(a.length(), 10)) a.optJSONObject(i)?.s("name")?.takeIf { it.isNotBlank() }?.let { cast.add(it) }
         }
         var pp = j.s("poster_path")
-        // الاسم المعروض: الأصلي دايمًا (original_title/original_name) — المترجمات للبحث بس
-        val title = j.s(if (tv) "original_name" else "original_title").ifBlank { j.s(if (tv) "name" else "title") }
+        // الاسم المعروض: الأصلي دايمًا، ولو عربي متسوّق باسم إنجليزي (المعرب ترجمة) يعرض الإنجليزي
+        val origT = j.s(if (tv) "original_name" else "original_title")
+        val locT = j.s(if (tv) "name" else "title")
+        var title = origT.ifBlank { locT }
+        if (j.s("original_language") == "ar" && origT.isNotBlank() && locT.isNotBlank() && origT != locT) {
+            val en = try { getJson("$kind/$id", lang = "en-US") } catch (e: IOException) { null }
+            en?.s(if (tv) "name" else "title")?.takeIf { it.isNotBlank() }?.let { title = it }
+        }
         if (english || j.s("original_language") != "ar") {
             // الأجنبي: البوستر الأصلي (en-US) — القصة وباقي البيانات تفضل بالعربي
             val en = try { getJson("$kind/$id", lang = "en-US") } catch (e: IOException) { null }

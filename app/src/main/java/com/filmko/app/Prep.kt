@@ -203,7 +203,9 @@ fun PrepPanel() {
                             val loc = hit.optString(if (kind == "series") "name" else "title")
                             val orig = hit.optString(if (kind == "series") "original_name" else "original_title")
                             val isAr = hit.optString("original_language") == "ar"
-                            val t = orig.ifBlank { loc }
+                            // عربي بس متسوّق باسم إنجليزي (العنوان المعرب في TMDb ترجمة مش الاسم): يعرض الإنجليزي — زي 7 Dogs
+                            val enT = enHits[hit.optInt("id")]?.optString(if (kind == "series") "name" else "title").orEmpty()
+                            val t = if (isAr && loc.isNotBlank() && orig.isNotBlank() && loc != orig) enT.ifBlank { orig } else orig.ifBlank { loc }
                             // البوستر: الأجنبي دايمًا بوستر TMDb الأصلي (en-US)، مش أي بوستر مترجم
                             val posterHit = if (isAr) hit else (enHits[hit.optInt("id")] ?: hit)
                             val pp = posterHit.optString("poster_path")
