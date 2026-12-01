@@ -241,12 +241,13 @@ object DeviceHunt {
     }
 
     /** سرعة لينك من الجهاز: نزّل نافذة صغيرة منه واقيس الوقت — بيرجّع (بايت/ثانية، بايت، مللي) */
-    private fun speedOf(u: String, bytes: Int = 3_000_000, maxMs: Int = 10_000): Triple<Long, Long, Long> {
+    // نافذة صغيرة وسقف 5 ثواني: القياس لازم يخلص بسرعة ومياكلش داتا المستخدم
+    private fun speedOf(u: String, bytes: Int = 1_000_000, maxMs: Int = 5_000): Triple<Long, Long, Long> {
         val t0 = System.currentTimeMillis()
         var got = 0L
         try {
             val c = URL(u).openConnection() as HttpURLConnection
-            c.connectTimeout = 8_000
+            c.connectTimeout = 5_000
             c.readTimeout = maxMs
             c.instanceFollowRedirects = true
             c.setRequestProperty("User-Agent", UA)
