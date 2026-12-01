@@ -229,6 +229,66 @@ object DeviceHunt {
         return out
     }
 
+    /** اسم السيرفر من اللينك، للّوج بس */
+    private fun srvName(u: String): String {
+        val x = u.lowercase()
+        return when {
+            x.contains("jetload") -> "jetload"
+            x.contains("vk.com") || x.contains("vk.ru") || x.contains("vkuser") || x.contains("vkvideo") -> "vk"
+            x.contains("reva.") -> "reva"
+            else -> "direct"
+        }
+    }
+
+    /** سرعة لينك من الجهاز: نزّل نافذة صغيرة منه واقيس الوقت — بيرجّع (بايت/ثانية، بايت، مللي) */
+    private fun speedOf(u: String, bytes: Int = 3_000_000, maxMs: Int = 10_000): Triple<Long, Long, Long> {
+        val t0 = System.currentTimeMillis()
+        var got = 0L
+        try {
+            val c = URL(u).openConnection() as HttpURLConnection
+            c.connectTimeout = 8_000
+            c.readTimeout = maxMs
+            c.instanceFollowRedirects = true
+            c.setRequestProperty("User-Agent", UA)
+            c.setRequestProperty("Range", "bytes=0-" + (bytes - 1))
+            val code = c.responseCode
+            if (code in 200..299 || code == 206) {
+                val buf = ByteArray(64 * 1024)
+                try {
+                    c.inputStream.use { ins ->
+                        while (got < bytes && System.currentTimeMillis() - t0 <= maxMs) {
+                            val n = ins.read(buf)
+                            if (n <= 0) break
+                            got += n
+                        }
+                    }
+                } catch (_: Throwable) {}
+            }
+            c.disconnect()
+        } catch (_: Throwable) {}
+        val ms = (System.currentTimeMillis() - t0).coerceAtLeast(1)
+        return Triple(if (got > 0) got * 1000 / ms else 0L, got, ms)
+    }
+
+    /** بيقيس سرعة التلات سيرفرات من نفس الجهاز ويرجّع الأسرع بس — اللي بيتحفظ للفيلم */
+    fun pickFastest(links: List<Link>, log: MutableList<String>): Link? {
+        val cand = links.take(3)
+        if (cand.isEmpty()) return null
+        if (cand.size == 1) { log.add("لينك واحد بس متاح: " + srvName(cand[0].u)); return cand[0] }
+        var best: Link? = null
+        var bestBps = -1L
+        for (l in cand) {
+            val (bps, got, ms) = speedOf(l.u)
+            val mbps = bps * 8.0 / 1_000_000.0
+            val mbs = bps / 1_000_000.0
+            log.add("سرعة " + srvName(l.u) + ": " + String.format(java.util.Locale.US, "%.2f", mbs) + " ميجا/ث (" +
+                String.format(java.util.Locale.US, "%.1f", mbps) + " ميجابت/ث) — " + got + " بايت في " + ms + " مللي")
+            if (bps > bestBps) { bestBps = bps; best = l }
+        }
+        if (best != null) log.add("الأسرع: " + srvName(best.u) + " — بيتحفظ هو بس")
+        return best
+    }
+
     /** تحقق الجهاز قبل قبول أي لينك: الحجم من Content-Range/Length والمدة من الميديا نفسها. بيرجّع سبب الرفض أو null */
     private fun probeDevice(u: String): String? {
         var size = 0L
@@ -652,7 +712,10 @@ object DeviceHunt {
             }
             val seen = mutableSetOf<String>(); val merged = mutableListOf<Link>()
             for (f in all.sortedByDescending { it.q }) if (seen.add(f.u)) merged.add(f)
-            // فيلم: لينك واحد بأعلى جودة (sortedByDescending ثابت: عند التساوي أول واحد في ترتيب المواقع). مسلسل: كله.
-            if (kind == "movie") merged.take(1) else merged.take(1000)
+            // فيلم: بنقيس سرعة أول تلات لينكات من نفس الجهاز وبنحفظ الأسرع بس. مسلسل: كله.
+            if (kind == "movie") {
+                val one = pickFastest(merged, log)
+                if (one != null) listOf(one) else emptyList()
+            } else merged.take(1000)
         }
 }
