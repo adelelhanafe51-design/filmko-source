@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -394,16 +395,34 @@ fun PrepPanel() {
             val nm = (j["name"] as? String).orEmpty()
             val links = (j["links"] as? List<*>)?.size ?: 0
             val note = (j["note"] as? String).orEmpty()
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card2).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(nm, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = C.Soft)
-                val stAr = when (st) {
-                    "searching" -> "بيدور في المواقع…"
-                    "confirm" -> "لاقى $links لينك — بيكمل لوحده"
-                    "queued", "approved" -> "اتأكد ودخل المهام — الدورة شغالة"
-                    "failed" -> "وقف: ${note.ifBlank { "مفيش لينكات" }}"
-                    else -> st
+            val stAr = when (st) {
+                "searching" -> "بيدور في المواقع…"
+                "confirm" -> "لاقى $links لينك — بيكمل لوحده"
+                "queued", "approved" -> "اتأكد ودخل المهام — الدورة شغالة"
+                "failed" -> "وقف: ${note.ifBlank { "مفيش لينكات" }}"
+                else -> st
+            }
+            var open by remember(id) { mutableStateOf(false) }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card2).padding(horizontal = 10.dp, vertical = 6.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(nm, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = C.Soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stAr, fontSize = 12.sp, color = if (st == "failed") C.Red else C.Muted, maxLines = if (open) 6 else 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    TextButton(onClick = { open = !open }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                        Text(if (open) "−" else "+", fontSize = 20.sp, color = C.Soft)
+                    }
                 }
-                Text(stAr, fontSize = 12.sp, color = if (st == "failed") C.Red else C.Muted)
+                if (open) {
+                    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("الحالة: " + st.ifBlank { "—" }, fontSize = 12.sp, color = C.Muted)
+                        Text("لينكات: " + links, fontSize = 12.sp, color = C.Muted)
+                        if (note.isNotBlank()) Text("ملاحظة: " + note, fontSize = 12.sp, color = C.Muted)
+                        val t = (j["foundAt"] as? Number)?.toLong() ?: (j["at"] as? Number)?.toLong() ?: 0L
+                        if (t > 0) Text("آخر تحديث: " + fmtDate(t), fontSize = 12.sp, color = C.Muted)
+                        Text("معرّف: " + id.take(10), fontSize = 11.sp, color = C.Muted)
+                    }
+                }
             }
         }
     }
