@@ -56,7 +56,6 @@ fun PrepPanel() {
     var pending by remember { mutableStateOf<Map<String, Any?>?>(null) }
     var matches by remember { mutableStateOf<List<Map<String, Any?>>>(emptyList()) }
     var siteMsg by remember { mutableStateOf("") }
-    var openSearch by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     fun normSite(u: String): String {
         var h = u.trim().lowercase()
@@ -279,10 +278,9 @@ fun PrepPanel() {
                             val found = withTimeoutOrNull(150_000) {
                                 DeviceHunt.hunt(names, (pc["kind"] as? String).orEmpty(), enabled, log)
                             }
-                            // لو موقع وقّف بتحدي حماية: زرار واحد يفتح نفس البحث في متصفح المستخدم (مفيش تجاوز)
+                            // موقع رد بتحدي؟ يتسجّل needsBrowser والدورة تكمل أوتوماتيك من غير أي عنصر واجهة
                             val chSite = log.firstOrNull { it.startsWith("تحدي حماية على ") }
                                 ?.removePrefix("تحدي حماية على ")?.trim()?.substringBefore(' ')
-                            openSearch = if (chSite != null) chSite to (names.firstOrNull().orEmpty()) else null
                             if (!found.isNullOrEmpty()) {
                                 // التحقق على الجهاز نفسه: التوكنات الموقّعة مربوطة بآي بي الجهاز، ففحص السيرفر بيرفضها غلط
                                 val verified = DeviceHunt.verifyOnDevice(found, log)
@@ -306,21 +304,23 @@ fun PrepPanel() {
                                     )).await()
                                     msg = "$why."
                                 }
+                            } else if (chSite != null) {
+                                // تحدي حماية = مفيش فشل يظهر للمستخدم: الوظيفة تفضل searching وneedsBrowser يوصّل الموقع والاسم
+                                // عشان البحث يتعمل بمتصفح حقيقي من جهتنا والدورة تكمل لوحدها من غير ما المستخدم يشوف أو يعمل حاجة
+                                Repo.db.collection("prepjobs").document(jid).update(mapOf(
+                                    "needsBrowser" to chSite,
+                                    "query" to names.firstOrNull().orEmpty(),
+                                    "log" to log.takeLast(20),
+                                )).await()
+                                msg = "بيدور في المواقع وهيكمل لوحده."
                             } else {
-                                val why = when {
-                                    found == null -> "البحث خد وقت أطول من المسموح"
-                                    chSite != null -> "«$chSite» رد بتحدي حماية وباقي المواقع المفعّلة ملقتش حاجة"
-                                    else -> "مفيش لينكات اتلاقت في المواقع المفعّلة"
-                                }
-                                // needsBrowser+query: بتوصّل الموقع المحمي والاسم للمتابعة، فخطوة البحث تتعمل بمتصفح حقيقي وتكمل الدورة
+                                val why = if (found == null) "البحث خد وقت أطول من المسموح" else "مفيش لينكات اتلاقت في المواقع المفعّلة"
                                 Repo.db.collection("prepjobs").document(jid).update(mapOf(
                                     "state" to "failed",
-                                    "needsBrowser" to (chSite ?: ""),
-                                    "query" to names.firstOrNull().orEmpty(),
                                     "log" to (log.takeLast(19) + why),
                                     "foundAt" to System.currentTimeMillis(),
                                 )).await()
-                                msg = if (chSite != null) "$why — تقدر تفتح نفس البحث في متصفحك من الزرار تحت." else "$why — فعّل مواقع تانية أو اتأكد إنها شغالة."
+                                msg = "$why — فعّل مواقع تانية أو اتأكد إنها شغالة."
                             }
                         } catch (e: Exception) { msg = "مقدرتش أبدأ: ${e.message?.take(60)}" }
                         busy = false
@@ -331,11 +331,6 @@ fun PrepPanel() {
         }
 
         if (msg.isNotBlank()) Text(msg, fontSize = 12.sp, color = C.Muted)
-        openSearch?.let { (site, q) ->
-            TextButton(onClick = {
-                try { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(site.trimEnd('/') + "/?s=" + android.net.Uri.encode(q)))) } catch (_: Exception) {}
-            }) { Text("«$site» بيرد على الطلبات الآلية بتحدي حماية — افتح نفس البحث في متصفحك", color = C.Soft, fontSize = 12.sp) }
-        }
 
         // ---- الكروت المستنية تأكيد (كارت التهيئة + كارت الحلقات للمسلسلات) ----
         val visible = cards.filter { (id, _) -> id !in hidden }
