@@ -601,6 +601,12 @@ return out.join('\n');})()"""
         }
         note("انتظار بعد الكليك التاني: " + ((System.currentTimeMillis() - gStart2) / 1000) + "ث — الحالة: " +
             (if (gateState2 == "btn") "زرار التحميل ظهر" else if (gateState2 == "tok") "توكن اتولد" else "لسه مفيش"))
+        // بعد العد التنازلي بتظهر صفحة فيها زرار أحمر «مشاهدة وتحميل» — بندوسه في نفس التاب
+        val ptxt = try { js(TXTJS) } catch (_: Throwable) { "" }
+        if (ptxt.contains("سيتم اظهار") || ptxt.contains("سيتم إظهار")) note("دي صفحة العد الصح — النص: " + ptxt.take(90))
+        val w3 = clickText("مشاهدة وتحميل") || clickText("مشاهدة و تحميل") || clickText("مشاهده وتحميل")
+        note("كليك مشاهدة وتحميل: " + (if (w3) "اتعمل" else "الزرار مش موجود"))
+        if (w3) { delay(2500); drainOpened(); note("بعد كليك مشاهدة وتحميل الصفحة بقت: " + currentUrl().take(140)) }
         var deadlineAt = System.currentTimeMillis() + maxMs
         var lastUrl = ""
         var lastHref = ""
@@ -754,7 +760,9 @@ return out.join('\n');})()"""
                 note("فشل استراتيجية رقم " + fails + ": الزرار مش ظهر خلال 20ث على " + cur.take(70))
                 if (fails >= 2) { note("وقفت: استراتيجيتين فشلوا على " + cur.take(90)); break }
                 pageSince = System.currentTimeMillis()
-                if (clickText("شاهد وحمل") || clickText("شاهد و حمل")) note("إعادة كليك شاهد وحمل بعد فشل")
+                if (clickText("مشاهدة وتحميل") || clickText("مشاهدة و تحميل") || clickText("مشاهده وتحميل"))
+                    note("إعادة كليك مشاهدة وتحميل بعد فشل")
+                else if (clickText("شاهد وحمل") || clickText("شاهد و حمل")) note("إعادة كليك شاهد وحمل بعد فشل")
                 delay(2000)
                 continue
             }
