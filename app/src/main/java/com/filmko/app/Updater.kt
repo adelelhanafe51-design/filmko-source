@@ -243,7 +243,7 @@ fun UpdateHost(onHome: Boolean) {
     val code = rd?.code ?: nd?.code ?: return
     // حد أدنى إجباري: لو النسخة المثبّتة أقدم من minCode، الشاشة بتطلع من أي صفحة وما فيهاش «لاحقًا»
     val force = (((cfg["minCode"] as? Number)?.toInt() ?: 0) > Updater.installedCode(ctx))
-    if (!force && (!armed || !onHome || hidden || !Updater.canShow(code)) || Repo.isAdmin.value) return
+    if (!force && (!armed || !onHome || hidden || !Updater.canShow(code) || Repo.isAdmin.value)) return   // الإجباري بيظهر للأدمن كمان
     Dialog(onDismissRequest = { if (!force) { Updater.later(code); hidden = true } }, properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = !force, dismissOnClickOutside = !force)) {
         (LocalView.current.parent as? DialogWindowProvider)?.window?.let { w -> w.setGravity(Gravity.BOTTOM); w.setDimAmount(0.45f) }
         Column(
