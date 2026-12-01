@@ -55,7 +55,6 @@ fun PrepPanel() {
     var busy by remember { mutableStateOf(false) }
     var cards by remember { mutableStateOf<List<Pair<String, Map<String, Any?>>>>(emptyList()) }
     var hidden by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var pending by remember { mutableStateOf<Map<String, Any?>?>(null) }
     var matches by remember { mutableStateOf<List<Map<String, Any?>>>(emptyList()) }
     var siteMsg by remember { mutableStateOf("") }
 
@@ -244,7 +243,7 @@ fun PrepPanel() {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("اختار العنوان الصح:", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = C.Soft)
                 matches.forEach { m ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.Card2).clickable { pending = m; matches = emptyList() }.padding(8.dp),
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.Card2).clickable { matches = emptyList(); startPrep(m) }.padding(8.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         val pu = (m["poster"] as? String).orEmpty()
                         if (pu.isNotBlank()) AsyncImage(model = pu, contentDescription = null, contentScale = ContentScale.Crop,
@@ -258,93 +257,79 @@ fun PrepPanel() {
             }
         }
 
-        pending?.let { pc ->
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("تأكيد العنوان", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = C.Soft)
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val pu = (pc["poster"] as? String).orEmpty()
-                    if (pu.isNotBlank()) AsyncImage(model = pu, contentDescription = null, contentScale = ContentScale.Crop,
-                        modifier = Modifier.width(90.dp).height(135.dp).clip(RoundedCornerShape(10.dp)).background(C.Card2))
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text((pc["title"] as? String).orEmpty() + " " + (pc["year"] as? String).orEmpty(), fontSize = 14.sp, color = C.Soft)
-                        Text(if (pc["type"] == "series") "مسلسل" else "فيلم", fontSize = 11.sp, color = C.Muted)
-                    }
-                }
-                BrandButton(if (busy) "شغال…" else "تأكيد وابدأ تلقائي", {
-                    if (!busy) scope.launch {
-                        busy = true; msg = ""
-                        try {
-                            val jid = "p" + System.currentTimeMillis().toString(36)
-                            Repo.db.collection("prepjobs").document(jid)
-                                .set(pc + mapOf(
-                                    "state" to "searching",
-                                    "created" to System.currentTimeMillis(),
-                                    "approvedAt" to System.currentTimeMillis(),   // بصمة تأكيد الأدمن نفسه
-                                )).await()
-                            msg = "اتأكد — بيدور في المواقع من جهازك دلوقتي…"
-                            val enabled = sites.filter { it["on"] != false }
-                                .map { ((it["u"] as? String).orEmpty()) to ((it["pat"] as? String).orEmpty()) }
-                                .filter { it.first.isNotBlank() }
-                            val log = mutableListOf<String>()
-                            // كل صيغ الاسم: المكتوب + العربي من TMDb + الأصلي — المواقع العربية بترشّح بالعربي
-                            val names = listOf(
-                                (pc["name"] as? String).orEmpty(),
-                                (pc["title"] as? String).orEmpty(),
-                                (pc["otitle"] as? String).orEmpty(),
-                                (pc["atitle"] as? String).orEmpty(),
-                            ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
-                            val found = withTimeoutOrNull(150_000) {
-                                DeviceHunt.hunt(names, (pc["kind"] as? String).orEmpty(), enabled, log)
-                            }
-                            // موقع رد بتحدي؟ يتسجّل needsBrowser والدورة تكمل أوتوماتيك من غير أي عنصر واجهة
-                            val chSite = log.firstOrNull { it.startsWith("تحدي حماية على ") }
-                                ?.removePrefix("تحدي حماية على ")?.trim()?.substringBefore(' ')
-                            if (!found.isNullOrEmpty()) {
-                                // التحقق على الجهاز نفسه: التوكنات الموقّعة مربوطة بآي بي الجهاز، ففحص السيرفر بيرفضها غلط
-                                val verified = DeviceHunt.verifyOnDevice(found, log)
-                                if (verified.isNotEmpty()) {
-                                    Repo.db.collection("prepjobs").document(jid).update(mapOf(
-                                        "state" to "found",
-                                        "links" to verified.take(1000).map { mapOf("u" to it.u, "q" to it.q, "s" to it.s, "e" to it.e) },
-                                        "dv" to true,   // اتتحقق على الجهاز — السيرفر ميعيدش الفحص
-                                        "log" to log.takeLast(20),
-                                        "foundAt" to System.currentTimeMillis(),
-                                    )).await()
-                                    kick("ext_watch.yml")
-                                    pending = null
-                                    msg = "لاقى ${verified.size} لينك شغال ✓ (اتحقق منهم على جهازك نفسه) — السيرفر بيكمل الدورة لوحده."
-                                } else {
-                                    val why = "لاقى ${found.size} لينك بس ولا واحد رد من جهازك"
-                                    Repo.db.collection("prepjobs").document(jid).update(mapOf(
-                                        "state" to "failed",
-                                        "log" to (log.takeLast(19) + why),
-                                        "foundAt" to System.currentTimeMillis(),
-                                    )).await()
-                                    msg = "$why."
-                                }
-                            } else if (chSite != null) {
-                                // تحدي حماية = مفيش فشل يظهر للمستخدم: الوظيفة تفضل searching وneedsBrowser يوصّل الموقع والاسم
-                                // عشان البحث يتعمل بمتصفح حقيقي من جهتنا والدورة تكمل لوحدها من غير ما المستخدم يشوف أو يعمل حاجة
+        // التهيئة منتج نقي: اختيار العنوان الصح = بدء المهمة فورًا، مفيش زر تأكيد ولا خطوة بشرية
+        fun startPrep(pc: Map<String, Any?>) {
+            if (busy) return
+            scope.launch {
+                    busy = true; msg = ""
+                    try {
+                        val jid = "p" + System.currentTimeMillis().toString(36)
+                        Repo.db.collection("prepjobs").document(jid)
+                            .set(pc + mapOf(
+                                "state" to "searching",
+                                "created" to System.currentTimeMillis(),
+                                "approvedAt" to System.currentTimeMillis(),   // بصمة تأكيد الأدمن نفسه
+                            )).await()
+                        msg = "اتأكد — بيدور في المواقع من جهازك دلوقتي…"
+                        val enabled = sites.filter { it["on"] != false }
+                            .map { ((it["u"] as? String).orEmpty()) to ((it["pat"] as? String).orEmpty()) }
+                            .filter { it.first.isNotBlank() }
+                        val log = mutableListOf<String>()
+                        // كل صيغ الاسم: المكتوب + العربي من TMDb + الأصلي — المواقع العربية بترشّح بالعربي
+                        val names = listOf(
+                            (pc["name"] as? String).orEmpty(),
+                            (pc["title"] as? String).orEmpty(),
+                            (pc["otitle"] as? String).orEmpty(),
+                            (pc["atitle"] as? String).orEmpty(),
+                        ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
+                        val found = withTimeoutOrNull(150_000) {
+                            DeviceHunt.hunt(names, (pc["kind"] as? String).orEmpty(), enabled, log)
+                        }
+                        // موقع رد بتحدي؟ يتسجّل needsBrowser والدورة تكمل أوتوماتيك من غير أي عنصر واجهة
+                        val chSite = log.firstOrNull { it.startsWith("تحدي حماية على ") }
+                            ?.removePrefix("تحدي حماية على ")?.trim()?.substringBefore(' ')
+                        if (!found.isNullOrEmpty()) {
+                            // التحقق على الجهاز نفسه: التوكنات الموقّعة مربوطة بآي بي الجهاز، ففحص السيرفر بيرفضها غلط
+                            val verified = DeviceHunt.verifyOnDevice(found, log)
+                            if (verified.isNotEmpty()) {
                                 Repo.db.collection("prepjobs").document(jid).update(mapOf(
-                                    "needsBrowser" to chSite,
-                                    "query" to names.firstOrNull().orEmpty(),
+                                    "state" to "found",
+                                    "links" to verified.take(1000).map { mapOf("u" to it.u, "q" to it.q, "s" to it.s, "e" to it.e) },
+                                    "dv" to true,   // اتتحقق على الجهاز — السيرفر ميعيدش الفحص
                                     "log" to log.takeLast(20),
+                                    "foundAt" to System.currentTimeMillis(),
                                 )).await()
-                                msg = "بيدور في المواقع وهيكمل لوحده."
+                                kick("ext_watch.yml")
+                                msg = "لاقى ${verified.size} لينك شغال ✓ (اتحقق منهم على جهازك نفسه) — السيرفر بيكمل الدورة لوحده."
                             } else {
-                                val why = if (found == null) "البحث خد وقت أطول من المسموح" else "مفيش لينكات اتلاقت في المواقع المفعّلة"
+                                val why = "لاقى ${found.size} لينك بس ولا واحد رد من جهازك"
                                 Repo.db.collection("prepjobs").document(jid).update(mapOf(
                                     "state" to "failed",
                                     "log" to (log.takeLast(19) + why),
                                     "foundAt" to System.currentTimeMillis(),
                                 )).await()
-                                msg = "$why — فعّل مواقع تانية أو اتأكد إنها شغالة."
+                                msg = "$why."
                             }
-                        } catch (e: Exception) { msg = "مقدرتش أبدأ: ${e.message?.take(60)}" }
-                        busy = false
-                    }
-                }, Modifier.fillMaxWidth(), enabled = !busy)
-                TextButton(onClick = { pending = null }) { Text("إلغاء", color = C.Muted, fontSize = 12.sp) }
+                        } else if (chSite != null) {
+                            // تحدي حماية = مفيش فشل يظهر للمستخدم: الوظيفة تفضل searching وneedsBrowser يوصّل الموقع والاسم
+                            // عشان البحث يتعمل بمتصفح حقيقي من جهتنا والدورة تكمل لوحدها من غير ما المستخدم يشوف أو يعمل حاجة
+                            Repo.db.collection("prepjobs").document(jid).update(mapOf(
+                                "needsBrowser" to chSite,
+                                "query" to names.firstOrNull().orEmpty(),
+                                "log" to log.takeLast(20),
+                            )).await()
+                            msg = "بيدور في المواقع وهيكمل لوحده."
+                        } else {
+                            val why = if (found == null) "البحث خد وقت أطول من المسموح" else "مفيش لينكات اتلاقت في المواقع المفعّلة"
+                            Repo.db.collection("prepjobs").document(jid).update(mapOf(
+                                "state" to "failed",
+                                "log" to (log.takeLast(19) + why),
+                                "foundAt" to System.currentTimeMillis(),
+                            )).await()
+                            msg = "$why — فعّل مواقع تانية أو اتأكد إنها شغالة."
+                        }
+                    } catch (e: Exception) { msg = "مقدرتش أبدأ: ${e.message?.take(60)}" }
+                    busy = false
             }
         }
 
