@@ -42,7 +42,7 @@ fun SecretAdminCorner(onOpen: () -> Unit, modifier: Modifier = Modifier) {
         if (taps == 5 || taps == 6) {
             val n = taps
             delay(900)
-            if (taps == n) { taps = 0; if (n == 5) onOpen() }
+            if (taps == n) { taps = 0; if (n == 5) onOpen() else Rescue.show.value = true }
         }
     }
     Box(

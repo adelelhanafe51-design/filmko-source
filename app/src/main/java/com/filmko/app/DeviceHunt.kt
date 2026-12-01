@@ -423,9 +423,17 @@ object DeviceHunt {
     private suspend fun huntSiteAs(site: String, pairs: List<Pair<String, String>>, c: Ctx): List<Link> {
         val found = mutableListOf<Link>()
         var n = 0
+        // تمهيد الزيارة: جذر الموقع الأول، وقفة قصيرة، وبعد كده البحث — الجلسة بتبقى زي زائر عادي
+        val root = (if (site.contains("://")) site else "https://" + site).trimEnd('/') + "/"
+        try {
+            c.render?.invoke(root)
+            delay(1200)
+            c.log.add("تمهيد الزيارة: فتحت $root واستنيت 1.2ث قبل البحث")
+        } catch (_: Throwable) {}
         for ((name, su) in pairs) {
             if (n > 0) { c.log.add("فاصل 8 ثواني قبل المحاولة التانية — مش هنضرب الموقع"); delay(8000) }
             n++
+            if (n == 1) delay(800)
             val p = get(su, 2, c)
             if (p == null) { c.log.add("search fail $su"); continue }
             try { c.onPage?.invoke("search", p.url, p.html) } catch (_: Throwable) {}
@@ -444,6 +452,7 @@ object DeviceHunt {
             }
             if (want.isBlank()) { c.log.add("no match on $su (مطابقة anchor وslug فشلت على ${p.html.length} حرف)"); continue }
             c.log.add("مطابقة البحث ($how): " + want.take(100))
+            delay(900)   // وقفة قبل صفحة الفيلم: تنقّل طبيعي مش ضرب متتابع
             val page = get(want, tries = 1, c)
             if (page == null) { c.log.add("title page fail $site"); continue }
             if (page.challenged) { c.log.add("صفحة العنوان محمية على $site"); return emptyList() }
@@ -464,6 +473,7 @@ object DeviceHunt {
             if (g != null) {
                 val gurl = gateEntry(page.html, page.url)
                 if (gurl != page.url) c.log.add("رابط البوابة من loadon: " + gurl.take(90))
+                delay(900)   // وقفة قبل البوابة
                 c.log.add("بمشي مسار البوابة على ${gurl.take(60)}")
                 val extra = try { g(gurl) } catch (t: Throwable) { c.log.add("البوابة فشلت: ${t.message?.take(50)}"); emptyList() }
                 if (extra.isNotEmpty()) {

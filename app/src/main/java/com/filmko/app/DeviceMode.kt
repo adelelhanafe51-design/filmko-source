@@ -398,6 +398,19 @@ return '0';}catch(e){return '0'}})()"""
     /** صفحة التحقق البشري («Confirm you are human» / «I am human» / redirectingfree) */
     private suspend fun isHumanCheck(): Boolean = js(HUMANJS) == "1"
 
+    /** مستنية الصفحة تبقى جاهزة فعلًا (readyState + فيها نص) قبل أي كليك — مش بس ما نستنى وقت */
+    private suspend fun awaitReady(maxMs: Long = 8000): Boolean {
+        val end = System.currentTimeMillis() + maxMs
+        while (System.currentTimeMillis() < end) {
+            val r = js("(function(){try{return (document.readyState||'')+'|'+((document.body&&document.body.innerText)?document.body.innerText.length:0)}catch(e){return 'x|0'}})()")
+            val st = r.substringBefore('|')
+            val n = r.substringAfter('|').toIntOrNull() ?: 0
+            if (st == "complete" && n > 40) return true
+            delay(400)
+        }
+        return false
+    }
+
     suspend fun gateFlow(pageUrl: String, maxMs: Long = 120_000): Out {
         t0 = System.currentTimeMillis()
         steps.clear()
@@ -418,6 +431,7 @@ return '0';}catch(e){return '0'}})()"""
             (if (warmRoot.isNotBlank() && landed0.trimEnd('/') == warmRoot.trimEnd('/')) " — رجعت للرئيسية"
              else if (warmRoot.isNotBlank()) " — اللينك العميق فتح صح" else ""))
         if (first.challenged || first.captcha) return first
+        if (awaitReady()) note("الصفحة جاهزة (readyState complete وفيها نص) — هبدأ أتعامل معاها") else note("الصفحة مش جاهزة بعد 8ث — هكمل بحرص من غير كليك أعمى")
         val wo = js(OPENJS)
         note("مراقبة window.open: " + (if (wo == "ok") "اتعملت" else "فشلت: " + wo.take(30)))
         val w1 = clickText("شاهد وحمل") || clickText("شاهد و حمل") || clickText("مشاهدة")

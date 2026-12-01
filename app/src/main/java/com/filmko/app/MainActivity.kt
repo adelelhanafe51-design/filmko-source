@@ -233,6 +233,8 @@ fun App(startId: String?) {
         }
         }
     }
+    val rescueOn by Rescue.show.collectAsState()
+    if (rescueOn) RescueDialog { Rescue.show.value = false }
     if (adminDlg) AdminLoginDialog(
         onDismiss = { adminDlg = false },
         onDone = { adminDlg = false; if (stack.last() != Screen.Admin) stack.add(Screen.Admin) }

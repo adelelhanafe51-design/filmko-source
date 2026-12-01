@@ -168,9 +168,10 @@ fun AdminScreen(nav: Nav) {
     val chips = listOf(
         "المحتوى" to listOf("المحتوى", "QR"),
         "المهام" to listOf("المهام"),
+        "السجل" to listOf("السجل"),
+        "النظام" to listOf("النظام"),
         "الإعلانات" to listOf("زر ادعمنا"),
-        "الأجهزة" to listOf("الأجهزة"),
-        "الدعم" to listOf("الدعم"),
+        "البلاغات" to listOf("البلاغات", "الدعم", "الأجهزة"),
         "التهيئة" to listOf("التهيئة"),
         "الإعدادات" to listOf("الإعدادات")
     )
@@ -202,11 +203,14 @@ fun AdminScreen(nav: Nav) {
             0 -> ContentTab(nav)
             1 -> QrTab(nav)
             10 -> TasksTab()
-            20 -> AdsTab()
-            30 -> UsersTab()
-            40 -> ChatAdminTab()
-            50 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { PrepPanel() }
-            60 -> SettingsTab()
+            20 -> LogTab()
+            30 -> SystemV2()
+            40 -> AdsTab()
+            50 -> ReportsTab(nav) { id -> ChatAdmin.target.value = id; sel = 5; sub = 1 }
+            51 -> ChatAdminTab()
+            52 -> UsersTab { id -> ChatAdmin.target.value = id; sel = 5; sub = 1 }
+            60 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { PrepPanel() }
+            70 -> SettingsTab()
             else -> ContentTab(nav)
         } }
     }

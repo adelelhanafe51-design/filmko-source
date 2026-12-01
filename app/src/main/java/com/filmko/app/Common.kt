@@ -251,3 +251,41 @@ fun Context.openUrl(url: String) {
 fun Context.toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
 fun fmtDate(ms: Long): String = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.US).format(Date(ms))
+
+@Composable
+fun ReportDialog(t: Title, ep: Episode?, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val reasons = listOf(
+        "الفيديو لا يعمل", "الجودة سيئة أو الصوت غير متزامن",
+        "المحتوى خاطئ أو مختلف عن الوصف", "مخالفة حقوق النشر", "أخرى"
+    )
+    var sel by remember { mutableIntStateOf(0) }
+    var note by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("إبلاغ عن مشكلة") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                reasons.forEachIndexed { i, r ->
+                    Row(Modifier.fillMaxWidth().clickable { sel = i }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = sel == i, onClick = { sel = i })
+                        Text(r)
+                    }
+                }
+                Field("تفاصيل إضافية (اختياري)", note, { note = it }, lines = 2)
+                Text("رقم الدعم: ${Repo.supportId()} (بيتبعت مع البلاغ علشان نقدر نرد عليك)", color = C.Muted, fontSize = 12.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                Repo.submitReport(t, ep, reasons[sel], note) { ok ->
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        ctx.toast(if (ok) "تم إرسال البلاغ، شكرًا لك" else "تعذر إرسال البلاغ، تأكد من الاتصال وحاول تاني")
+                    }
+                }
+                onDismiss()
+            }) { Text("إرسال") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
+}

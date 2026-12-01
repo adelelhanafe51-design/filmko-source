@@ -164,6 +164,7 @@ fun PlayerBody(t: Title, ep: Episode?, eps: List<Episode>, nav: Nav) {
     var controls by remember { mutableStateOf(true) }
     var touch by remember { mutableIntStateOf(0) }
     var menuOpen by remember { mutableStateOf(false) }
+    var report by remember { mutableStateOf(false) }
     var autoNext by remember { mutableStateOf(Repo.autoNext) }
     val ui = remember { PlayerUi() }
     val autoRetries = remember { intArrayOf(0) }
@@ -427,7 +428,11 @@ fun PlayerBody(t: Title, ep: Episode?, eps: List<Episode>, nav: Nav) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         if (!immersive) {
-            TopBar(t.name, nav.pop) {}
+            TopBar(t.name, nav.pop) {
+                IconButton(onClick = { report = true }) {
+                    Icon(FIcons.Alert, "إبلاغ", tint = C.Muted, modifier = Modifier.size(24.dp))
+                }
+            }
         }
 
         // المشغل نفسه دائمًا بترتيب من اليسار لليمين (شريط التقدم)
@@ -560,6 +565,7 @@ fun PlayerBody(t: Title, ep: Episode?, eps: List<Episode>, nav: Nav) {
             }
         }
     }
+    if (report) ReportDialog(t, ep) { report = false }
 }
 
 

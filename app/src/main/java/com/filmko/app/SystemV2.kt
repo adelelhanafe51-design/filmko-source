@@ -82,23 +82,28 @@ object SysLog {
     fun markSeen() { p().edit().putLong("seen", System.currentTimeMillis()).apply() }
 }
 
-/**
- * الشريط الأحمر اتشال بقرار المستخدم: مفيش أي إشعار مشاكل ظاهر في الواجهة خالص.
- * أي وقوع لقاعدة البيانات أو مشكلة تخزين بتتسجل في Logcat بتاج filmko وبس.
- */
+/** الشريط الأحمر: يظهر اللي وقع واللي اتبدّل، ويفضل لحد ما تضغط تمام */
 @Composable
 fun SysBar() {
     val ctx = LocalContext.current
-    LaunchedEffect(Unit) {
-        try { SysLog.load() } catch (_: Throwable) {}
-        try {
-            val bad = Storage.lines.value.filter { it.level == 2 }.map { it.text }.distinct()
-            if (bad.isNotEmpty()) android.util.Log.w("filmko", "storage: " + bad.joinToString(" | "))
-        } catch (_: Throwable) {}
-        try {
-            val fo = DbSwitch.failNotice(ctx)
-            if (fo.isNotBlank()) android.util.Log.w("filmko", "dbFailover: " + fo)
-        } catch (_: Throwable) {}
+    val ev by SysLog.events.collectAsState()
+    val lines by Storage.lines.collectAsState()
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { SysLog.load() }
+    val seen = remember(tick) { SysLog.seenAt() }
+    val fresh = emptyList<Pair<Long, String>>()
+    val dis by SysLog.dismissed.collectAsState()
+    val bad = lines.filter { it.level == 2 }.map { it.text }.distinct().filter { it !in dis }.take(2)
+    val fo = remember(tick) { DbSwitch.failNotice(ctx) }
+    if (fresh.isEmpty() && bad.isEmpty() && fo.isBlank()) return
+    Column(
+        Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Color(0xFF1B1F27)).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        if (fo.isNotBlank()) Text("وقعت قاعدة البيانات $fo وتحوّل النظام للبديل تلقائي وبقى هو الأساسي", fontSize = 12.sp, color = androidx.compose.ui.graphics.Color.White)
+        fresh.forEach { Text(it.second, fontSize = 12.sp, color = androidx.compose.ui.graphics.Color.White) }
+        bad.forEach { Text("⚠ $it", fontSize = 12.sp, color = androidx.compose.ui.graphics.Color.White) }
+        TextButton(onClick = { SysLog.markSeen(); DbSwitch.clearNotice(ctx); SysLog.dismissed.value = SysLog.dismissed.value + lines.filter { it.level == 2 }.map { it.text }; tick++ }) { Text("تمام", color = androidx.compose.ui.graphics.Color.White, fontSize = 12.sp) }
     }
 }
 
@@ -424,7 +429,7 @@ fun AvatarB64(b64: String, size: Int = 40) {
 
 /** ملفي: اسم وصورة اختياريين بدل "ضيف"، بيظهروا للإدارة في الأجهزة. وفي آخره مساحة مخفية للدخول. */
 @Composable
-fun ProfileDialog(onDismiss: () -> Unit, onAdmin: () -> Unit, hidden: Boolean = true) {
+fun ProfileDialog(onDismiss: () -> Unit, onAdmin: () -> Unit, onRescue: () -> Unit, hidden: Boolean = true) {
     val ctx = LocalContext.current
     val sp = remember { ctx.getSharedPreferences("profile", android.content.Context.MODE_PRIVATE) }
     var name by remember { mutableStateOf(sp.getString("name", "").orEmpty()) }
@@ -435,7 +440,7 @@ fun ProfileDialog(onDismiss: () -> Unit, onAdmin: () -> Unit, hidden: Boolean = 
         if (taps == 5 || taps == 6) {
             val n = taps
             kotlinx.coroutines.delay(900)
-            if (taps == n) { taps = 0; if (n == 5) { onDismiss(); onAdmin() } }
+            if (taps == n) { taps = 0; if (n == 5) { onDismiss(); onAdmin() } else { onDismiss(); onRescue() } }
         }
     }
     val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { u ->

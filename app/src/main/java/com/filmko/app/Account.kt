@@ -120,7 +120,7 @@ fun AccountScreen(nav: Nav) {
         if (taps == 5 || taps == 6) {
             val n = taps
             kotlinx.coroutines.delay(900)
-            if (taps == n) { taps = 0; if (n == 5) login = true }
+            if (taps == n) { taps = 0; if (n == 5) login = true else Rescue.show.value = true }
         }
     }
     val photo = remember(profile) { ctx.getSharedPreferences("profile", android.content.Context.MODE_PRIVATE).getString("photo", "").orEmpty() }
@@ -167,7 +167,7 @@ fun AccountScreen(nav: Nav) {
         val now = System.currentTimeMillis(); if (now - last > 2000) taps = 0; last = now; taps++
     })
     }
-    if (profile) ProfileDialog(onDismiss = { profile = false; name = ctx.getSharedPreferences("profile", android.content.Context.MODE_PRIVATE).getString("name", "").orEmpty() }, onAdmin = {}, hidden = false)
+    if (profile) ProfileDialog(onDismiss = { profile = false; name = ctx.getSharedPreferences("profile", android.content.Context.MODE_PRIVATE).getString("name", "").orEmpty() }, onAdmin = {}, onRescue = {}, hidden = false)
     if (about) AlertDialog(onDismissRequest = { about = false }, confirmButton = { TextButton(onClick = { about = false }) { Text("تمام") } },
         title = { Text("سيما ناو") }, text = { Text("الإصدار " + BuildConfig.VERSION_NAME) })
     if (qDlg) AlertDialog(onDismissRequest = { qDlg = false }, confirmButton = {}, title = { Text("جودة التشغيل") }, text = {
