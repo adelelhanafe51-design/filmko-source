@@ -307,6 +307,7 @@ fun PrepPanel() {
                                             DeviceHunt.Rendered(r.html, r.challenged, r.captcha, r.finalUrl, r.nav, r.how, r.links)
                                         }
                                     }, { u: String -> ses.gateFlow(u).links })
+                                }
                                 } finally { try { ses.close() } catch (_: Throwable) {} }
                             }
                         } catch (_: Throwable) { null }
