@@ -208,15 +208,18 @@ fun PrepPanel() {
                     try {
                         // صف واحد لكل فيلم: بنعيد استخدام مهمة نفس tmdbId بدل ما نعمل صف جديد مع كل ضغطة
                         val tmdb = (pc["tmdbId"] as? Number)?.toInt() ?: 0
+                        // مفتاح ثابت للفيلم/الحلقة: tmdbId|موسم|حلقة — الاسم بيتغير والربط ميتبدلش
+                        val myS = (pc["season"] as? Number)?.toInt() ?: 1
+                        val myE = (pc["episode"] as? Number)?.toInt() ?: 1
+                        val tkey = tmdb.toString() + "|" + myS + "|" + myE
                         var jid = ""
+                        var src: com.google.firebase.firestore.DocumentSnapshot? = null
                         if (tmdb > 0) {
                             val ex = try {
                                 Repo.db.collection("prepjobs").whereEqualTo("tmdbId", tmdb).get().await().documents
                             } catch (_: Throwable) { emptyList() }
                             val now0 = System.currentTimeMillis()
                             // نفس الحلقة بس: مسلسل واحد له ٣٠ حلقة، كل واحدة صف لوحدها (tmdbId + موسم + حلقة)
-                            val myS = (pc["season"] as? Number)?.toInt() ?: 1
-                            val myE = (pc["episode"] as? Number)?.toInt() ?: 1
                             val exEp = ex.filter {
                                 (((it.get("season") as? Number)?.toInt() ?: 1) == myS) &&
                                     (((it.get("episode") as? Number)?.toInt() ?: 1) == myE)
@@ -233,14 +236,22 @@ fun PrepPanel() {
                                 busy = false
                                 return@launch
                             }
-                            jid = exEp.maxByOrNull { (it.get("created") as? Number)?.toLong() ?: 0L }?.id.orEmpty()
+                            src = exEp.maxByOrNull { (it.get("created") as? Number)?.toLong() ?: 0L }
+                            jid = src?.id.orEmpty()
                         }
                         if (jid.isBlank()) jid = "p" + System.currentTimeMillis().toString(36)
+                        // التوكن المحفوظ بيتبني على مفتاح الفيلم/الحلقة، مش على الاسم ولا على الـdocId:
+                        // إعادة التشغيل بتكتب المستند من الأول، فبنحمل التوكن القديم معانا بدل ما يتمسح
+                        val keepTok = (pc["tokenUrl"] as? String).orEmpty().ifBlank { src?.getString("tokenUrl").orEmpty() }
+                        val keepTokAt = (pc["tokenAt"] as? Number)?.toLong() ?: ((src?.get("tokenAt") as? Number)?.toLong() ?: 0L)
                         Repo.db.collection("prepjobs").document(jid)
                             .set(pc + mapOf(
                                 "state" to "searching",
                                 "created" to System.currentTimeMillis(),
                                 "approvedAt" to System.currentTimeMillis(),   // بصمة تأكيد الأدمن نفسه
+                                "tkey" to tkey,
+                                "tokenUrl" to keepTok,
+                                "tokenAt" to keepTokAt,
                             )).await()
                         // السيرفر الأول: علامة srv + انتظار لقطة الوكيل السيرفري. مفيش لقطة = الفون يكمّل (fallback)
                         var srvTook = false
