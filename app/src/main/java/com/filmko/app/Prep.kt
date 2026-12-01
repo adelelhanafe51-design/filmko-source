@@ -201,6 +201,7 @@ fun PrepPanel() {
                             val pp = hit.optString("poster_path")
                             mapOf(
                                 "name" to name.trim(), "title" to t, "tmdbId" to hit.optInt("id"),
+                                "otitle" to hit.optString(if (kind == "series") "original_name" else "original_title"),
                                 "kind" to kind, "type" to if (kind == "series") "series" else "movie",
                                 "year" to hit.optString(if (kind == "series") "first_air_date" else "release_date").take(4),
                                 "poster" to (if (pp.isBlank() || pp == "null") "" else "https://image.tmdb.org/t/p/w500$pp"),
@@ -258,13 +259,19 @@ fun PrepPanel() {
                                 .map { ((it["u"] as? String).orEmpty()) to ((it["pat"] as? String).orEmpty()) }
                                 .filter { it.first.isNotBlank() }
                             val log = mutableListOf<String>()
-                            val found = withTimeoutOrNull(45_000) {
-                                DeviceHunt.hunt((pc["name"] as? String).orEmpty(), (pc["kind"] as? String).orEmpty(), enabled, log)
+                            // كل صيغ الاسم: المكتوب + العربي من TMDb + الأصلي — المواقع العربية بترشّح بالعربي
+                            val names = listOf(
+                                (pc["name"] as? String).orEmpty(),
+                                (pc["title"] as? String).orEmpty(),
+                                (pc["otitle"] as? String).orEmpty(),
+                            ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
+                            val found = withTimeoutOrNull(150_000) {
+                                DeviceHunt.hunt(names, (pc["kind"] as? String).orEmpty(), enabled, log)
                             }
                             if (!found.isNullOrEmpty()) {
                                 Repo.db.collection("prepjobs").document(jid).update(mapOf(
                                     "state" to "found",
-                                    "links" to found.take(200).map { mapOf("u" to it.u, "q" to it.q, "s" to it.s, "e" to it.e) },
+                                    "links" to found.take(1000).map { mapOf("u" to it.u, "q" to it.q, "s" to it.s, "e" to it.e) },
                                     "log" to log.takeLast(20),
                                     "foundAt" to System.currentTimeMillis(),
                                 )).await()

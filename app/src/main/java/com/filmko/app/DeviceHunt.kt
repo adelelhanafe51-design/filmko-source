@@ -179,7 +179,15 @@ object DeviceHunt {
         }
     }
 
-    private suspend fun huntSite(site: String, pat: String, name: String, log: MutableList<String>): List<Link> {
+    private suspend fun huntSite(site: String, pat: String, names: List<String>, log: MutableList<String>): List<Link> {
+        for (nm in names) {
+            val r = huntSiteAs(site, pat, nm, log)
+            if (r.isNotEmpty()) return r
+        }
+        return emptyList()
+    }
+
+    private suspend fun huntSiteAs(site: String, pat: String, name: String, log: MutableList<String>): List<Link> {
         val found = mutableListOf<Link>()
         for (su in searchUrls(site, pat, name)) {
             val p = get(su)
@@ -199,7 +207,15 @@ object DeviceHunt {
     }
 
     /** الحل الأخير: بحث ويب خفيف من الجهاز يلاقي صفحة المحتوى ويستخرج منها، ضمن نفس الحدود. */
-    private suspend fun webFallback(name: String, kind: String, log: MutableList<String>): List<Link> {
+    private suspend fun webFallback(names: List<String>, kind: String, log: MutableList<String>): List<Link> {
+        for (nm in names) {
+            val r = webFallbackAs(nm, kind, log)
+            if (r.isNotEmpty()) return r
+        }
+        return emptyList()
+    }
+
+    private suspend fun webFallbackAs(name: String, kind: String, log: MutableList<String>): List<Link> {
         val tag = if (kind == "series") "مسلسل" else "فيلم"
         val p = get("https://html.duckduckgo.com/html/?q=" + URLEncoder.encode("$tag $name مشاهدة", "UTF-8"), tries = 1)
         if (p == null || p.challenged) { log.add("بحث الويب مش متاح دلوقتي"); return emptyList() }
@@ -218,16 +234,16 @@ object DeviceHunt {
     }
 
     /** يدور في كل المواقع المفعلة ويدمج النتايج — أعلى جودة تكسب. لو مفيش حاجة: بحث الويب. */
-    suspend fun hunt(name: String, kind: String, sites: List<Pair<String, String>>, log: MutableList<String>): List<Link> =
+    suspend fun hunt(names: List<String>, kind: String, sites: List<Pair<String, String>>, log: MutableList<String>): List<Link> =
         withContext(Dispatchers.IO) {
             val all = mutableListOf<Link>()
             for ((u, pat) in sites) {
                 if (u.isBlank()) continue
-                all += huntSite(u, pat, name, log)
+                all += huntSite(u, pat, names, log)
             }
             val seen = mutableSetOf<String>(); val merged = mutableListOf<Link>()
             for (f in all.sortedByDescending { it.q }) if (seen.add(f.u)) merged.add(f)
-            if (merged.isEmpty()) merged += webFallback(name, kind, log)
-            merged.take(200)
+            if (merged.isEmpty()) merged += webFallback(names, kind, log)
+            merged.take(1000)
         }
 }
