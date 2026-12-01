@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -40,6 +41,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -54,6 +56,12 @@ private const val PREP_STUCK_MS = 15L * 60L * 1000L
 // لو محدش لقطه في 90 ثانية، الفون بيكمّل كخط احتياطي بدل ما الصف يفضل معلق.
 private const val SERVER_HARVEST = true
 private const val SERVER_PICKUP_WAIT_MS = 90_000L
+
+// خانة الاسم معزولة في composable صغيرة: الكتابة بتعيد رسم الخانة بس، مش الشاشة كلها
+@Composable
+private fun PrepNameField(value: String, onChange: (String) -> Unit) {
+    Field("اسم الفيلم أو المسلسل", value, onChange)
+}
 
 /**
  * قسم التهيئة: مواقع المصادر (إضافة/حذف/تحقق)، كتابة اسم فيلم أو مسلسل، ومتابعة الكارت لحد ما الروابط
@@ -102,20 +110,25 @@ fun PrepPanel() {
             @Suppress("UNCHECKED_CAST")
             sites = (d?.get("sites") as? List<Map<String, Any?>>).orEmpty()
         }
-        val r2 = Repo.db.collection("prepjobs").addSnapshotListener { qs, _ ->
+        val r2 = Repo.db.collection("prepjobs").limit(40).addSnapshotListener { qs, _ ->
             jobs = (qs?.documents.orEmpty()).map { it.id to (it.data ?: emptyMap()) }
                 .sortedByDescending { (it.second["created"] as? Number)?.toLong() ?: 0L }
         }
         val r3 = Repo.db.collection("adminsupport").document("main").collection("msgs")
             .orderBy("at", com.google.firebase.firestore.Query.Direction.DESCENDING).limit(40)
             .addSnapshotListener { qs, _ ->
-                cards = (qs?.documents.orEmpty()).mapNotNull { d ->
-                    if ((d.getString("from") ?: "") != "assistant") return@mapNotNull null
-                    val inner = Seal.open(d.id, d.data ?: emptyMap())
-                    @Suppress("UNCHECKED_CAST")
-                    val c = inner["card"] as? Map<String, Any?> ?: return@mapNotNull null
-                    if ((c["cid"] as? String).isNullOrBlank()) return@mapNotNull null
-                    d.id to c
+                // فك الختم AES تقيل: بيتعمل على IO مش على الـmain thread
+                val docs = qs?.documents.orEmpty()
+                scope.launch(Dispatchers.IO) {
+                    val list = docs.mapNotNull { d ->
+                        if ((d.getString("from") ?: "") != "assistant") return@mapNotNull null
+                        val inner = try { Seal.open(d.id, d.data ?: emptyMap()) } catch (_: Throwable) { return@mapNotNull null }
+                        @Suppress("UNCHECKED_CAST")
+                        val c = inner["card"] as? Map<String, Any?> ?: return@mapNotNull null
+                        if ((c["cid"] as? String).isNullOrBlank()) return@mapNotNull null
+                        d.id to c
+                    }
+                    withContext(Dispatchers.Main) { cards = list }
                 }
             }
         onDispose { r1.remove(); r2.remove(); r3.remove() }
@@ -559,7 +572,7 @@ fun PrepPanel() {
         // ---- البحث عن عنوان ----
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("ابحث عن فيلم أو مسلسل", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = C.Soft)
-            Field("اسم الفيلم أو المسلسل", name, { name = it })
+            PrepNameField(name, { name = it })
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = kind == "movie", onClick = { kind = "movie" }, label = { Text("فيلم") })
                 FilterChip(selected = kind == "series", onClick = { kind = "series" }, label = { Text("مسلسل") })
@@ -572,8 +585,12 @@ fun PrepPanel() {
                 }
                 Text("كل حلقة بتدخل مهمة لوحدها بجلسة وتوكن خاصين بيها. الحلقات بتشتغل واحدة ورا التانية.", fontSize = 11.sp, color = C.Muted)
             }
+            if (busy) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = C.Green, strokeWidth = 2.dp)
+                Text("  بيدور…", fontSize = 12.sp, color = C.Muted)
+            }
             BrandButton("ابحث", {
-                if (name.isBlank()) msg = "اكتب الاسم الأول" else scope.launch {
+                if (name.isBlank()) msg = "اكتب الاسم الأول" else scope.launch(Dispatchers.IO) {
                     busy = true; msg = ""; matches = emptyList()
                     try {
                         val key = Tmdb.serverKey()
