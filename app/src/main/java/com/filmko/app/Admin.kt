@@ -171,7 +171,8 @@ fun AdminScreen(nav: Nav) {
         "الإعلانات" to listOf("زر ادعمنا"),
         "الأجهزة" to listOf("الأجهزة"),
         "الدعم" to listOf("الدعم"),
-        "التهيئة" to listOf("التهيئة")
+        "التهيئة" to listOf("التهيئة"),
+        "الإعدادات" to listOf("الإعدادات")
     )
 
     Column(Modifier.fillMaxSize()) {
@@ -205,6 +206,7 @@ fun AdminScreen(nav: Nav) {
             30 -> UsersTab()
             40 -> ChatAdminTab()
             50 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { PrepPanel() }
+            60 -> SettingsTab()
             else -> ContentTab(nav)
         } }
     }
