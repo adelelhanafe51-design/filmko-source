@@ -271,6 +271,7 @@ fun PrepPanel() {
                             (pc["atitle"] as? String).orEmpty(),
                         ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
                         val site0 = enabled.firstOrNull()?.first ?: ""
+                        var dbg = ""
                         // كتابة اللوج أثناء الشغل: كل ثانيتين بالكتير (debounce) بدل كتابة مع كل سطر
                         var lastW = 0L
                         val pushLog: suspend () -> Unit = {
@@ -279,7 +280,7 @@ fun PrepPanel() {
                                 lastW = now
                                 try {
                                     Repo.db.collection("prepjobs").document(jid)
-                                        .update(mapOf("log" to log.takeLast(20), "stage" to "hunt")).await()
+                                        .update(mapOf("log" to log.takeLast(300), "stage" to "hunt")).await()
                                 } catch (_: Throwable) {}
                             }
                         }
@@ -293,12 +294,15 @@ fun PrepPanel() {
                                         DeviceHunt.hunt(names, (pc["kind"] as? String).orEmpty(), enabled, log) { url: String ->
                                             val r = ses.render(url)
                                             log.add("جلسة ${ses.id} خطوة ${ses.hopCount()}: ${url.take(60)} ← ${(r.finalUrl ?: url).take(60)}")
+                                            if (r.nav.size > 2) log.add("تنقل (${r.nav.size}): " + r.nav.drop(1).joinToString(" → ") { it.take(70) })
+                                            if (r.how.isNotBlank() && r.how != "none") log.add("نوع التحويل: ${r.how}")
+                                            if (dbg.isEmpty() && (r.how == "meta" || r.how == "js" || r.how == "30x") && !r.html.isNullOrBlank()) dbg = r.html.take(200000)
                                             if (r.captcha && r.html.isNullOrBlank()) log.add("كابتشا على $url — محتاج تدخل، وقفت")
                                             else if (r.challenged) log.add("تحدي حماية على $site0 — لسه واقف")
                                             else if (r.captcha) log.add("الصفحة فيها كود كابتشا والمحتوى موجود — مش تحدي")
                                             else if (r.html.isNullOrBlank()) log.add("جلسة الجهاز رجّعت صفحة فاضية على $url")
                                             pushLog()
-                                            DeviceHunt.Rendered(r.html, r.challenged, r.captcha, r.finalUrl)
+                                            DeviceHunt.Rendered(r.html, r.challenged, r.captcha, r.finalUrl, r.nav, r.how)
                                         }
                                     }
                                 } finally { try { ses.close() } catch (_: Throwable) {} }
@@ -315,7 +319,7 @@ fun PrepPanel() {
                                     "state" to "found",
                                     "links" to verified.take(1000).map { mapOf("u" to it.u, "q" to it.q, "s" to it.s, "e" to it.e) },
                                     "dv" to true,   // اتتحقق على الجهاز — السيرفر ميعيدش الفحص
-                                    "log" to log.takeLast(20),
+                                    "log" to log.takeLast(300),
                                     "foundAt" to System.currentTimeMillis(),
                                 )).await()
                                 kick("ext_watch.yml")
@@ -330,11 +334,13 @@ fun PrepPanel() {
                                 msg = "$why."
                             }
                         } else if (log.any { it.contains("رجّعت الرئيسية") }) {
-                            Repo.db.collection("prepjobs").document(jid).update(mapOf(
+                            val upd = mutableMapOf<String, Any>(
                                 "state" to "needs-session",
                                 "needsSession" to true,
-                                "log" to log.takeLast(20),
-                            )).await()
+                                "log" to log.takeLast(300),
+                            )
+                            if (dbg.isNotBlank()) upd["dbgHtml"] = dbg
+                            Repo.db.collection("prepjobs").document(jid).update(upd).await()
                             msg = "الموقع رجّع الرئيسية بدل صفحة الفيلم — الجلسة مش مكمّلة."
                         } else if (chSite != null) {
                             // تحدي حماية = مفيش فشل يظهر للمستخدم: الوظيفة تفضل searching وneedsBrowser يوصّل الموقع والاسم
@@ -342,7 +348,8 @@ fun PrepPanel() {
                             Repo.db.collection("prepjobs").document(jid).update(mapOf(
                                 "needsBrowser" to chSite,
                                 "query" to names.firstOrNull().orEmpty(),
-                                "log" to log.takeLast(20),
+                                "log" to log.takeLast(300),
+                                "dbgHtml" to dbg,
                             )).await()
                             msg = "بيدور في المواقع وهيكمل لوحده."
                         } else {

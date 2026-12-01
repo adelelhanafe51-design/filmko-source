@@ -79,7 +79,21 @@ object DeviceHunt {
     }
 
     /** نتيجة جلسة الجهاز: HTML + حالة الحماية + الرابط النهائي اللي الصفحة استقرت عليه */
-    class Rendered(val html: String?, val challenged: Boolean, val captcha: Boolean, val finalUrl: String?)
+    class Rendered(val html: String?, val challenged: Boolean, val captcha: Boolean, val finalUrl: String?,
+                   val nav: List<String> = emptyList(), val how: String = "")
+
+    /** نوع التحويل من الرابط المطلوب للرابط اللي استقر عليه: ميتا في الصفحة، جافاسكربت، ولا 30x من السيرفر */
+    fun redirectKind(html: String, landed: String, want: String): String {
+        if (landed.isBlank() || want.isBlank() || landed.trimEnd('/') == want.trimEnd('/')) return "none"
+        val key = landed.substringAfter("://").trimEnd('/').substringAfter('/').take(20)
+        if (key.isBlank()) return "30x"
+        try {
+            for (m in METAREF.findAll(html)) if (m.groupValues[1].contains(key)) return "meta"
+            for (m in JSREPL.findAll(html)) if (m.groupValues[1].contains(key)) return "js"
+            for (m in JSLOC.findAll(html)) if (m.groupValues[1].contains(key)) return "js"
+        } catch (_: Throwable) {}
+        return "30x"
+    }
 
 
 

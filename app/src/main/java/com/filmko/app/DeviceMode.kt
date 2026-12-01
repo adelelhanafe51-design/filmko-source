@@ -112,7 +112,7 @@ object WebQueue {
  * مفيش حالة مشتركة بين المهام: كل مهمة بتفتح جلستها وتقفلها في الاخر.
  */
 class WebSession(ctx: Context) {
-    data class Out(val html: String?, val challenged: Boolean, val captcha: Boolean, val finalUrl: String?)
+    data class Out(val html: String?, val challenged: Boolean, val captcha: Boolean, val finalUrl: String?, val nav: List<String> = emptyList(), val how: String = "")
 
     private val app: Context = ctx.applicationContext
     private var wv: WebView? = null
@@ -160,6 +160,7 @@ class WebSession(ctx: Context) {
         val web = cur
         if (web == null) return@withContext Out(null, false, false, null)
         hops += 1
+        val nav = mutableListOf(url)
         suspendCoroutine<Out> { cont ->
             var done = false
             var landed = url
@@ -174,11 +175,11 @@ class WebSession(ctx: Context) {
             try {
                 web.webViewClient = object : WebViewClient() {
                     override fun onPageStarted(view: WebView?, u: String?, fav: android.graphics.Bitmap?) {
-                        if (!u.isNullOrBlank()) landed = u
+                        if (!u.isNullOrBlank()) { landed = u; if (nav.lastOrNull() != u) nav.add(u) }
                     }
                     override fun onPageFinished(view: WebView?, u: String?) {
                         if (!u.isNullOrBlank()) landed = u
-                        Handler(Looper.getMainLooper()).postDelayed({ grab(web, url, { landed }, finish) }, settleMs)
+                        Handler(Looper.getMainLooper()).postDelayed({ grab(web, url, { landed }, nav, finish) }, settleMs)
                     }
                     override fun onReceivedError(view: WebView?, r: WebResourceRequest?, e: WebResourceError?) {}
                 }
@@ -188,7 +189,7 @@ class WebSession(ctx: Context) {
         }
     }
 
-    private fun grab(web: WebView, want: String, landed: () -> String, done: (Out) -> Unit) {
+    private fun grab(web: WebView, want: String, landed: () -> String, nav: List<String>, done: (Out) -> Unit) {
         try {
             web.evaluateJavascript("(function(){try{return document.documentElement.outerHTML}catch(e){return ''}})()") { raw ->
                 val html = decodeJs(raw)
@@ -196,7 +197,8 @@ class WebSession(ctx: Context) {
                 val ch = CHALLENGE.any { it in low }
                 val cap = CAPTCHA.any { it in low }
                 val fin = landed().ifBlank { try { web.url ?: want } catch (_: Throwable) { want } }
-                done(Out(if (ch) null else html, ch, cap, fin))
+                val how = try { DeviceHunt.redirectKind(html, fin, want) } catch (_: Throwable) { "" }
+                done(Out(if (ch) null else html, ch, cap, fin, nav.toList(), how))
             }
         } catch (_: Throwable) { done(Out(null, false, false, landed())) }
     }
@@ -297,6 +299,7 @@ class DeviceModeService : Service() {
                     .map { it.trim() }.filter { it.isNotBlank() }.distinct()
                 if (names.isEmpty()) continue
                 val log = TimedLog()
+                var dbg = ""
                 val found = try {
                     WebQueue.run {
                         val ses = WebSession(this@DeviceModeService)
@@ -307,18 +310,22 @@ class DeviceModeService : Service() {
                                 DeviceHunt.hunt(names, d.getString("kind") ?: "", listOf(site to ""), log) { url: String ->
                                     val r = ses.render(url)
                                     log.add("جلسة ${ses.id} خطوة ${ses.hopCount()}: ${url.take(60)} ← ${(r.finalUrl ?: url).take(60)}")
+                                    if (r.nav.size > 2) log.add("تنقل (${r.nav.size}): " + r.nav.drop(1).joinToString(" → ") { it.take(70) })
+                                    if (r.how.isNotBlank() && r.how != "none") log.add("نوع التحويل: ${r.how}")
                                     if (r.captcha && r.html.isNullOrBlank()) { log.add("كابتشا على $url — محتاج تدخل، وقفت"); askUser(r.finalUrl ?: url) }
                                     else if (r.challenged) { log.add("تحدي حماية على $url — لسه واقف"); askUser(r.finalUrl ?: url) }
                                     else if (r.captcha) log.add("الصفحة فيها كود كابتشا والمحتوى موجود — مش تحدي")
                                     else if (r.html.isNullOrBlank()) log.add("جلسة الجهاز رجّعت صفحة فاضية على $url")
-                                    DeviceHunt.Rendered(r.html, r.challenged, r.captcha, r.finalUrl)
+                                    if (dbg.isEmpty() && (r.how == "meta" || r.how == "js" || r.how == "30x") && !r.html.isNullOrBlank()) dbg = r.html.take(200000)
+                                    DeviceHunt.Rendered(r.html, r.challenged, r.captcha, r.finalUrl, r.nav, r.how)
                                 }
                             }
                         } finally { try { ses.close() } catch (_: Throwable) {} }
                     }
                 } catch (_: Throwable) { null }
                 if (found.isNullOrEmpty()) {
-                    val upd = mutableMapOf<String, Any>("log" to log.takeLast(20))
+                    val upd = mutableMapOf<String, Any>("log" to log.takeLast(300))
+                    if (dbg.isNotBlank()) upd["dbgHtml"] = dbg
                     if (log.any { it.contains("رجّعت الرئيسية") }) {
                         upd["state"] = "needs-session"
                         upd["needsSession"] = true
@@ -339,7 +346,7 @@ class DeviceModeService : Service() {
                         "links" to verified.take(1000).map { mapOf("u" to it.u, "q" to it.q, "s" to it.s, "e" to it.e) },
                         "dv" to true,
                         "needsBrowser" to FieldValue.delete(),
-                        "log" to log.takeLast(20),
+                        "log" to log.takeLast(300),
                         "foundAt" to System.currentTimeMillis(),
                     )).await()
                 } catch (_: Throwable) {}
