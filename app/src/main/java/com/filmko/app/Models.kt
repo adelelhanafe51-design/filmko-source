@@ -48,6 +48,7 @@ data class Title(
     val genre: String,
     val quality: String,
     val seasons: Int,
+    val seasonPosters: Map<String, String> = emptyMap(),   // بوستر أصلي لكل موسم من TMDb (sp)
     val createdAt: Long,
     val published: Boolean,
     val links: Links,
@@ -101,6 +102,7 @@ fun DocumentSnapshot.toTitle(): Title? {
         genre = m.s("genre"),
         quality = m.s("quality"),
         seasons = m.n("seasons").toInt(),
+        seasonPosters = (m["sp"] as? Map<*, *>)?.mapNotNull { (k, v) -> (v as? String)?.takeIf { it.isNotBlank() }?.let { k.toString() to it } }?.toMap() ?: emptyMap(),
         createdAt = m.n("createdAt"),
         published = m["published"] != false,
         links = m.toLinks(),

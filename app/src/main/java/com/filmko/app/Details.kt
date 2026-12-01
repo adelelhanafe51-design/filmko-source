@@ -99,6 +99,9 @@ fun DetailsBody(t: Title, all: List<Title>, nav: Nav) {
     var report by remember { mutableStateOf(false) }
     val seasons = remember(eps) { eps.map { it.season }.distinct().sorted() }
     val season = seasonSel ?: seasons.firstOrNull() ?: 1
+    // بوستر الموسم المختار من TMDb — مش بوستر المسلسل متكرر لكل موسم
+    val seasonPoster = remember(t.seasonPosters, season) { t.seasonPosters[season.toString()].orEmpty() }
+    val coverPoster = seasonPoster.ifBlank { t.poster }
     val similar = remember(all, t.id) { all.filter { it.published && it.section == t.section && it.id != t.id }.byRelease().take(12) }
     val lastId = remember(t.id) { Repo.lastEp(t.id) }
     val now = System.currentTimeMillis()
@@ -129,7 +132,7 @@ fun DetailsBody(t: Title, all: List<Title>, nav: Nav) {
                 Box(Modifier.fillMaxWidth()) {
                 Box(Modifier.matchParentSize().clip(RoundedCornerShape(18.dp))) {
                     AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current).data(t.poster.ifBlank { null }).size(24, 36).crossfade(false).build(),
+                        model = ImageRequest.Builder(LocalContext.current).data(coverPoster.ifBlank { null }).size(24, 36).crossfade(false).build(),
                         contentDescription = null, contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
                         modifier = Modifier.fillMaxSize().alpha(0.35f)
                     )
@@ -138,7 +141,7 @@ fun DetailsBody(t: Title, all: List<Title>, nav: Nav) {
                 Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val dctx = LocalContext.current
                     AsyncImage(
-                        model = ImageRequest.Builder(dctx).data(t.poster.ifBlank { null }).size(Perf.detailW(dctx), Perf.detailH(dctx)).crossfade(false).build(),
+                        model = ImageRequest.Builder(dctx).data(coverPoster.ifBlank { null }).size(Perf.detailW(dctx), Perf.detailH(dctx)).crossfade(false).build(),
                         contentDescription = t.name, contentScale = ContentScale.Crop,
                         modifier = Modifier.width(if (si.wide) 170.dp else 118.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)).background(C.Card)
                     )
