@@ -1,25 +1,25 @@
 package com.filmko.app
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.height
-import androidx.compose.ui.layout.ContentScale
-import coil.compose.AsyncImage
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,327 +32,132 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
-import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /**
- * قسم التهيئة: مواقع المصادر (إضافة/حذف/تحقق)، كتابة اسم فيلم أو مسلسل، ومتابعة الكارت لحد ما الروابط
- * تدخل المهام وتشتغل الدورة كلها. المواقع في hub/prep_sites، والمهام في prepjobs، والكارت المشفر في
- * adminsupport/main/msgs — والتأكيد بيشغّل نفس مسار الدورة الموجود (support_intake confirm -> pqueue -> publish).
+ * قسم التهيئة: لوحة اللينك.
+ * متصفح حقيقي جوه التطبيق يفتح الموقع، يدوس «تحميل»، يستنى قسم التحميل، بضغطة مطوّلة على يمين زرار
+ * الجودة 1080p في «فائق السرعة» ياخد اللي الموقع بينسخه، ويختار اللينك بالشكل (mp4 / vk) — من غير أي
+ * مطابقة نص ثابت. مفيش jetload خالص.
+ * تحت اللوحة: زر صغير «كمّل للدورة» بيكتب مهمة في prepjobs ويبعت الدورة زي الأول.
  */
 @Composable
 fun PrepPanel() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var sites by remember { mutableStateOf<List<Map<String, Any?>>>(emptyList()) }
-    var jobs by remember { mutableStateOf<List<Pair<String, Map<String, Any?>>>>(emptyList()) }
-    var newSite by remember { mutableStateOf("") }
+    val ui = remember { Handler(Looper.getMainLooper()) }
+    val logState = remember { mutableStateOf("") }
+    var site by remember { mutableStateOf("https://cimanow.cc") }
     var name by remember { mutableStateOf("") }
-    var kind by remember { mutableStateOf("movie") }
-    var msg by remember { mutableStateOf("") }
+    var links by remember { mutableStateOf<List<String>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
-    var cards by remember { mutableStateOf<List<Pair<String, Map<String, Any?>>>>(emptyList()) }
-    var hidden by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var matches by remember { mutableStateOf<List<Map<String, Any?>>>(emptyList()) }
-    var siteMsg by remember { mutableStateOf("") }
 
-    fun normSite(u: String): String {
-        var h = u.trim().lowercase()
-        h = h.replace(Regex("^https?://"), "").trimEnd('/')
-        if (h.startsWith("www.")) h = h.substring(4)
-        return h
+    fun log(s: String) {
+        ui.post { logState.value = (logState.value + s + "\n").takeLast(8000) }
     }
 
-    DisposableEffect(Unit) {
-        val r1 = Repo.db.collection("hub").document("prep_sites").addSnapshotListener { d, _ ->
-            @Suppress("UNCHECKED_CAST")
-            sites = (d?.get("sites") as? List<Map<String, Any?>>).orEmpty()
-        }
-        val r2 = Repo.db.collection("prepjobs").addSnapshotListener { qs, _ ->
-            jobs = (qs?.documents.orEmpty()).map { it.id to (it.data ?: emptyMap()) }
-                .sortedByDescending { (it.second["created"] as? Number)?.toLong() ?: 0L }
-        }
-        val r3 = Repo.db.collection("adminsupport").document("main").collection("msgs")
-            .orderBy("at", com.google.firebase.firestore.Query.Direction.DESCENDING).limit(40)
-            .addSnapshotListener { qs, _ ->
-                cards = (qs?.documents.orEmpty()).mapNotNull { d ->
-                    if ((d.getString("from") ?: "") != "assistant") return@mapNotNull null
-                    val inner = Seal.open(d.id, d.data ?: emptyMap())
-                    @Suppress("UNCHECKED_CAST")
-                    val c = inner["card"] as? Map<String, Any?> ?: return@mapNotNull null
-                    if ((c["cid"] as? String).isNullOrBlank()) return@mapNotNull null
-                    d.id to c
-                }
-            }
-        onDispose { r1.remove(); r2.remove(); r3.remove() }
+    fun copy(u: String) {
+        try {
+            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("الرابط", u))
+        } catch (_: Throwable) {}
+        ctx.toast("تم النسخ ✓")
+        log("تم النسخ ✓ — الرابط بقى في الحافظة")
     }
 
-    fun saveSites(list: List<Map<String, Any?>>) {
-        scope.launch {
-            try { Repo.db.collection("hub").document("prep_sites").set(mapOf("sites" to list)).await() } catch (e: Exception) { msg = "مقدرتش أحفظ: ${e.message?.take(60)}" }
-        }
+    val web = remember {
+        PrepWeb(ctx) { s -> ui.post { logState.value = (logState.value + s + "\n").takeLast(8000) } }
     }
 
     fun kick(workflow: String, body: JSONObject? = null) {
         val repo = VidLink.repo(); val tok = VidLink.cfg().key.trim()
-        if (repo.isBlank() || tok.isBlank()) return
+        if (repo.isBlank() || tok.isBlank()) { log("الدورة مش هتتبعت: إعدادات GitHub ناقصة"); return }
         scope.launch {
             try {
                 Http.call("POST", "https://api.github.com/repos/$repo/actions/workflows/$workflow/dispatches",
                     mapOf("Authorization" to "Bearer $tok", "Accept" to "application/vnd.github+json"),
                     (body ?: JSONObject().put("ref", "main")).toString())
-            } catch (_: Throwable) {}
+                log("الدورة اتبعتت: $workflow")
+            } catch (e: Throwable) { log("الدورة ما اتبعتتش: " + (e.message ?: "").take(60)) }
+        }
+    }
+
+    fun kickPrep() {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                val jid = "p" + System.currentTimeMillis().toString(36)
+                Repo.db.collection("prepjobs").document(jid).set(mapOf(
+                    "state" to "searching",
+                    "name" to name.trim(),
+                    "site" to site.trim(),
+                    "links" to links,
+                    "created" to System.currentTimeMillis(),
+                    "approvedAt" to System.currentTimeMillis(),
+                )).await()
+                log("المهمة $jid اتكتبت في prepjobs — ببعت الدورة")
+                kick("ext_watch.yml")
+            } catch (e: Throwable) {
+                log("مش قادر أكتب المهمة: " + (e.message ?: "").take(60))
+            }
+            busy = false
         }
     }
 
     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
 
-        // ---- وضع الجهاز المخصص: الجهاز يفضل شغال وياخد المهام اللي محتاجة متصفح ----
-        var dmOn by remember { mutableStateOf(DeviceMode.isOn()) }
-        val dmStatus by DeviceMode.status.collectAsState()
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Switch(checked = dmOn, onCheckedChange = { on -> dmOn = on; DeviceMode.setOn(ctx, on) })
-            Column(Modifier.weight(1f)) {
-                Text("وضع الجهاز المخصص", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = C.Soft)
-                Text(
-                    if (dmOn) "تلقائي: " + dmStatus else "مقفول — شغّله عشان المهام اللي الموقع بيرد عليها بتحدي تتحل من الجهاز",
-                    fontSize = 11.sp, color = C.Muted
-                )
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("لوحة اللينك", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = C.Soft)
+            Text("بتفتح الموقع، تدوس تحميل، وتضغط مطوّل على زرار الجودة عشان تاخد اللينك اللي الموقع بينسخه.", fontSize = 11.sp, color = C.Muted)
+            OutlinedTextField(
+                value = site, onValueChange = { site = it },
+                label = { Text("الموقع") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = name, onValueChange = { name = it },
+                label = { Text("اسم الفيلم") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = {
+                    if (busy) return@Button
+                    if (name.isBlank()) { ctx.toast("اكتب اسم الفيلم"); return@Button }
+                    busy = true
+                    links = emptyList()
+                    PrepHunt.onLink = { u -> ui.post { copy(u) } }
+                    scope.launch {
+                        try {
+                            val all = PrepHunt.run(web, site, listOf(name)) { s -> log(s) }
+                            val shown = PrepHunt.pick(all)
+                            val got = (if (shown.isNotEmpty()) shown else all).map { it.url }.filter { it.isNotBlank() }
+                            links = got
+                            log(if (got.isEmpty()) "مفيش لينك اتلقى" else "النتيجة: " + got.size + " لينك")
+                        } catch (e: Throwable) {
+                            log("وقف: " + (e.message ?: "").take(80))
+                        }
+                        busy = false
+                    }
+                }, enabled = !busy) { Text(if (busy) "شغال…" else "هات اللينك") }
+                TextButton(onClick = { kickPrep() }, enabled = !busy) { Text("كمّل للدورة") }
             }
-        }
-
-        // ---- مواقع المصادر ----
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("مواقع المصادر", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = C.Soft)
-            Text("المواقع اللي النظام بيدور فيها. بيجربها بالترتيب وياخد أعلى جودة وأسرع رابط.", fontSize = 11.sp, color = C.Muted)
-            if (sites.isEmpty()) Text("مفيش مواقع لسه. ضيف رابط موقع واتحقق.", fontSize = 12.sp, color = C.Muted)
-            sites.forEachIndexed { i, s ->
-                val on = s["on"] != false
+            links.forEach { u ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
-                        val nm = (s["name"] as? String).orEmpty()
-                        if (nm.isNotBlank()) Text(nm, fontSize = 12.sp, color = if (on) C.Soft else C.Muted, fontWeight = FontWeight.SemiBold)
-                        Text((s["u"] as? String).orEmpty(), fontSize = 11.sp, color = C.Muted, maxLines = 1)
-                        val stv = (s["st"] as? String).orEmpty()
-                        Text(when {
-                            stv == "checking" -> "بيتحقق…"
-                            on && stv == "ok" -> "شغال ✓"
-                            on && stv == "fail" -> "مفعل — فشل آخر تحقق"
-                            on -> "مفعل"
-                            stv == "fail" -> "متوقف — فشل التحقق"
-                            else -> "متوقف"
-                        }, fontSize = 10.sp, color = if (on && stv != "fail") C.Green else C.Muted)
-                    }
-                    androidx.compose.material3.Switch(checked = on, onCheckedChange = { v ->
-                        val host = normSite((s["u"] as? String).orEmpty())
-                        saveSites(sites.mapIndexed { j, x -> if (j == i) x + mapOf("on" to v, "st" to (if (v) "checking" else (x["st"] ?: ""))) else x })
-                        if (v && host.isNotBlank()) scope.launch {
-                            val ok = try { Http.call("GET", "https://$host").code in 200..399 } catch (e: Exception) { false }
-                            saveSites(sites.map { x -> if (normSite((x["u"] as? String).orEmpty()) == host) x + mapOf("st" to (if (ok) "ok" else "fail")) else x })
-                        }
-                    })
-                    TextButton(onClick = { saveSites(sites.filterIndexed { j, _ -> j != i }) }) { Text("حذف", color = C.Red, fontSize = 12.sp) }
-                }
-            }
-            Field("رابط موقع (https://…)", newSite, { newSite = it.trim() })
-            BrandButton(if (busy) "لحظة…" else "إضافة", {
-                if (!busy && newSite.isNotBlank()) {
-                    val host = normSite(newSite)
-                    when {
-                        host.isBlank() -> siteMsg = "اكتب رابط صحيح"
-                        sites.any { normSite((it["u"] as? String).orEmpty()) == host } -> siteMsg = "الموقع ده موجود بالفعل"
-                        else -> {
-                            saveSites(sites + mapOf("u" to "https://$host", "on" to false, "name" to "", "st" to "checking"))
-                            newSite = ""
-                            siteMsg = "اتضاف ✓ — بيتحقق لوحده في الخلفية"
-                            scope.launch {
-                                val ok = try { Http.call("GET", "https://$host").code in 200..399 } catch (e: Exception) { false }
-                                saveSites(sites.map { x ->
-                                    if (normSite((x["u"] as? String).orEmpty()) == host)
-                                        x + mapOf("on" to ok, "st" to (if (ok) "ok" else "fail"))
-                                    else x
-                                })
-                                siteMsg = if (ok) "الموقع بيرد ✓ واشتغل تلقائي" else "الموقع مش بيرد — اتعلم فاشل ومش هيدخل في الشغل"
-                            }
-                        }
-                    }
-                }
-            }, Modifier.fillMaxWidth(), enabled = !busy)
-            if (siteMsg.isNotBlank()) Text(siteMsg, fontSize = 12.sp, color = C.Muted)
-        }
-
-        // ---- البحث عن عنوان ----
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("ابحث عن فيلم أو مسلسل", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = C.Soft)
-            Field("اسم الفيلم أو المسلسل", name, { name = it })
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = kind == "movie", onClick = { kind = "movie" }, label = { Text("فيلم") })
-                FilterChip(selected = kind == "series", onClick = { kind = "series" }, label = { Text("مسلسل") })
-            }
-            BrandButton("ابحث", {
-                if (name.isBlank()) msg = "اكتب الاسم الأول" else scope.launch {
-                    busy = true; msg = ""; matches = emptyList()
-                    try {
-                        val key = Tmdb.serverKey()
-                        val k = if (kind == "series") "tv" else "movie"
-                        val seen = mutableSetOf<Int>()
-                        val out = mutableListOf<org.json.JSONObject>()
-                        val enHits = mutableMapOf<Int, org.json.JSONObject>()
-                        // اللغتين دايمًا: ar للاسم المعرب وen-US للبوستر الأصلي — مفيش break بينهم
-                        for (lang in listOf("ar", "en-US")) {
-                            val arr = org.json.JSONObject(httpGet("https://api.themoviedb.org/3/search/$k?api_key=$key&language=$lang&query=" +
-                                java.net.URLEncoder.encode(name.trim(), "UTF-8"))).optJSONArray("results") ?: continue
-                            for (ix in 0 until arr.length()) {
-                                val o = arr.getJSONObject(ix)
-                                val id = o.optInt("id")
-                                if (id <= 0) continue
-                                if (lang == "en-US") enHits[id] = o
-                                if (seen.add(id)) out.add(o)
-                            }
-                        }
-                        if (out.isEmpty()) msg = "مش لاقي الاسم ده — جرب تكتبه بطريقة تانية"
-                        else matches = out.take(6).map { hit ->
-                            // القاعدة الثابتة: الاسم المعروض هو original_title/original_name زي ما الإنتاج سمّاه — ممنوع ترجمة حرفية. المترجمات أسماء مستعارة للبحث بس
-                            val loc = hit.optString(if (kind == "series") "name" else "title")
-                            val orig = hit.optString(if (kind == "series") "original_name" else "original_title")
-                            val isAr = hit.optString("original_language") == "ar"
-                            // عربي بس متسوّق باسم إنجليزي (العنوان المعرب في TMDb ترجمة مش الاسم): يعرض الإنجليزي — زي 7 Dogs
-                            val enT = enHits[hit.optInt("id")]?.optString(if (kind == "series") "name" else "title").orEmpty()
-                            val t = if (isAr && loc.isNotBlank() && orig.isNotBlank() && loc != orig) enT.ifBlank { orig } else orig.ifBlank { loc }
-                            // البوستر: الأجنبي دايمًا بوستر TMDb الأصلي (en-US)، مش أي بوستر مترجم
-                            val posterHit = if (isAr) hit else (enHits[hit.optInt("id")] ?: hit)
-                            val pp = posterHit.optString("poster_path")
-                            mapOf(
-                                "name" to name.trim(), "title" to t, "tmdbId" to hit.optInt("id"),
-                                "otitle" to hit.optString(if (kind == "series") "original_name" else "original_title"),
-                                "atitle" to loc,
-                                "kind" to kind, "type" to if (kind == "series") "series" else "movie",
-                                "year" to hit.optString(if (kind == "series") "first_air_date" else "release_date").take(4),
-                                "poster" to (if (pp.isBlank() || pp == "null") "" else "https://image.tmdb.org/t/p/w500$pp"),
-                            )
-                        }
-                    } catch (e: Exception) { msg = "مقدرتش أجيب العنوان: ${e.message?.take(60)}" }
-                    busy = false
-                }
-            }, Modifier.fillMaxWidth(), enabled = !busy)
-        }
-
-        // التهيئة منتج نقي: اختيار العنوان الصح = بدء المهمة فورًا، مفيش زر تأكيد ولا خطوة بشرية
-        fun startPrep(pc: Map<String, Any?>) {
-            if (busy) return
-            scope.launch {
-                    busy = true; msg = ""
-                    try {
-                        val jid = "p" + System.currentTimeMillis().toString(36)
-                        Repo.db.collection("prepjobs").document(jid)
-                            .set(pc + mapOf(
-                                "state" to "searching",
-                                "created" to System.currentTimeMillis(),
-                                "approvedAt" to System.currentTimeMillis(),   // بصمة تأكيد الأدمن نفسه
-                            )).await()
-                        msg = "اتأكد — بيدور في المواقع من جهازك دلوقتي…"
-                        val enabled = sites.filter { it["on"] != false }
-                            .map { ((it["u"] as? String).orEmpty()) to ((it["pat"] as? String).orEmpty()) }
-                            .filter { it.first.isNotBlank() }
-                        val log = TimedLog()
-                        // كل صيغ الاسم: المكتوب + العربي من TMDb + الأصلي — المواقع العربية بترشّح بالعربي
-                        val names = listOf(
-                            (pc["name"] as? String).orEmpty(),
-                            (pc["title"] as? String).orEmpty(),
-                            (pc["otitle"] as? String).orEmpty(),
-                            (pc["atitle"] as? String).orEmpty(),
-                        ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
-                        val found = withTimeoutOrNull(150_000) {
-                            DeviceHunt.hunt(names, (pc["kind"] as? String).orEmpty(), enabled, log)
-                        }
-                        // موقع رد بتحدي؟ يتسجّل needsBrowser والدورة تكمل أوتوماتيك من غير أي عنصر واجهة
-                        val chSite = log.firstOrNull { it.contains("تحدي حماية على ") }
-                            ?.substringAfter("تحدي حماية على ")?.trim()?.substringBefore(' ')
-                        if (!found.isNullOrEmpty()) {
-                            // التحقق على الجهاز نفسه: التوكنات الموقّعة مربوطة بآي بي الجهاز، ففحص السيرفر بيرفضها غلط
-                            val verified = DeviceHunt.verifyOnDevice(found, log)
-                            if (verified.isNotEmpty()) {
-                                Repo.db.collection("prepjobs").document(jid).update(mapOf(
-                                    "state" to "found",
-                                    "links" to verified.take(1000).map { mapOf("u" to it.u, "q" to it.q, "s" to it.s, "e" to it.e) },
-                                    "dv" to true,   // اتتحقق على الجهاز — السيرفر ميعيدش الفحص
-                                    "log" to log.takeLast(20),
-                                    "foundAt" to System.currentTimeMillis(),
-                                )).await()
-                                kick("ext_watch.yml")
-                                msg = "لاقى ${verified.size} لينك شغال ✓ (اتحقق منهم على جهازك نفسه) — السيرفر بيكمل الدورة لوحده."
-                            } else {
-                                val why = "لاقى ${found.size} لينك بس ولا واحد رد من جهازك"
-                                Repo.db.collection("prepjobs").document(jid).update(mapOf(
-                                    "state" to "failed",
-                                    "log" to (log.takeLast(19) + tlStamp(why)),
-                                    "foundAt" to System.currentTimeMillis(),
-                                )).await()
-                                msg = "$why."
-                            }
-                        } else if (chSite != null) {
-                            // تحدي حماية = مفيش فشل يظهر للمستخدم: الوظيفة تفضل searching وneedsBrowser يوصّل الموقع والاسم
-                            // عشان البحث يتعمل بمتصفح حقيقي من جهتنا والدورة تكمل لوحدها من غير ما المستخدم يشوف أو يعمل حاجة
-                            Repo.db.collection("prepjobs").document(jid).update(mapOf(
-                                "needsBrowser" to chSite,
-                                "query" to names.firstOrNull().orEmpty(),
-                                "log" to log.takeLast(20),
-                            )).await()
-                            msg = "بيدور في المواقع وهيكمل لوحده."
-                        } else {
-                            val why = if (found == null) "البحث خد وقت أطول من المسموح" else "مفيش لينكات اتلاقت في المواقع المفعّلة"
-                            Repo.db.collection("prepjobs").document(jid).update(mapOf(
-                                "state" to "failed",
-                                "log" to (log.takeLast(19) + tlStamp(why)),
-                                "foundAt" to System.currentTimeMillis(),
-                            )).await()
-                            msg = "$why — فعّل مواقع تانية أو اتأكد إنها شغالة."
-                        }
-                    } catch (e: Exception) { msg = "مقدرتش أبدأ: ${e.message?.take(60)}" }
-                    busy = false
-            }
-        }
-
-        if (matches.isNotEmpty()) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("اختار العنوان الصح:", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = C.Soft)
-                matches.forEach { m ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.Card2).clickable { matches = emptyList(); startPrep(m) }.padding(8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val pu = (m["poster"] as? String).orEmpty()
-                        if (pu.isNotBlank()) AsyncImage(model = pu, contentDescription = null, contentScale = ContentScale.Crop,
-                            modifier = Modifier.width(46.dp).height(69.dp).clip(RoundedCornerShape(8.dp)).background(C.Card))
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(((m["title"] as? String).orEmpty() + " " + (m["year"] as? String).orEmpty()).trim(), fontSize = 13.sp, color = C.Soft, fontWeight = FontWeight.SemiBold)
-                            Text(if (m["type"] == "series") "مسلسل" else "فيلم", fontSize = 11.sp, color = C.Muted)
-                        }
-                    }
+                    Text(u, fontSize = 11.sp, color = C.Soft, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { copy(u) }) { Text("نسخ") }
                 }
             }
         }
 
-
-        if (msg.isNotBlank()) Text(msg, fontSize = 12.sp, color = C.Muted)
-
-        // ---- مهام التهيئة وحالتها ----
-        jobs.forEach { (id, j) ->
-            val st = (j["state"] as? String).orEmpty()
-            val nm = (j["name"] as? String).orEmpty()
-            val links = (j["links"] as? List<*>)?.size ?: 0
-            val note = (j["note"] as? String).orEmpty()
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card2).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(nm, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = C.Soft)
-                val stAr = when (st) {
-                    "searching" -> "بيدور في المواقع…"
-                    "confirm" -> "لاقى $links لينك — بيكمل لوحده"
-                    "queued", "approved" -> "اتأكد ودخل المهام — الدورة شغالة"
-                    "failed" -> "وقف: ${note.ifBlank { "مفيش لينكات" }}"
-                    else -> st
-                }
-                Text(stAr, fontSize = 12.sp, color = if (st == "failed") C.Red else C.Muted)
-            }
+        Box(Modifier.fillMaxWidth().height(360.dp)) {
+            AndroidView(factory = { web.create() }, modifier = Modifier.fillMaxSize())
         }
+
+        Text(logState.value.takeLast(2500), fontSize = 11.sp, color = C.Muted)
     }
 }
