@@ -45,6 +45,6 @@ class SolveActivity : Activity() {
             try { CookieManager.getInstance().flush() } catch (_: Throwable) {}
             finish()
         }
-        if (url.startsWith("https://")) wv.loadUrl(url)
+        if (url.startsWith("http")) wv.loadUrl(url)
     }
 }

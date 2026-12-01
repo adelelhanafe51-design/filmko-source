@@ -100,9 +100,9 @@ object DeviceMode {
     }
 }
 
-/** عرض صفحة في WebView حقيقي وترجيع HTML بعد ما تستقر. واحد في المرة عشان الذاكرة. */
+/** عرض صفحة في WebView حقيقي. جلسة واحدة لكل مهمة: WebView واحد من أول البحث لآخر حلقة. */
 object WebRender {
-    data class Out(val html: String?, val challenged: Boolean, val captcha: Boolean)
+    data class Out(val html: String?, val challenged: Boolean, val captcha: Boolean, val finalUrl: String?)
 
     private val CHALLENGE = listOf(
         "just a moment", "cf-chl", "challenge-platform", "attention required",
@@ -111,58 +111,104 @@ object WebRender {
     private val CAPTCHA = listOf("g-recaptcha", "hcaptcha.com", "cf-turnstile", "recaptcha/api", "captcha-container")
 
     private val lock = Mutex()
+    private var wv: WebView? = null
+    private var sid: String = ""
+    private var hops: Int = 0
 
-    suspend fun render(ctx: Context, url: String, settleMs: Long = 7000, maxMs: Long = 30000): Out = lock.withLock {
+    // جلسة واحدة للمهمة: الكوكيز والتخزين بيفضلوا طول المهمة وبعدها على القرص
+    suspend fun open(ctx: Context): String = lock.withLock {
         withContext(Dispatchers.Main) {
+            closeLocked()
+            sid = "s" + System.currentTimeMillis().toString(36)
+            hops = 0
+            wv = make(ctx)
+            sid
+        }
+    }
+
+    fun sessionId(): String = sid
+    fun hopCount(): Int = hops
+
+    suspend fun close() { lock.withLock { withContext(Dispatchers.Main) { closeLocked() } } }
+
+    private fun make(ctx: Context): WebView? {
+        val app = ctx.applicationContext
+        val w = try { WebView(app) } catch (_: Throwable) { return null }
+        try {
+            val s = w.settings
+            s.javaScriptEnabled = true
+            s.domStorageEnabled = true
+            s.databaseEnabled = true
+            s.loadsImagesAutomatically = false
+            s.blockNetworkImage = true
+            s.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+            s.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+        } catch (_: Throwable) {}
+        try {
+            val cm = android.webkit.CookieManager.getInstance()
+            cm.setAcceptCookie(true)
+            cm.setAcceptThirdPartyCookies(w, true)
+        } catch (_: Throwable) {}
+        return w
+    }
+
+    // قفل الجلسة في آخر المهمة بس. مفيش مسح كوكيز ولا كاش ولا تخزين: الجلسة بتتستخدم تاني بعد إعادة التشغيل
+    private fun closeLocked() {
+        val w = wv ?: return
+        wv = null
+        try { w.stopLoading() } catch (_: Throwable) {}
+        try { android.webkit.CookieManager.getInstance().flush() } catch (_: Throwable) {}
+        try { w.destroy() } catch (_: Throwable) {}
+    }
+
+    suspend fun render(ctx: Context, url: String, settleMs: Long = 10000, maxMs: Long = 45000): Out = lock.withLock {
+        withContext(Dispatchers.Main) {
+            var cur = wv
+            if (cur == null) { cur = make(ctx); wv = cur }
+            val web = cur
+            if (web == null) return@withContext Out(null, false, false, null)
+            hops += 1
+            val n = hops
             suspendCoroutine<Out> { cont ->
-                val app = ctx.applicationContext
-                val wv = try { WebView(app) } catch (_: Throwable) { null }
-                if (wv == null) { cont.resume(Out(null, false, false)); return@suspendCoroutine }
                 var done = false
+                var landed = url
                 val finish: (Out) -> Unit = { o ->
                     if (!done) {
                         done = true
-                        try { wv.stopLoading() } catch (_: Throwable) {}
-                        try { wv.loadUrl("about:blank") } catch (_: Throwable) {}
-                        // تنضيف كامل بعد كل مهمة: كاش، فورمات، تاريخ، كوكيز، وبعدين destroy
-                        try { wv.clearCache(true) } catch (_: Throwable) {}
-                        try { wv.clearFormData() } catch (_: Throwable) {}
-                        try { wv.clearHistory() } catch (_: Throwable) {}
-                        try { android.webkit.WebStorage.getInstance().deleteAllData() } catch (_: Throwable) {}
-                        try { val keep = (System.currentTimeMillis() - Repo.prefs.getLong("solved_at", 0L)) < 12L * 3600_000L; if (!keep) android.webkit.CookieManager.getInstance().removeAllCookies(null); android.webkit.CookieManager.getInstance().flush() } catch (_: Throwable) {}
-                        try { wv.destroy() } catch (_: Throwable) {}
+                        try { web.stopLoading() } catch (_: Throwable) {}
+                        try { android.webkit.CookieManager.getInstance().flush() } catch (_: Throwable) {}
                         cont.resume(o)
                     }
                 }
                 try {
-                    val s = wv.settings
-                    s.javaScriptEnabled = true
-                    s.domStorageEnabled = true
-                    s.loadsImagesAutomatically = false
-                    s.blockNetworkImage = true
-                    wv.webViewClient = object : WebViewClient() {
+                    web.webViewClient = object : WebViewClient() {
+                        override fun onPageStarted(view: WebView?, u: String?, fav: android.graphics.Bitmap?) {
+                            if (!u.isNullOrBlank()) landed = u
+                        }
                         override fun onPageFinished(view: WebView?, u: String?) {
-                            Handler(Looper.getMainLooper()).postDelayed({ grab(wv, finish) }, settleMs)
+                            if (!u.isNullOrBlank()) landed = u
+                            Handler(Looper.getMainLooper()).postDelayed({ grab(web, url, { landed }, finish) }, settleMs)
                         }
                         override fun onReceivedError(view: WebView?, r: WebResourceRequest?, e: WebResourceError?) {}
                     }
-                    Handler(Looper.getMainLooper()).postDelayed({ finish(Out(null, false, false)) }, maxMs)
-                    wv.loadUrl(url)
-                } catch (_: Throwable) { finish(Out(null, false, false)) }
+                    Handler(Looper.getMainLooper()).postDelayed({ finish(Out(null, false, false, landed)) }, maxMs)
+                    web.loadUrl(url)
+                } catch (_: Throwable) { finish(Out(null, false, false, landed)) }
             }
         }
     }
 
-    private fun grab(wv: WebView, done: (Out) -> Unit) {
+    private fun grab(web: WebView, want: String, landed: () -> String, done: (Out) -> Unit) {
         try {
-            wv.evaluateJavascript("(function(){try{return document.documentElement.outerHTML}catch(e){return ''}})()") { raw ->
+            web.evaluateJavascript("(function(){try{return document.documentElement.outerHTML}catch(e){return ''}})()") { raw ->
                 val html = decodeJs(raw)
                 val low = html.take(120000).lowercase()
                 val ch = CHALLENGE.any { it in low }
                 val cap = CAPTCHA.any { it in low }
-                done(Out(if (ch || cap) null else html, ch, cap))
+                val fin = landed().ifBlank { try { web.url ?: want } catch (_: Throwable) { want } }
+                done(Out(if (ch) null else html, ch, cap, fin))
             }
-        } catch (_: Throwable) { done(Out(null, false, false)) }
+        } catch (_: Throwable) { done(Out(null, false, false, landed())) }
     }
 
     private fun decodeJs(raw: String?): String {
@@ -227,10 +273,11 @@ class DeviceModeService : Service() {
         if (now - lastAsk < 30 * 60_000L) return
         lastAsk = now
         try {
-            val host = try { java.net.URI(url).let { it.scheme + "://" + it.host + "/" } } catch (_: Throwable) { url }
+            // الرابط بالظبط اللي اتحدّى — مش جذر الموقع
+            val exact = if (url.startsWith("http")) url else try { java.net.URI(url).let { it.scheme + "://" + it.host + "/" } } catch (_: Throwable) { url }
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel("device_ask", "محتاج تدخلك", NotificationManager.IMPORTANCE_HIGH))
-            val i = Intent(this, SolveActivity::class.java).putExtra("url", host).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val i = Intent(this, SolveActivity::class.java).putExtra("url", exact).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) android.app.PendingIntent.FLAG_IMMUTABLE else 0)
             val pi = android.app.PendingIntent.getActivity(this, 7, i, flags)
             nm.notify(4408, NotificationCompat.Builder(this, "device_ask")
@@ -252,23 +299,33 @@ class DeviceModeService : Service() {
                     .map { it.trim() }.filter { it.isNotBlank() }.distinct()
                 if (names.isEmpty()) continue
                 val log = TimedLog()
+                val sid = try { WebRender.open(this@DeviceModeService) } catch (_: Throwable) { "" }
+                log.add("جلسة واحدة $sid — من أول البحث لآخر صفحة")
                 DeviceHunt.renderer = { url: String ->
                     val r = WebRender.render(this@DeviceModeService, url)
-                    when {
-                        r.captcha -> { log.add("كابتشا على $url — محتاج تدخل، وقفت"); askUser(url); null }
-                        r.challenged -> { log.add("تحدي حماية على $url — لسه واقف"); askUser(url); null }
-                        else -> r.html
-                    }
+                    log.add("جلسة $sid خطوة ${WebRender.hopCount()}: ${url.take(60)} ← ${(r.finalUrl ?: url).take(60)}")
+                    if (r.captcha && r.html.isNullOrBlank()) { log.add("كابتشا على $url — محتاج تدخل، وقفت"); askUser(r.finalUrl ?: url) }
+                    else if (r.challenged) { log.add("تحدي حماية على $url — لسه واقف"); askUser(r.finalUrl ?: url) }
+                    else if (r.captcha) log.add("الصفحة فيها كود كابتشا والمحتوى موجود — مش تحدي")
+                    else if (r.html.isNullOrBlank()) log.add("جلسة الجهاز رجّعت صفحة فاضية على $url")
+                    DeviceHunt.Rendered(r.html, r.challenged, r.captcha, r.finalUrl)
                 }
                 val found = try {
-                    withTimeoutOrNull(180_000) {
+                    withTimeoutOrNull(300_000) {
                         DeviceHunt.hunt(names, d.getString("kind") ?: "", listOf(site to ""), log)
                     }
                 } finally {
                     DeviceHunt.renderer = null
+                    try { WebRender.close() } catch (_: Throwable) {}
                 }
+                log.add("خلصت الجلسة $sid بعد ${WebRender.hopCount()} خطوة")
                 if (found.isNullOrEmpty()) {
-                    try { d.reference.update(mapOf("log" to log.takeLast(20))).await() } catch (_: Throwable) {}
+                    val upd = mutableMapOf<String, Any>("log" to log.takeLast(20))
+                    if (DeviceHunt.lastNote == "needs-session") {
+                        upd["state"] = "needs-session"
+                        upd["needsSession"] = true
+                    }
+                    try { d.reference.update(upd).await() } catch (_: Throwable) {}
                     continue
                 }
                 val verified = try { DeviceHunt.verifyOnDevice(found, log) } catch (_: Throwable) { emptyList() }

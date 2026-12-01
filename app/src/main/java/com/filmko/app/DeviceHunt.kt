@@ -70,8 +70,14 @@ object DeviceHunt {
         return want.intersect(have).size.toDouble() / want.size >= 0.7
     }
 
-    /** وضع الجهاز المخصص: مصدر HTML بديل (WebView حقيقي). لو رجّع null نكمل بالشبكة العادية. */
-    @Volatile var renderer: (suspend (String) -> String?)? = null
+    /** نتيجة جلسة الجهاز: HTML + حالة الحماية + الرابط النهائي اللي الصفحة استقرت عليه */
+    class Rendered(val html: String?, val challenged: Boolean, val captcha: Boolean, val finalUrl: String?)
+
+    /** جلسة الجهاز (WebView واحد لكل مهمة). لو موجودة، كل الجلب بيمشي عليها. */
+    @Volatile var renderer: (suspend (String) -> Rendered)? = null
+
+    /** ملاحظة آخر مهمة: needs-session لو الصفحة المطلوبة رجّعت الرئيسية */
+    @Volatile var lastNote: String = ""
 
     private class Page(val url: String, val html: String, val challenged: Boolean)
 
@@ -109,13 +115,31 @@ object DeviceHunt {
         return page
     }
 
+    private fun isCimanow(u: String): Boolean = try {
+        val hh = URL(u).host.lowercase()
+        hh.contains("cimanow") || hh.contains("cimamix")
+    } catch (_: Exception) { false }
+
+    private fun isRootUrl(u: String): Boolean = try {
+        val x = URL(u)
+        (x.path.isNullOrBlank() || x.path == "/") && x.query.isNullOrBlank()
+    } catch (_: Exception) { true }
+
     private suspend fun fetchOnce(u: String, tries: Int = 2): Page? {
-        renderer?.let { r ->
-            val html = try { r(u) } catch (_: Throwable) { null }
+        val rr = renderer
+        if (rr != null) {
+            val o = try { rr(u) } catch (_: Throwable) { null }
+            val html = o?.html
             if (!html.isNullOrBlank()) {
                 val low = html.take(60000).lowercase()
                 val ch = CHALLENGE.any { it in low } && html.length < 100_000
-                return Page(u, html, ch)
+                return Page(o?.finalUrl ?: u, html, ch)
+            }
+            if (o != null && (o.challenged || o.captcha)) return Page(o.finalUrl ?: u, "", true)
+            // جلسة الجهاز هي المسار الوحيد على cimanow: مفيش رجوع لطلب شبكة من غير جلسة
+            if (isCimanow(u)) {
+                lastNote = "جلسة الجهاز رجّعت صفحة فاضية على ${u.take(70)} — مفيش رجوع لطلب شبكة"
+                return null
             }
         }
         repeat(tries) {
@@ -249,11 +273,22 @@ object DeviceHunt {
             val p = get(su)
             if (p == null) { log.add("search fail $su"); continue }
             if (p.challenged) { log.add("تحدي حماية على $site — اتخطّى"); return emptyList() }
+            if (!isRootUrl(su) && isRootUrl(p.url)) {
+                log.add("الصفحة المطلوبة ${su.take(70)} رجّعت الرئيسية ${p.url.take(70)} — الجلسة مش مكمّلة")
+                lastNote = "needs-session"
+                return emptyList()
+            }
             val cands = anchors(p.url, p.html).filter { (h, l) -> isMatch(l, h, name) }
             if (cands.isEmpty()) { log.add("no match on $su"); continue }
-            val page = get(cands[0].first, tries = 1)
+            val want = cands[0].first
+            val page = get(want, tries = 1)
             if (page == null) { log.add("title page fail $site"); continue }
             if (page.challenged) { log.add("صفحة العنوان محمية على $site"); return emptyList() }
+            if (!isRootUrl(want) && isRootUrl(page.url)) {
+                log.add("صفحة الفيلم ${want.take(70)} رجّعت الرئيسية ${page.url.take(70)} — الجلسة مش مكمّلة")
+                lastNote = "needs-session"
+                return emptyList()
+            }
             extractFrom(page.url, page.html, 0, 0, found)
             if (found.isNotEmpty()) { log.add("site $site: ${found.size} links"); break }
             log.add("صفحة العنوان ${page.url.take(70)} (${page.html.length} حرف): مفيش لينكات اتستخرجت منها")
@@ -290,6 +325,7 @@ object DeviceHunt {
     /** يدور في مواقع قايمة التهيئة بس ويدمج النتايج — أعلى جودة تكسب. مفيش أي بحث ويب خارجي: لو المواقع مرجّعتش حاجة بنقول كده صريح. */
     suspend fun hunt(names: List<String>, kind: String, sites: List<Pair<String, String>>, log: MutableList<String>): List<Link> =
         withContext(Dispatchers.IO) {
+            lastNote = ""
             val all = mutableListOf<Link>()
             for ((u, pat) in sites) {
                 if (u.isBlank()) continue

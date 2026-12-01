@@ -264,9 +264,27 @@ fun PrepPanel() {
                             (pc["otitle"] as? String).orEmpty(),
                             (pc["atitle"] as? String).orEmpty(),
                         ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
-                        val found = withTimeoutOrNull(150_000) {
-                            DeviceHunt.hunt(names, (pc["kind"] as? String).orEmpty(), enabled, log)
+                        val site0 = enabled.firstOrNull()?.first ?: ""
+                        val sid = try { WebRender.open(ctx) } catch (_: Throwable) { "" }
+                        log.add("جلسة واحدة $sid — من أول البحث لآخر صفحة")
+                        DeviceHunt.renderer = { url: String ->
+                            val r = WebRender.render(ctx, url)
+                            log.add("جلسة $sid خطوة ${WebRender.hopCount()}: ${url.take(60)} ← ${(r.finalUrl ?: url).take(60)}")
+                            if (r.captcha && r.html.isNullOrBlank()) log.add("كابتشا على $url — محتاج تدخل، وقفت")
+                            else if (r.challenged) log.add("تحدي حماية على $site0 — لسه واقف")
+                            else if (r.captcha) log.add("الصفحة فيها كود كابتشا والمحتوى موجود — مش تحدي")
+                            else if (r.html.isNullOrBlank()) log.add("جلسة الجهاز رجّعت صفحة فاضية على $url")
+                            DeviceHunt.Rendered(r.html, r.challenged, r.captcha, r.finalUrl)
                         }
+                        val found = try {
+                            withTimeoutOrNull(300_000) {
+                                DeviceHunt.hunt(names, (pc["kind"] as? String).orEmpty(), enabled, log)
+                            }
+                        } finally {
+                            DeviceHunt.renderer = null
+                            try { WebRender.close() } catch (_: Throwable) {}
+                        }
+                        log.add("خلصت الجلسة $sid بعد ${WebRender.hopCount()} خطوة")
                         // موقع رد بتحدي؟ يتسجّل needsBrowser والدورة تكمل أوتوماتيك من غير أي عنصر واجهة
                         val chSite = log.firstOrNull { it.contains("تحدي حماية على ") }
                             ?.substringAfter("تحدي حماية على ")?.trim()?.substringBefore(' ')
@@ -292,6 +310,13 @@ fun PrepPanel() {
                                 )).await()
                                 msg = "$why."
                             }
+                        } else if (DeviceHunt.lastNote == "needs-session") {
+                            Repo.db.collection("prepjobs").document(jid).update(mapOf(
+                                "state" to "needs-session",
+                                "needsSession" to true,
+                                "log" to log.takeLast(20),
+                            )).await()
+                            msg = "الموقع رجّع الرئيسية بدل صفحة الفيلم — الجلسة مش مكمّلة."
                         } else if (chSite != null) {
                             // تحدي حماية = مفيش فشل يظهر للمستخدم: الوظيفة تفضل searching وneedsBrowser يوصّل الموقع والاسم
                             // عشان البحث يتعمل بمتصفح حقيقي من جهتنا والدورة تكمل لوحدها من غير ما المستخدم يشوف أو يعمل حاجة
