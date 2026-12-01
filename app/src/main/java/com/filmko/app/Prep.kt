@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /**
@@ -237,15 +238,40 @@ fun PrepPanel() {
                     if (!busy) scope.launch {
                         busy = true; msg = ""
                         try {
-                            Repo.db.collection("prepjobs").document("p" + System.currentTimeMillis().toString(36))
+                            val jid = "p" + System.currentTimeMillis().toString(36)
+                            Repo.db.collection("prepjobs").document(jid)
                                 .set(pc + mapOf(
                                     "state" to "searching",
                                     "created" to System.currentTimeMillis(),
                                     "approvedAt" to System.currentTimeMillis(),   // بصمة تأكيد الأدمن نفسه
                                 )).await()
-                            kick("ext_watch.yml")
-                            pending = null
-                            msg = "اتأكد — بيدور في المواقع دلوقتي، والباقي تلقائي."
+                            msg = "اتأكد — بيدور في المواقع من جهازك دلوقتي…"
+                            val enabled = sites.filter { it["on"] != false }
+                                .map { ((it["u"] as? String).orEmpty()) to ((it["pat"] as? String).orEmpty()) }
+                                .filter { it.first.isNotBlank() }
+                            val log = mutableListOf<String>()
+                            val found = withTimeoutOrNull(45_000) {
+                                DeviceHunt.hunt((pc["name"] as? String).orEmpty(), (pc["kind"] as? String).orEmpty(), enabled, log)
+                            }
+                            if (!found.isNullOrEmpty()) {
+                                Repo.db.collection("prepjobs").document(jid).update(mapOf(
+                                    "state" to "found",
+                                    "links" to found.take(200).map { mapOf("u" to it.u, "q" to it.q, "s" to it.s, "e" to it.e) },
+                                    "log" to log.takeLast(20),
+                                    "foundAt" to System.currentTimeMillis(),
+                                )).await()
+                                kick("ext_watch.yml")
+                                pending = null
+                                msg = "لاقى ${found.size} لينك ✓ — السيرفر بيتحقق ويكمل الدورة لوحده."
+                            } else {
+                                val why = if (found == null) "البحث خد وقت أطول من المسموح" else "مفيش لينكات اتلاقت في المواقع المفعلة"
+                                Repo.db.collection("prepjobs").document(jid).update(mapOf(
+                                    "state" to "failed",
+                                    "log" to (log.takeLast(19) + why),
+                                    "foundAt" to System.currentTimeMillis(),
+                                )).await()
+                                msg = "$why — فعّل مواقع تانية أو اتأكد إنها شغالة."
+                            }
                         } catch (e: Exception) { msg = "مقدرتش أبدأ: ${e.message?.take(60)}" }
                         busy = false
                     }
