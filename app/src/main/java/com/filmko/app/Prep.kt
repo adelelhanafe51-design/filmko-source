@@ -3,8 +3,11 @@ package com.filmko.app
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,9 +20,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +35,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -38,25 +46,29 @@ import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
 
 /**
- * قسم التهيئة: لوحة اللينك.
- * متصفح حقيقي جوه التطبيق يفتح الموقع، يدوس «تحميل»، يستنى قسم التحميل، بضغطة مطوّلة على يمين زرار
- * الجودة 1080p في «فائق السرعة» ياخد اللي الموقع بينسخه، ويختار اللينك بالشكل (mp4 / vk) — من غير أي
- * مطابقة نص ثابت. مفيش jetload خالص.
- * تحت اللوحة: زر صغير «كمّل للدورة» بيكتب مهمة في prepjobs ويبعت الدورة زي الأول.
+ * «التهيئة».
+ * اللوحة هي مسار v28 اللي اتجرب على تليفونه: متصفح حقيقي، دوسة «تحميل»، ضغطة مطوّلة 900ms على يمين
+ * زرار 1080p في «فائق السرعة»، واللينك بيتاخد بالشكل (mp4/vk) مش بنص ثابت. مفيش jetload خالص.
+ * حوالين اللوحة: مفتاح تشغيل/إيقاف، طابور في الخلفية، ونتائج دائمة في results بتفضل بعد ما الوظيفة تتمسح.
  */
 @Composable
 fun PrepPanel() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val ui = remember { Handler(Looper.getMainLooper()) }
-    val logState = remember { mutableStateOf("") }
+    var logText by remember { mutableStateOf("") }
     var site by remember { mutableStateOf("https://cimanow.cc") }
     var name by remember { mutableStateOf("") }
-    var links by remember { mutableStateOf<List<String>>(emptyList()) }
+    var series by remember { mutableStateOf(false) }
+    var episode by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var on by remember { mutableStateOf(PrepSwitch.on(ctx)) }
+    var showSettings by remember { mutableStateOf(false) }
+    var links by remember { mutableStateOf<List<String>>(emptyList()) }
+    val rows = remember { mutableStateOf<List<PrepResult>>(emptyList()) }
 
     fun log(s: String) {
-        ui.post { logState.value = (logState.value + s + "\n").takeLast(8000) }
+        ui.post { logText = (logText + s + "\n").takeLast(6000) }
     }
 
     fun copy(u: String) {
@@ -65,11 +77,19 @@ fun PrepPanel() {
             cm.setPrimaryClip(ClipData.newPlainText("الرابط", u))
         } catch (_: Throwable) {}
         ctx.toast("تم النسخ ✓")
-        log("تم النسخ ✓ — الرابط بقى في الحافظة")
+    }
+
+    DisposableEffect(Unit) {
+        val reg = PrepResults.query().addSnapshotListener { snap, _ ->
+            if (snap != null) {
+                rows.value = snap.documents.map { PrepResults.of(it.id, it.data ?: mapOf()) }
+            }
+        }
+        onDispose { try { reg.remove() } catch (_: Throwable) {} }
     }
 
     val web = remember {
-        PrepWeb(ctx) { s -> ui.post { logState.value = (logState.value + s + "\n").takeLast(8000) } }
+        PrepWeb(ctx) { s -> ui.post { logText = (logText + s + "\n").takeLast(6000) } }
     }
 
     fun kick(workflow: String, body: JSONObject? = null) {
@@ -85,79 +105,205 @@ fun PrepPanel() {
         }
     }
 
-    fun kickPrep() {
-        if (busy) return
-        busy = true
+    /** يبعت اللينك اللي اتلقى للدورة (نفس عقد prepjobs القديم) */
+    fun kickPrep(found: List<String>) {
+        if (found.isEmpty()) { ctx.toast("مفيش لينك يتبعت"); return }
         scope.launch {
             try {
-                val jid = "p" + System.currentTimeMillis().toString(36)
-                Repo.db.collection("prepjobs").document(jid).set(mapOf(
-                    "state" to "searching",
-                    "name" to name.trim(),
-                    "site" to site.trim(),
-                    "links" to links,
-                    "created" to System.currentTimeMillis(),
-                    "approvedAt" to System.currentTimeMillis(),
-                )).await()
+                val jid = prepJobId()
+                Repo.db.collection("prepjobs").document(jid).set(
+                    mapOf(
+                        "state" to "searching",
+                        "name" to name.trim(),
+                        "site" to site.trim(),
+                        "kind" to if (series) "series" else "movie",
+                        "episode" to (episode.toIntOrNull() ?: 0),
+                        "links" to found,
+                        "created" to prepNow(),
+                        "approvedAt" to prepNow(),
+                    )
+                ).await()
                 log("المهمة $jid اتكتبت في prepjobs — ببعت الدورة")
                 kick("ext_watch.yml")
             } catch (e: Throwable) {
                 log("مش قادر أكتب المهمة: " + (e.message ?: "").take(60))
             }
+        }
+    }
+
+    fun hunt() {
+        if (busy) return
+        if (name.isBlank()) { ctx.toast("اكتب الاسم"); return }
+        busy = true
+        links = emptyList()
+        val jid = prepJobId()
+        val got = ArrayList<String>()
+        PrepHunt.onLink = { u -> ui.post { got.add(u) } }
+        scope.launch {
+            // وظيفة في الطابور: لو الشاشة اتقفلت، الخدمة تكمّل
+            try {
+                Repo.db.collection("prepjobs").document(jid).set(
+                    mapOf(
+                        "state" to "searching",
+                        "panel" to true,
+                        "name" to name.trim(),
+                        "site" to site.trim(),
+                        "kind" to if (series) "series" else "movie",
+                        "episode" to (episode.toIntOrNull() ?: 0),
+                        "attempts" to 0L,
+                        "stage" to "ui",
+                        "created" to prepNow(),
+                    )
+                ).await()
+            } catch (_: Throwable) {}
+            try {
+                val all = PrepHunt.run(web, site.trim(), listOf(name.trim())) { s -> log(s) }
+                val shown = PrepHunt.pick(all)
+                val urls = ((if (shown.isNotEmpty()) shown else all).map { it.url } + got)
+                    .filter { it.isNotBlank() }.distinct()
+                links = urls
+                if (urls.isEmpty()) {
+                    log("مفيش لينك اتلقى — الخدمة هتحاول تاني في الخلفية")
+                } else {
+                    var n = 0
+                    for (u in urls.take(5)) {
+                        val q = all.firstOrNull { it.url == u }?.q ?: 0
+                        try {
+                            PrepResults.write(jid, name.trim(), if (series) "series" else "movie",
+                                0, (episode.toIntOrNull() ?: 0), q, u)
+                            n++
+                        } catch (_: Throwable) {}
+                    }
+                    log("النتيجة: $n اتكتبت في results")
+                    if (n > 0) prepDeleteJob(jid)
+                }
+            } catch (e: Throwable) {
+                log("وقف: " + (e.message ?: "").take(80))
+            }
+            PrepHunt.onLink = {}
             busy = false
         }
     }
 
     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
 
+        // المفتاح
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("تشغيل التهيئة", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = C.Soft, modifier = Modifier.weight(1f))
+                Switch(checked = on, onCheckedChange = { v ->
+                    on = v
+                    PrepSwitch.set(ctx, v)
+                    log(if (v) "شغّلت التهيئة — الخدمة بقت في الخلفية" else "وقفت التهيئة — الخدمة اتقفلت")
+                })
+            }
+            Text(
+                if (!on) "مقفولة — مفيش أي شغل بيحصل"
+                else if (PrepState.running) "شغالة" + (if (PrepState.line.isNotBlank()) " — ${PrepState.line}" else "")
+                else "شغالة — بتبدأ",
+                fontSize = 11.sp, color = C.Muted
+            )
+            TextButton(onClick = { showSettings = !showSettings }) {
+                Text(if (showSettings) "إخفاء إعدادات الخلفية" else "إعدادات الخلفية (سامسونج)")
+            }
+            if (showSettings) PrepBgSettings(ctx)
+        }
+
+        // المدخلات
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("لوحة اللينك", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = C.Soft)
-            Text("بتفتح الموقع، تدوس تحميل، وتضغط مطوّل على زرار الجودة عشان تاخد اللينك اللي الموقع بينسخه.", fontSize = 11.sp, color = C.Muted)
-            OutlinedTextField(
-                value = site, onValueChange = { site = it },
-                label = { Text("الموقع") }, singleLine = true, modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = name, onValueChange = { name = it },
-                label = { Text("اسم الفيلم") }, singleLine = true, modifier = Modifier.fillMaxWidth()
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = {
-                    if (busy) return@Button
-                    if (name.isBlank()) { ctx.toast("اكتب اسم الفيلم"); return@Button }
-                    busy = true
-                    links = emptyList()
-                    PrepHunt.onLink = { u -> ui.post { copy(u) } }
-                    scope.launch {
-                        try {
-                            val all = PrepHunt.run(web, site, listOf(name)) { s -> log(s) }
-                            val shown = PrepHunt.pick(all)
-                            val got = (if (shown.isNotEmpty()) shown else all).map { it.url }.filter { it.isNotBlank() }
-                            links = got
-                            log(if (got.isEmpty()) "مفيش لينك اتلقى" else "النتيجة: " + got.size + " لينك")
-                        } catch (e: Throwable) {
-                            log("وقف: " + (e.message ?: "").take(80))
-                        }
-                        busy = false
-                    }
-                }, enabled = !busy) { Text(if (busy) "شغال…" else "هات اللينك") }
-                TextButton(onClick = { kickPrep() }, enabled = !busy) { Text("كمّل للدورة") }
-            }
-            links.forEach { u ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(u, fontSize = 11.sp, color = C.Soft, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { copy(u) }) { Text("نسخ") }
+            Text("طلب جديد", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = C.Soft)
+            OutlinedTextField(value = site, onValueChange = { site = it }, label = { Text("الموقع") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("اسم الفيلم أو المسلسل") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { series = false }) {
+                    Text("فيلم", fontWeight = if (!series) FontWeight.Bold else FontWeight.Normal)
+                }
+                TextButton(onClick = { series = true }) {
+                    Text("مسلسل", fontWeight = if (series) FontWeight.Bold else FontWeight.Normal)
+                }
+                if (series) {
+                    OutlinedTextField(
+                        value = episode, onValueChange = { episode = it.filter { c -> c.isDigit() }.take(4) },
+                        label = { Text("الحلقة") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = { hunt() }, enabled = !busy && on) {
+                    Text(if (busy) "شغال…" else "هات اللينك")
+                }
+                TextButton(onClick = { kickPrep(links) }, enabled = links.isNotEmpty()) { Text("كمّل للدورة") }
+            }
+            if (!on) Text("شغّل المفتاح الأول", fontSize = 11.sp, color = C.Muted)
         }
 
-        Box(Modifier.fillMaxWidth().height(360.dp)) {
+        // اللوحة (v28)
+        Box(Modifier.fillMaxWidth().height(340.dp)) {
             AndroidView(factory = { web.create() }, modifier = Modifier.fillMaxSize())
         }
 
-        Text(logState.value.takeLast(2500), fontSize = 11.sp, color = C.Muted)
+        Text(logText.takeLast(1500), fontSize = 11.sp, color = C.Muted)
+
+        // السجل الدائم
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text("النتائج", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = C.Soft)
+            if (rows.value.isEmpty()) Text("لسه مفيش نتايج", fontSize = 11.sp, color = C.Muted)
+            rows.value.take(40).forEach { r ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(r.title, fontSize = 13.sp, color = C.Soft)
+                        if (r.sub.isNotBlank()) Text(r.sub, fontSize = 11.sp, color = C.Muted)
+                        Text(r.url, fontSize = 10.sp, color = C.Muted)
+                    }
+                    TextButton(onClick = { copy(r.url) }) { Text("نسخ") }
+                }
+            }
+        }
+    }
+}
+
+/** إعدادات الخلفية: استثناء البطارية + تعليمات سامسونج + لينكات الإعدادات */
+@Composable
+private fun PrepBgSettings(ctx: Context) {
+    val pm = ctx.packageManager
+    val pkg = ctx.packageName
+    fun open(i: Intent) { try { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Throwable) { ctx.toast("مش قادر أفتح الإعداد") } }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val exempt = try {
+            (pm.getPackageInfo(pkg, 0).applicationInfo?.let { true } == true) &&
+                run {
+                    val p = ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+                    p.isIgnoringBatteryOptimizations(pkg)
+                }
+        } catch (_: Throwable) { false }
+        Text(if (exempt) "البطارية: مستثنى ✓" else "البطارية: لسه محتاج استثناء", fontSize = 12.sp, color = C.Soft)
+        if (!exempt) {
+            TextButton(onClick = {
+                open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$pkg")))
+            }) { Text("اسمح بالتشغيل في الخلفية") }
+        }
+        TextButton(onClick = {
+            open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
+        }) { Text("إعدادات التطبيق (البطارية)") }
+        TextButton(onClick = { open(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)) }) { Text("موفّر البطارية") }
+        Text(
+            "على سامسونج: الإعدادات ← العناية بالجهاز ← البطارية ← حدود استخدام الخلفية: شيل التطبيق من «التطبيقات النائمة» " +
+                "وضيفه في «التطبيقات اللي مش بتنم»، وخلي «البطارية» على «بلا قيود».",
+            fontSize = 11.sp, color = C.Muted
+        )
     }
 }

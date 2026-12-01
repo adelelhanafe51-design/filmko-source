@@ -102,7 +102,7 @@ class PrepWeb(private val ctx: Context, private val log: (String) -> Unit) {
     private val adHosts = AD_HOSTS
     private val okHosts = mutableListOf(
         "cimanow", "cimamix", "freex2line", "redirectingfree", "href.li", "cimanowtv", "cloudflare",
-        "jetload", "forafile", "filemoon", "uqload", "ok.ru", "savefile", "savefiles", "reva", "dood",
+        "forafile", "filemoon", "uqload", "ok.ru", "savefile", "savefiles", "reva", "dood",
         "streamtape", "voe", "mixdrop", "mp4upload", "vidhide", "upstream", "upload", "vidsrc",
         "vk.com", "vk.ru", "vkuser", "vkvideo", "userapi.com"
     )
