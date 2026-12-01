@@ -118,10 +118,7 @@ fun DetailsBody(t: Title, all: List<Title>, nav: Nav) {
     }
 
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        TopBar(t.name, nav.pop) {
-            IconButton(onClick = { report = true }) {
-            }
-        }
+        TopBar(t.name, nav.pop) {}
         LazyColumn(
             modifier = Modifier.widthIn(max = si.maxContent).fillMaxWidth(),
             contentPadding = PaddingValues(if (si.tv) 28.dp else 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)

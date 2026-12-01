@@ -427,10 +427,7 @@ fun PlayerBody(t: Title, ep: Episode?, eps: List<Episode>, nav: Nav) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         if (!immersive) {
-            TopBar(t.name, nav.pop) {
-                IconButton(onClick = { report = true }) {
-                }
-            }
+            TopBar(t.name, nav.pop) {}
         }
 
         // المشغل نفسه دائمًا بترتيب من اليسار لليمين (شريط التقدم)

@@ -169,6 +169,7 @@ fun AdminScreen(nav: Nav) {
         "المحتوى" to listOf("المحتوى", "QR"),
         "المهام" to listOf("المهام"),
         "الإعلانات" to listOf("زر ادعمنا"),
+        "الأجهزة" to listOf("الأجهزة"),
         "التهيئة" to listOf("التهيئة")
     )
 
@@ -200,7 +201,8 @@ fun AdminScreen(nav: Nav) {
             1 -> QrTab(nav)
             10 -> TasksTab()
             20 -> AdsTab()
-            30 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { PrepPanel() }
+            30 -> UsersTab()
+            40 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { PrepPanel() }
             else -> ContentTab(nav)
         } }
     }
