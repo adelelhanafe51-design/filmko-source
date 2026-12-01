@@ -98,7 +98,7 @@ async function resolveRef(env, ref) {
 
 // Crons: "* * * * *" health + failover status, "*/5 * * * *" backup trigger on publish events only.
 const HOSTS = ["https://filmko-main.web.app/", "https://filmko-alt.web.app/"];
-const REPO = "maser0000000-cell/filmko-videos";
+const REPO = "adelelhanafe51-design/filmko-videos";
 
 async function up(u) {
   try { const r = await fetch(u, { method: "GET", headers: { Range: "bytes=0-0" } }); return r.status >= 200 && r.status < 400; } catch { return false; }
@@ -127,7 +127,7 @@ async function needBackup(env) {
 async function triggerBackup(env) {
   const h = { Authorization: "Bearer " + env.GH_TOKEN, "User-Agent": "filmko-cron", Accept: "application/vnd.github+json" };
   // dispatches the existing backup workflow; that workflow verifies the new backup restores before deleting the old (keeps one previous)
-  await fetch(`https://api.github.com/repos/maser0000000-cell/filmko-backup/actions/workflows/backup.yml/dispatches`, { method: "POST", headers: h, body: JSON.stringify({ ref: "main" }) });
+  await fetch(`https://api.github.com/repos/adelelhanafe51-design/filmko-backup/actions/workflows/backup.yml/dispatches`, { method: "POST", headers: h, body: JSON.stringify({ ref: "main" }) });
 }
 
 export default {
