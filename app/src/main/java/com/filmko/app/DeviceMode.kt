@@ -360,6 +360,16 @@ window.open=function(u,n,f){try{if(u)window.__flkOpened.push(String(u));}catch(e
 try{return o.call(window,u,n,f);}catch(e){return null;}};
 return 'ok';}catch(e){return 'err'}})()"""
 
+    /** جاهزية البوابة: زرار تحميل حقيقي، أو توكن Turnstile مليان. مفيش تخمين. */
+    private val GATEJS = """(function(){try{
+var b=document.querySelector('a.downloadbtn');
+if(b&&b.href&&b.href.indexOf('http')===0)return 'btn';
+var t='';
+try{var e=document.querySelector('input[name="cf-turnstile-response"]');if(e)t=e.value||'';}catch(e){}
+try{if(!t&&window.turnstile&&window.turnstile.getResponse)t=window.turnstile.getResponse()||'';}catch(e){}
+if(t&&t.length>10)return 'tok';
+return '0';}catch(e){return '0'}})()"""
+
     private val HUMANJS = """(function(){try{
 var t=((document.body.innerText||'')+'').toLowerCase();
 var u=(location.href||'').toLowerCase();
@@ -529,6 +539,17 @@ return out.join('\n');})()"""
              else if (warmRoot.isNotBlank()) " — اللينك العميق فتح صح" else ""))
         if (first.challenged || first.captcha) return first
         if (awaitReady()) note("الصفحة جاهزة (readyState complete وفيها نص) — هبدأ أتعامل معاها") else note("الصفحة مش جاهزة بعد 8ث — هكمل بحرص من غير كليك أعمى")
+        // البوابة محتاجة وقت: الزرار/التوكن بيظهروا بعد حوالي 13 ثانية. بنراقب كل ثانية لحد 25 ثانية،
+        // وبنكمّل على طول أول ما يظهر أي واحد منهم — ومفيش حكم بالفشل قبل ما الـ25 ثانية تخلص.
+        val gStart = System.currentTimeMillis()
+        var gateState = "0"
+        while (System.currentTimeMillis() - gStart < 25_000L) {
+            gateState = try { js(GATEJS) } catch (_: Throwable) { "0" }
+            if (gateState != "0") break
+            delay(1000)
+        }
+        note("انتظار البوابة: " + ((System.currentTimeMillis() - gStart) / 1000) + "ث — الحالة: " +
+            (if (gateState == "btn") "زرار التحميل ظهر" else if (gateState == "tok") "توكن Turnstile اتولد" else "لسه مفيش زرار ولا توكن"))
         val wo = js(OPENJS)
         note("مراقبة window.open: " + (if (wo == "ok") "اتعملت" else "فشلت: " + wo.take(30)))
         val w1 = clickText("شاهد وحمل") || clickText("شاهد و حمل") || clickText("مشاهدة")
