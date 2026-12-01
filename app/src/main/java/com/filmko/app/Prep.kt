@@ -256,7 +256,7 @@ fun PrepPanel() {
                         val enabled = sites.filter { it["on"] != false }
                             .map { ((it["u"] as? String).orEmpty()) to ((it["pat"] as? String).orEmpty()) }
                             .filter { it.first.isNotBlank() }
-                        val log = mutableListOf<String>()
+                        val log = TimedLog()
                         // كل صيغ الاسم: المكتوب + العربي من TMDb + الأصلي — المواقع العربية بترشّح بالعربي
                         val names = listOf(
                             (pc["name"] as? String).orEmpty(),
@@ -287,7 +287,7 @@ fun PrepPanel() {
                                 val why = "لاقى ${found.size} لينك بس ولا واحد رد من جهازك"
                                 Repo.db.collection("prepjobs").document(jid).update(mapOf(
                                     "state" to "failed",
-                                    "log" to (log.takeLast(19) + why),
+                                    "log" to (log.takeLast(19) + tlStamp(why)),
                                     "foundAt" to System.currentTimeMillis(),
                                 )).await()
                                 msg = "$why."
@@ -305,7 +305,7 @@ fun PrepPanel() {
                             val why = if (found == null) "البحث خد وقت أطول من المسموح" else "مفيش لينكات اتلاقت في المواقع المفعّلة"
                             Repo.db.collection("prepjobs").document(jid).update(mapOf(
                                 "state" to "failed",
-                                "log" to (log.takeLast(19) + why),
+                                "log" to (log.takeLast(19) + tlStamp(why)),
                                 "foundAt" to System.currentTimeMillis(),
                             )).await()
                             msg = "$why — فعّل مواقع تانية أو اتأكد إنها شغالة."

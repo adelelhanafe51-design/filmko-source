@@ -251,7 +251,7 @@ class DeviceModeService : Service() {
                 val names = listOfNotNull(d.getString("name"), d.getString("title"), d.getString("otitle"), d.getString("atitle"))
                     .map { it.trim() }.filter { it.isNotBlank() }.distinct()
                 if (names.isEmpty()) continue
-                val log = mutableListOf<String>()
+                val log = TimedLog()
                 DeviceHunt.renderer = { url: String ->
                     val r = WebRender.render(this@DeviceModeService, url)
                     when {
@@ -274,7 +274,7 @@ class DeviceModeService : Service() {
                 val verified = try { DeviceHunt.verifyOnDevice(found, log) } catch (_: Throwable) { emptyList() }
                 if (verified.isEmpty()) {
                     try {
-                        d.reference.update(mapOf("log" to (log.takeLast(19) + "لاقى ${found.size} لينك بس ولا واحد رد من الجهاز"))).await()
+                        d.reference.update(mapOf("log" to (log.takeLast(19) + tlStamp("لاقى ${found.size} لينك بس ولا واحد رد من الجهاز")))).await()
                     } catch (_: Throwable) {}
                     continue
                 }
@@ -291,4 +291,12 @@ class DeviceModeService : Service() {
             }
         } finally { busy.set(false) }
     }
+}
+
+
+/** سطر لوج بوقته (HH:mm:ss بتوقيت الجهاز) عشان السجل اللحظي يعرض كل خطوة بوقتها */
+fun tlStamp(t: String): String = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date()) + "  " + t
+
+class TimedLog : java.util.ArrayList<String>() {
+    override fun add(element: String): Boolean = super.add(tlStamp(element))
 }
