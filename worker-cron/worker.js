@@ -124,6 +124,22 @@ export default {
   async fetch(req, env) {
     const u = new URL(req.url);
     if (u.pathname === "/status") return new Response((await env.STATE.get("health")) || "{}", { headers: { "content-type": "application/json" } });
+    if (u.pathname === "/whoami") { // diagnostic: reports only what is wrong with the caller's own token
+      const t = u.searchParams.get("t") || "";
+      const [h, p, sig] = t.split(".");
+      if (!h || !p || !sig) return deny("malformed", 400);
+      try {
+        const keys = await jwks(false);
+        const v = await verifySig(keys, h, p, sig);
+        let c = null;
+        try { c = JSON.parse(new TextDecoder().decode(b64urlDec(p))); } catch (e) { c = null; }
+        let hk = null;
+        try { hk = JSON.parse(new TextDecoder().decode(b64urlDec(h))).kid || null; } catch (e) {}
+        return new Response(JSON.stringify({ verdict: v, keys: keys.length, kids: keys.map(k => k.kid), head_kid: hk,
+          aud: c && c.aud, iss: c && c.iss, exp_ok: c ? c.exp > Math.floor(Date.now() / 1000) : null }),
+          { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+      } catch (e) { return deny("verifier_unavailable: " + String((e && e.message) || e), 502); }
+    }
     if (u.pathname === "/resolve") {
       const ref = u.searchParams.get("ref") || "";
       try {
