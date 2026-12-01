@@ -1,6 +1,7 @@
 package com.filmko.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -52,6 +53,15 @@ fun PrepPanel() {
     var cards by remember { mutableStateOf<List<Pair<String, Map<String, Any?>>>>(emptyList()) }
     var hidden by remember { mutableStateOf<Set<String>>(emptySet()) }
     var pending by remember { mutableStateOf<Map<String, Any?>?>(null) }
+    var matches by remember { mutableStateOf<List<Map<String, Any?>>>(emptyList()) }
+    var siteMsg by remember { mutableStateOf("") }
+
+    fun normSite(u: String): String {
+        var h = u.trim().lowercase()
+        h = h.replace(Regex("^https?://"), "").trimEnd('/')
+        if (h.startsWith("www.")) h = h.substring(4)
+        return h
+    }
 
     DisposableEffect(Unit) {
         val r1 = Repo.db.collection("hub").document("prep_sites").addSnapshotListener { d, _ ->
@@ -109,7 +119,12 @@ fun PrepPanel() {
                         val nm = (s["name"] as? String).orEmpty()
                         if (nm.isNotBlank()) Text(nm, fontSize = 12.sp, color = if (on) C.Soft else C.Muted, fontWeight = FontWeight.SemiBold)
                         Text((s["u"] as? String).orEmpty(), fontSize = 11.sp, color = C.Muted, maxLines = 1)
-                        Text(if (on) "شغال" else "متوقف", fontSize = 10.sp, color = if (on) C.Green else C.Muted)
+                        Text(when {
+                            on -> "شغال"
+                            (s["st"] as? String) == "checking" -> "بيتحقق…"
+                            (s["st"] as? String) == "fail" -> "فشل التحقق — اتوقف"
+                            else -> "متوقف"
+                        }, fontSize = 10.sp, color = if (on) C.Green else C.Muted)
                     }
                     androidx.compose.material3.Switch(checked = on, onCheckedChange = { v ->
                         saveSites(sites.mapIndexed { j, x -> if (j == i) x + mapOf("on" to v) else x })
@@ -118,18 +133,30 @@ fun PrepPanel() {
                 }
             }
             Field("رابط موقع (https://…)", newSite, { newSite = it.trim() })
-            BrandButton(if (busy) "بيتحقق…" else "إضافة وتحقق", {
-                if (!busy && newSite.isNotBlank()) scope.launch {
-                    busy = true; msg = ""
-                    val u = if (newSite.startsWith("http")) newSite else "https://$newSite"
-                    val r = try { Http.call("GET", u) } catch (e: Exception) { null }
-                    if (r != null && r.code in 200..399) {
-                        saveSites(sites + mapOf("u" to u.trimEnd('/'), "on" to true))
-                        newSite = ""; msg = "الموقع بيرد ✓ واتضاف"
-                    } else msg = "الموقع مش بيرد (${r?.code ?: "شبكة"}) — اتأكد من الرابط"
-                    busy = false
+            BrandButton(if (busy) "لحظة…" else "إضافة", {
+                if (!busy && newSite.isNotBlank()) {
+                    val host = normSite(newSite)
+                    when {
+                        host.isBlank() -> siteMsg = "اكتب رابط صحيح"
+                        sites.any { normSite((it["u"] as? String).orEmpty()) == host } -> siteMsg = "الموقع ده موجود بالفعل"
+                        else -> {
+                            saveSites(sites + mapOf("u" to "https://$host", "on" to false, "name" to "", "st" to "checking"))
+                            newSite = ""
+                            siteMsg = "اتضاف ✓ — بيتحقق لوحده في الخلفية"
+                            scope.launch {
+                                val ok = try { Http.call("GET", "https://$host").code in 200..399 } catch (e: Exception) { false }
+                                saveSites(sites.map { x ->
+                                    if (normSite((x["u"] as? String).orEmpty()) == host)
+                                        x + mapOf("on" to ok, "st" to (if (ok) "ok" else "fail"))
+                                    else x
+                                })
+                                siteMsg = if (ok) "الموقع بيرد ✓ واشتغل تلقائي" else "الموقع مش بيرد — اتعلم فاشل ومش هيدخل في الشغل"
+                            }
+                        }
+                    }
                 }
             }, Modifier.fillMaxWidth(), enabled = !busy)
+            if (siteMsg.isNotBlank()) Text(siteMsg, fontSize = 12.sp, color = C.Muted)
         }
 
         // ---- البحث عن عنوان ----
@@ -140,50 +167,58 @@ fun PrepPanel() {
                 FilterChip(selected = kind == "movie", onClick = { kind = "movie" }, label = { Text("فيلم") })
                 FilterChip(selected = kind == "series", onClick = { kind = "series" }, label = { Text("مسلسل") })
             }
-            BrandButton("اعرض الكارت", {
+            BrandButton("ابحث", {
                 if (name.isBlank()) msg = "اكتب الاسم الأول" else scope.launch {
-                    busy = true; msg = ""
+                    busy = true; msg = ""; matches = emptyList()
                     try {
                         val key = Tmdb.serverKey()
                         val k = if (kind == "series") "tv" else "movie"
-                        var hit: org.json.JSONObject? = null
+                        val seen = mutableSetOf<Int>()
+                        val out = mutableListOf<org.json.JSONObject>()
                         for (lang in listOf("ar", "en-US")) {
-                            val txt = httpGet("https://api.themoviedb.org/3/search/$k?api_key=$key&language=$lang&query=" +
-                                java.net.URLEncoder.encode(name.trim(), "UTF-8"))
-                            hit = org.json.JSONObject(txt).optJSONArray("results")?.optJSONObject(0)
-                            if (hit != null) break
-                        }
-                        var posterPath = hit?.optString("poster_path").orEmpty()
-                        if (hit != null && (posterPath.isBlank() || posterPath == "null")) {
-                            // نتيجة العربي ممكن تيجي من غير بوستر: جرّب كل النتايج ثم الإنجليزي
-                            for (lang in listOf("ar", "en-US")) {
-                                if (posterPath.isNotBlank() && posterPath != "null") break
-                                try {
-                                    val arr = org.json.JSONObject(httpGet("https://api.themoviedb.org/3/search/$k?api_key=$key&language=$lang&query=" +
-                                        java.net.URLEncoder.encode(name.trim(), "UTF-8"))).optJSONArray("results")
-                                    for (ix in 0 until (arr?.length() ?: 0)) {
-                                        val pp = arr!!.getJSONObject(ix).optString("poster_path")
-                                        if (pp.isNotBlank() && pp != "null") { posterPath = pp; break }
-                                    }
-                                } catch (_: Exception) {}
+                            val arr = org.json.JSONObject(httpGet("https://api.themoviedb.org/3/search/$k?api_key=$key&language=$lang&query=" +
+                                java.net.URLEncoder.encode(name.trim(), "UTF-8"))).optJSONArray("results") ?: continue
+                            for (ix in 0 until arr.length()) {
+                                val o = arr.getJSONObject(ix)
+                                if (o.optInt("id") > 0 && seen.add(o.optInt("id"))) out.add(o)
                             }
+                            if (out.size >= 6) break
                         }
-                        if (hit == null) msg = "مش لاقي الاسم ده — جرب تكتبه بطريقة تانية"
-                        else {
+                        if (out.isEmpty()) msg = "مش لاقي الاسم ده — جرب تكتبه بطريقة تانية"
+                        else matches = out.take(6).map { hit ->
                             val t = hit.optString(if (kind == "series") "name" else "title").ifBlank {
                                 hit.optString(if (kind == "series") "original_name" else "original_title")
                             }
-                            pending = mapOf(
+                            val pp = hit.optString("poster_path")
+                            mapOf(
                                 "name" to name.trim(), "title" to t, "tmdbId" to hit.optInt("id"),
                                 "kind" to kind, "type" to if (kind == "series") "series" else "movie",
                                 "year" to hit.optString(if (kind == "series") "first_air_date" else "release_date").take(4),
-                                "poster" to posterPath.let { if (it.isBlank() || it == "null") "" else "https://image.tmdb.org/t/p/w500$it" },
+                                "poster" to (if (pp.isBlank() || pp == "null") "" else "https://image.tmdb.org/t/p/w500$pp"),
                             )
                         }
                     } catch (e: Exception) { msg = "مقدرتش أجيب العنوان: ${e.message?.take(60)}" }
                     busy = false
                 }
             }, Modifier.fillMaxWidth(), enabled = !busy)
+        }
+
+        if (matches.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("اختار العنوان الصح:", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = C.Soft)
+                matches.forEach { m ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.Card2).clickable { pending = m; matches = emptyList() }.padding(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val pu = (m["poster"] as? String).orEmpty()
+                        if (pu.isNotBlank()) AsyncImage(model = pu, contentDescription = null, contentScale = ContentScale.Crop,
+                            modifier = Modifier.width(46.dp).height(69.dp).clip(RoundedCornerShape(8.dp)).background(C.Card))
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(((m["title"] as? String).orEmpty() + " " + (m["year"] as? String).orEmpty()).trim(), fontSize = 13.sp, color = C.Soft, fontWeight = FontWeight.SemiBold)
+                            Text(if (m["type"] == "series") "مسلسل" else "فيلم", fontSize = 11.sp, color = C.Muted)
+                        }
+                    }
+                }
+            }
         }
 
         pending?.let { pc ->
