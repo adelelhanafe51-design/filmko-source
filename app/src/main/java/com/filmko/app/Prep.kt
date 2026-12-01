@@ -63,6 +63,10 @@ fun PrepPanel() {
     var newSite by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf("movie") }
+    // المسلسل: الموسم ومدى الحلقات — كل حلقة مهمة لوحدها
+    var seasonS by remember { mutableStateOf("1") }
+    var epFrom by remember { mutableStateOf("1") }
+    var epTo by remember { mutableStateOf("1") }
     var msg by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var cards by remember { mutableStateOf<List<Pair<String, Map<String, Any?>>>>(emptyList()) }
@@ -227,6 +231,14 @@ fun PrepPanel() {
                 FilterChip(selected = kind == "movie", onClick = { kind = "movie" }, label = { Text("فيلم") })
                 FilterChip(selected = kind == "series", onClick = { kind = "series" }, label = { Text("مسلسل") })
             }
+            if (kind == "series") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Field("الموسم", seasonS, { seasonS = it.filter(Char::isDigit) }, Modifier.weight(1f))
+                    Field("من حلقة", epFrom, { epFrom = it.filter(Char::isDigit) }, Modifier.weight(1f))
+                    Field("إلى حلقة", epTo, { epTo = it.filter(Char::isDigit) }, Modifier.weight(1f))
+                }
+                Text("كل حلقة بتدخل مهمة لوحدها بجلسة وتوكن خاصين بيها. الحلقات بتشتغل واحدة ورا التانية.", fontSize = 11.sp, color = C.Muted)
+            }
             BrandButton("ابحث", {
                 if (name.isBlank()) msg = "اكتب الاسم الأول" else scope.launch {
                     busy = true; msg = ""; matches = emptyList()
@@ -275,10 +287,32 @@ fun PrepPanel() {
             }, Modifier.fillMaxWidth(), enabled = !busy)
         }
 
-        // التهيئة منتج نقي: اختيار العنوان الصح = بدء المهمة فورًا، مفيش زر تأكيد ولا خطوة بشرية
+        // التهيئة منتج نقي: اختيار العنوان الصح = بدء المهمة فورًا، مفيش زر تأكيد ولا خطوة بشرية.
+        // مسلسل = حلقة ورا حلقة، كل واحدة صف لوحدها وجلسة لوحدها.
         fun startPrep(pc: Map<String, Any?>) {
             if (busy) return
+            if ((pc["kind"] as? String) != "series") { startPrepOne(pc + mapOf("season" to 1, "episode" to 1)); return }
+            val s = seasonS.toIntOrNull() ?: 1
+            val f = (epFrom.toIntOrNull() ?: 1).coerceAtLeast(1)
+            val t = (epTo.toIntOrNull() ?: f).coerceAtLeast(f)
+            if (t - f > 199) { msg = "عدد الحلقات كبير — أقل من 200"; return }
+            busy = true
             prepScope.launch {
+                val base = (pc["name"] as? String).orEmpty()
+                for (n in f..t) {
+                    val pcc = pc + mapOf(
+                        "season" to s, "episode" to n,
+                        "name" to (base + " الحلقة " + n).trim(),
+                    )
+                    try { startPrepOne(pcc).join() } catch (_: Throwable) {}
+                    kotlinx.coroutines.delay(2000)
+                }
+                busy = false
+                msg = "المسلسل دخل: " + (t - f + 1) + " حلقة، كل حلقة مهمة لوحدها"
+            }
+        }
+
+        fun startPrepOne(pc: Map<String, Any?>): kotlinx.coroutines.Job = prepScope.launch {
                     busy = true; msg = ""
                     try {
                         // صف واحد لكل فيلم: بنعيد استخدام مهمة نفس tmdbId بدل ما نعمل صف جديد مع كل ضغطة
@@ -289,8 +323,15 @@ fun PrepPanel() {
                                 Repo.db.collection("prepjobs").whereEqualTo("tmdbId", tmdb).get().await().documents
                             } catch (_: Throwable) { emptyList() }
                             val now0 = System.currentTimeMillis()
-                            val live = ex.firstOrNull { (it.getString("state") ?: "") == "searching" && now0 - ((it.get("created") as? Number)?.toLong() ?: 0L) < PREP_STUCK_MS }
-                            val done = ex.firstOrNull { (it.getString("state") ?: "") in listOf("found", "confirm", "queued", "approved", "done", "published") }
+                            // نفس الحلقة بس: مسلسل واحد له ٣٠ حلقة، كل واحدة صف لوحدها (tmdbId + موسم + حلقة)
+                            val myS = (pc["season"] as? Number)?.toInt() ?: 1
+                            val myE = (pc["episode"] as? Number)?.toInt() ?: 1
+                            val exEp = ex.filter {
+                                (((it.get("season") as? Number)?.toInt() ?: 1) == myS) &&
+                                    (((it.get("episode") as? Number)?.toInt() ?: 1) == myE)
+                            }
+                            val live = exEp.firstOrNull { (it.getString("state") ?: "") == "searching" && now0 - ((it.get("created") as? Number)?.toLong() ?: 0L) < PREP_STUCK_MS }
+                            val done = exEp.firstOrNull { (it.getString("state") ?: "") in listOf("found", "confirm", "queued", "approved", "done", "published") }
                             if (live != null) {
                                 msg = "الفيلم ده بيدور عليه دلوقتي — استنى نتيجته في القايمة تحت"
                                 busy = false
@@ -301,7 +342,7 @@ fun PrepPanel() {
                                 busy = false
                                 return@launch
                             }
-                            jid = ex.maxByOrNull { (it.get("created") as? Number)?.toLong() ?: 0L }?.id.orEmpty()
+                            jid = exEp.maxByOrNull { (it.get("created") as? Number)?.toLong() ?: 0L }?.id.orEmpty()
                         }
                         if (jid.isBlank()) jid = "p" + System.currentTimeMillis().toString(36)
                         Repo.db.collection("prepjobs").document(jid)
@@ -427,23 +468,21 @@ fun PrepPanel() {
                                         "linkServer" to win.s,
                                     )).await()
                                 } catch (_: Throwable) {}
-                                if ((pc["kind"] as? String) != "series") {
-                                    try {
-                                        val tm = (pc["tmdbId"] as? Number)?.toLong() ?: 0L
-                                        val dup = AutoPilot.jobs.value.any { tm > 0L && it.tmdbId == tm }
-                                        if (dup) {
-                                            log.add("المهام: مهمة للفيلم ده موجودة بالفعل — مفيش تكرار")
-                                        } else {
-                                            val nm = (pc["name"] as? String).orEmpty().ifBlank { names.firstOrNull().orEmpty() }
-                                            AutoPilot.add(PJob(
-                                                id = VidLink.mkId(), type = "movie", query = nm, tmdbId = tm,
-                                                title = nm, auto = true,
-                                                items = listOf(PItem(VidLink.mkId(), 1, 1, "", win.u))
-                                            ))
-                                            log.add("المهام: مهمة جديدة اتعملت باللينك " + win.u.take(100) + " وبدأت على طول")
-                                        }
-                                    } catch (e: Exception) { log.add("ربط المهام فشل: " + (e.message ?: "").take(60)) }
-                                }
+                                try {
+                                    val tm = (pc["tmdbId"] as? Number)?.toLong() ?: 0L
+                                    val isSer = (pc["kind"] as? String) == "series"
+                                    val sea = (pc["season"] as? Number)?.toInt() ?: 1
+                                    val epn = (pc["episode"] as? Number)?.toInt() ?: 1
+                                    val nm = (pc["name"] as? String).orEmpty().ifBlank { names.firstOrNull().orEmpty() }
+                                    val ttl = (pc["title"] as? String).orEmpty().ifBlank { nm }
+                                    val ok2 = AutoPilot.upsertEpisode(
+                                        tmdbId = tm, title = ttl, type = if (isSer) "series" else "movie",
+                                        season = sea, number = epn, link = win.u, epName = nm
+                                    )
+                                    if (ok2) log.add("المهام: " + (if (isSer) "حلقة" else "فيلم") + " م" + sea + " ح" + epn +
+                                        " اتكتب في المهمة باللينك " + win.u.take(90) + " — بتبدأ على طول (مفيش تأكيد تاني)")
+                                    else log.add("المهام: اللينك فاضي — مفيش ربط")
+                                } catch (e: Exception) { log.add("ربط المهام فشل: " + (e.message ?: "").take(60)) }
                                 msg = "لاقى ${verified.size} لينك شغال ✓ (اتحقق منهم على جهازك نفسه) — السيرفر بيكمل الدورة لوحده."
                             } else {
                                 val why = "لاقى ${found.size} لينك بس ولا واحد رد من جهازك"

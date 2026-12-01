@@ -228,6 +228,37 @@ object AutoPilot {
         kickServer()
     }
 
+    /**
+     * ربط التهيئة بالمهام: بيحط لينك الحلقة (أو الفيلم) في المهمة الصح، وبيشيل أي نسخة قديمة
+     * لنفس الحلقة قبل ما يحط الجديدة. التكرار بيتحكم بـ tmdbId + season + number،
+     * فإعادة تشغيل نفس الحلقة مش بتعمل نسخة زيادة — بتحدّث اللينك بس.
+     */
+    fun upsertEpisode(tmdbId: Long, title: String, type: String, season: Int, number: Int, link: String, epName: String = ""): Boolean {
+        if (link.isBlank()) return false
+        synchronized(this) {
+            val cur = jobs.value
+            val ix = cur.indexOfFirst { j ->
+                if (tmdbId > 0L) j.tmdbId == tmdbId else (j.title == title && j.type == type)
+            }
+            val item = PItem(id = VidLink.mkId(), season = season, number = number, name = epName, src = link)
+            if (ix >= 0) {
+                val j = cur[ix]
+                val items = (j.items.filterNot { it.season == season && it.number == number } + item)
+                    .sortedBy { it.season * 10000 + it.number }
+                jobs.value = cur.toMutableList().also { it[ix] = j.copy(items = items, note = "") }
+            } else {
+                jobs.value = listOf(
+                    PJob(id = VidLink.mkId(), type = type, query = title, tmdbId = tmdbId, title = title, auto = true, items = listOf(item))
+                ) + cur
+            }
+            save()
+        }
+        BgSchedule.soon(Repo.appCtx, 1)
+        kick()
+        kickServer()
+        return true
+    }
+
     /** تشغيل فوري لسيرفر الخط (ext-watch) عند إضافة مهمة — الكرون كل 5 دقايق احتياطي بس */
     private fun kickServer() {
         val repo = VidLink.repo(); val tok = VidLink.cfg().key.trim()
