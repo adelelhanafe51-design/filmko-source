@@ -134,7 +134,7 @@ class PrepQueueService : Service() {
                                 "lastTryAt" to prepNow(),
                                 "nextTryAt" to prepNow() + (attempts + 1) * 180_000L,
                                 "stage" to "needs_screen",
-                                "log" to "$stamp() الخلفية جرّبت «$name» ومطلّعتش لينك — افتح التهيئة والشاشة مفتوحة",
+                                "log" to "${stamp()} الخلفية جرّبت «$name» ومطلّعتش لينك — افتح التهيئة والشاشة مفتوحة",
                             )
                         ).await()
                     } catch (_: Throwable) {}
@@ -150,7 +150,7 @@ class PrepQueueService : Service() {
                     } catch (_: Throwable) {}
                 }
                 if (wrote > 0) {
-                    try { d.reference.update(mapOf("stage" to "done", "state" to "done", "log" to "$stamp() $wrote نتيجة اتكتبت في results")).await() } catch (_: Throwable) {}
+                    try { d.reference.update(mapOf("stage" to "done", "state" to "done", "log" to "${stamp()} $wrote نتيجة اتكتبت في results")).await() } catch (_: Throwable) {}
                     prepDeleteJob(d.id)
                     push("خلصت «$name» — $wrote نتيجة")
                     notifyDone(name, wrote)
