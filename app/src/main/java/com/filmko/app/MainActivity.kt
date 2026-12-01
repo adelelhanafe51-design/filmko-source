@@ -73,7 +73,7 @@ class MainActivity : ComponentActivity() {
             kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 val log = mutableListOf<String>()
                 try {
-                    val r = DeviceHunt.hunt(listOf(q), "series", listOf("https://cimanow.cc" to "", "https://cimamix.net" to ""), log)
+                    val r = DeviceHunt.hunt(listOf(q), "series", listOf("https://cimanow.cc" to ""), log)
                     android.util.Log.i("HUNT_SELFTEST", "DONE links=${r.size} log=${log.joinToString(" | ").take(400)}")
                 } catch (t: Throwable) {
                     android.util.Log.e("HUNT_SELFTEST", "CRASH ${t.javaClass.simpleName}: ${t.message}")
