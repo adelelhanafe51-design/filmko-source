@@ -128,6 +128,8 @@ fun PrepPanel() {
                 val now = System.currentTimeMillis()
                 for (d in qs.documents) {
                     if (d.get("needsBrowser") != null) continue
+                    // صف عليه srv = الوكيل السيرفري مسؤوله — مش بيتقفل فاشل من هنا
+                    if (d.get("srv") == true) continue
                     val c = (d.get("created") as? Number)?.toLong() ?: 0L
                     if (c <= 0L || now - c <= PREP_STUCK_MS) continue
                     val oldLog = (d.get("log") as? List<*>)?.map { it.toString() }.orEmpty()
@@ -160,148 +162,6 @@ fun PrepPanel() {
             } catch (_: Throwable) {}
         }
     }
-
-    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-
-        // ---- وضع الجهاز المخصص: الجهاز يفضل شغال وياخد المهام اللي محتاجة متصفح ----
-        var dmOn by remember { mutableStateOf(DeviceMode.isOn()) }
-        val dmStatus by DeviceMode.status.collectAsState()
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Switch(checked = dmOn, onCheckedChange = { on -> dmOn = on; DeviceMode.setOn(ctx, on) })
-            Column(Modifier.weight(1f)) {
-                Text("وضع الجهاز المخصص", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = C.Soft)
-                Text(
-                    if (dmOn) "تلقائي: " + dmStatus else "مقفول — شغّله عشان المهام اللي الموقع بيرد عليها بتحدي تتحل من الجهاز",
-                    fontSize = 11.sp, color = C.Muted
-                )
-            }
-        }
-
-        // ---- مواقع المصادر ----
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("مواقع المصادر", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = C.Soft)
-            Text("المواقع اللي النظام بيدور فيها. بيجربها بالترتيب وياخد أعلى جودة وأسرع رابط.", fontSize = 11.sp, color = C.Muted)
-            if (sites.isEmpty()) Text("مفيش مواقع لسه. ضيف رابط موقع واتحقق.", fontSize = 12.sp, color = C.Muted)
-            sites.forEachIndexed { i, s ->
-                val on = s["on"] != false
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
-                        val nm = (s["name"] as? String).orEmpty()
-                        if (nm.isNotBlank()) Text(nm, fontSize = 12.sp, color = if (on) C.Soft else C.Muted, fontWeight = FontWeight.SemiBold)
-                        Text((s["u"] as? String).orEmpty(), fontSize = 11.sp, color = C.Muted, maxLines = 1)
-                        val stv = (s["st"] as? String).orEmpty()
-                        Text(when {
-                            stv == "checking" -> "بيتحقق…"
-                            on && stv == "ok" -> "شغال ✓"
-                            on && stv == "fail" -> "مفعل — فشل آخر تحقق"
-                            on -> "مفعل"
-                            stv == "fail" -> "متوقف — فشل التحقق"
-                            else -> "متوقف"
-                        }, fontSize = 10.sp, color = if (on && stv != "fail") C.Green else C.Muted)
-                    }
-                    androidx.compose.material3.Switch(checked = on, onCheckedChange = { v ->
-                        val host = normSite((s["u"] as? String).orEmpty())
-                        saveSites(sites.mapIndexed { j, x -> if (j == i) x + mapOf("on" to v, "st" to (if (v) "checking" else (x["st"] ?: ""))) else x })
-                        if (v && host.isNotBlank()) scope.launch {
-                            val ok = try { Http.call("GET", "https://$host").code in 200..399 } catch (e: Exception) { false }
-                            saveSites(sites.map { x -> if (normSite((x["u"] as? String).orEmpty()) == host) x + mapOf("st" to (if (ok) "ok" else "fail")) else x })
-                        }
-                    })
-                    TextButton(onClick = { saveSites(sites.filterIndexed { j, _ -> j != i }) }) { Text("حذف", color = C.Red, fontSize = 12.sp) }
-                }
-            }
-            Field("رابط موقع (https://…)", newSite, { newSite = it.trim() })
-            BrandButton(if (busy) "لحظة…" else "إضافة", {
-                if (!busy && newSite.isNotBlank()) {
-                    val host = normSite(newSite)
-                    when {
-                        host.isBlank() -> siteMsg = "اكتب رابط صحيح"
-                        sites.any { normSite((it["u"] as? String).orEmpty()) == host } -> siteMsg = "الموقع ده موجود بالفعل"
-                        else -> {
-                            saveSites(sites + mapOf("u" to "https://$host", "on" to false, "name" to "", "st" to "checking"))
-                            newSite = ""
-                            siteMsg = "اتضاف ✓ — بيتحقق لوحده في الخلفية"
-                            scope.launch {
-                                val ok = try { Http.call("GET", "https://$host").code in 200..399 } catch (e: Exception) { false }
-                                saveSites(sites.map { x ->
-                                    if (normSite((x["u"] as? String).orEmpty()) == host)
-                                        x + mapOf("on" to ok, "st" to (if (ok) "ok" else "fail"))
-                                    else x
-                                })
-                                siteMsg = if (ok) "الموقع بيرد ✓ واشتغل تلقائي" else "الموقع مش بيرد — اتعلم فاشل ومش هيدخل في الشغل"
-                            }
-                        }
-                    }
-                }
-            }, Modifier.fillMaxWidth(), enabled = !busy)
-            if (siteMsg.isNotBlank()) Text(siteMsg, fontSize = 12.sp, color = C.Muted)
-        }
-
-        // ---- البحث عن عنوان ----
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("ابحث عن فيلم أو مسلسل", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = C.Soft)
-            Field("اسم الفيلم أو المسلسل", name, { name = it })
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = kind == "movie", onClick = { kind = "movie" }, label = { Text("فيلم") })
-                FilterChip(selected = kind == "series", onClick = { kind = "series" }, label = { Text("مسلسل") })
-            }
-            if (kind == "series") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Field("الموسم", seasonS, { seasonS = it.filter(Char::isDigit) }, Modifier.weight(1f))
-                    Field("من حلقة", epFrom, { epFrom = it.filter(Char::isDigit) }, Modifier.weight(1f))
-                    Field("إلى حلقة", epTo, { epTo = it.filter(Char::isDigit) }, Modifier.weight(1f))
-                }
-                Text("كل حلقة بتدخل مهمة لوحدها بجلسة وتوكن خاصين بيها. الحلقات بتشتغل واحدة ورا التانية.", fontSize = 11.sp, color = C.Muted)
-            }
-            BrandButton("ابحث", {
-                if (name.isBlank()) msg = "اكتب الاسم الأول" else scope.launch {
-                    busy = true; msg = ""; matches = emptyList()
-                    try {
-                        val key = Tmdb.serverKey()
-                        val k = if (kind == "series") "tv" else "movie"
-                        val seen = mutableSetOf<Int>()
-                        val out = mutableListOf<org.json.JSONObject>()
-                        val enHits = mutableMapOf<Int, org.json.JSONObject>()
-                        // اللغتين دايمًا: ar للاسم المعرب وen-US للبوستر الأصلي — مفيش break بينهم
-                        for (lang in listOf("ar", "en-US")) {
-                            val arr = org.json.JSONObject(httpGet("https://api.themoviedb.org/3/search/$k?api_key=$key&language=$lang&query=" +
-                                java.net.URLEncoder.encode(name.trim(), "UTF-8"))).optJSONArray("results") ?: continue
-                            for (ix in 0 until arr.length()) {
-                                val o = arr.getJSONObject(ix)
-                                val id = o.optInt("id")
-                                if (id <= 0) continue
-                                if (lang == "en-US") enHits[id] = o
-                                if (seen.add(id)) out.add(o)
-                            }
-                        }
-                        if (out.isEmpty()) msg = "مش لاقي الاسم ده — جرب تكتبه بطريقة تانية"
-                        else { val ms = out.take(6).map { hit ->
-                            // القاعدة الثابتة: الاسم المعروض هو original_title/original_name زي ما الإنتاج سمّاه — ممنوع ترجمة حرفية. المترجمات أسماء مستعارة للبحث بس
-                            val loc = hit.optString(if (kind == "series") "name" else "title")
-                            val orig = hit.optString(if (kind == "series") "original_name" else "original_title")
-                            val isAr = hit.optString("original_language") == "ar"
-                            // عربي بس متسوّق باسم إنجليزي (العنوان المعرب في TMDb ترجمة مش الاسم): يعرض الإنجليزي — زي 7 Dogs
-                            val enT = enHits[hit.optInt("id")]?.optString(if (kind == "series") "name" else "title").orEmpty()
-                            val t = if (isAr && loc.isNotBlank() && orig.isNotBlank() && loc != orig) enT.ifBlank { orig } else orig.ifBlank { loc }
-                            // البوستر: الأجنبي دايمًا بوستر TMDb الأصلي (en-US)، مش أي بوستر مترجم
-                            val posterHit = if (isAr) hit else (enHits[hit.optInt("id")] ?: hit)
-                            val pp = posterHit.optString("poster_path")
-                            mapOf(
-                                "name" to name.trim(), "title" to t, "tmdbId" to hit.optInt("id"),
-                                "otitle" to hit.optString(if (kind == "series") "original_name" else "original_title"),
-                                "atitle" to loc,
-                                "kind" to kind, "type" to if (kind == "series") "series" else "movie",
-                                "year" to hit.optString(if (kind == "series") "first_air_date" else "release_date").take(4),
-                                "poster" to (if (pp.isBlank() || pp == "null") "" else "https://image.tmdb.org/t/p/w500$pp"),
-                            )
-                        }
-                        matches = ms
-                        }
-                    } catch (e: Exception) { msg = "مقدرتش أجيب العنوان: ${e.message?.take(60)}" }
-                    busy = false
-                }
-            }, Modifier.fillMaxWidth(), enabled = !busy)
-        }
 
         // قائمة المسلسل الكاملة من TMDb: كل موسم وكل حلقة باسمها
         suspend fun tmdbAllEpisodes(tvId: Long): List<Triple<Int, Int, String>> {
@@ -616,6 +476,149 @@ fun PrepPanel() {
                     } catch (e: Exception) { msg = "مقدرتش أبدأ: ${e.message?.take(60)}" }
                     busy = false
             }
+
+    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+
+        // ---- وضع الجهاز المخصص: الجهاز يفضل شغال وياخد المهام اللي محتاجة متصفح ----
+        var dmOn by remember { mutableStateOf(DeviceMode.isOn()) }
+        val dmStatus by DeviceMode.status.collectAsState()
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Switch(checked = dmOn, onCheckedChange = { on -> dmOn = on; DeviceMode.setOn(ctx, on) })
+            Column(Modifier.weight(1f)) {
+                Text("وضع الجهاز المخصص", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = C.Soft)
+                Text(
+                    if (dmOn) "تلقائي: " + dmStatus else "مقفول — شغّله عشان المهام اللي الموقع بيرد عليها بتحدي تتحل من الجهاز",
+                    fontSize = 11.sp, color = C.Muted
+                )
+            }
+        }
+
+        // ---- مواقع المصادر ----
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("مواقع المصادر", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = C.Soft)
+            Text("المواقع اللي النظام بيدور فيها. بيجربها بالترتيب وياخد أعلى جودة وأسرع رابط.", fontSize = 11.sp, color = C.Muted)
+            if (sites.isEmpty()) Text("مفيش مواقع لسه. ضيف رابط موقع واتحقق.", fontSize = 12.sp, color = C.Muted)
+            sites.forEachIndexed { i, s ->
+                val on = s["on"] != false
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+                        val nm = (s["name"] as? String).orEmpty()
+                        if (nm.isNotBlank()) Text(nm, fontSize = 12.sp, color = if (on) C.Soft else C.Muted, fontWeight = FontWeight.SemiBold)
+                        Text((s["u"] as? String).orEmpty(), fontSize = 11.sp, color = C.Muted, maxLines = 1)
+                        val stv = (s["st"] as? String).orEmpty()
+                        Text(when {
+                            stv == "checking" -> "بيتحقق…"
+                            on && stv == "ok" -> "شغال ✓"
+                            on && stv == "fail" -> "مفعل — فشل آخر تحقق"
+                            on -> "مفعل"
+                            stv == "fail" -> "متوقف — فشل التحقق"
+                            else -> "متوقف"
+                        }, fontSize = 10.sp, color = if (on && stv != "fail") C.Green else C.Muted)
+                    }
+                    androidx.compose.material3.Switch(checked = on, onCheckedChange = { v ->
+                        val host = normSite((s["u"] as? String).orEmpty())
+                        saveSites(sites.mapIndexed { j, x -> if (j == i) x + mapOf("on" to v, "st" to (if (v) "checking" else (x["st"] ?: ""))) else x })
+                        if (v && host.isNotBlank()) scope.launch {
+                            val ok = try { Http.call("GET", "https://$host").code in 200..399 } catch (e: Exception) { false }
+                            saveSites(sites.map { x -> if (normSite((x["u"] as? String).orEmpty()) == host) x + mapOf("st" to (if (ok) "ok" else "fail")) else x })
+                        }
+                    })
+                    TextButton(onClick = { saveSites(sites.filterIndexed { j, _ -> j != i }) }) { Text("حذف", color = C.Red, fontSize = 12.sp) }
+                }
+            }
+            Field("رابط موقع (https://…)", newSite, { newSite = it.trim() })
+            BrandButton(if (busy) "لحظة…" else "إضافة", {
+                if (!busy && newSite.isNotBlank()) {
+                    val host = normSite(newSite)
+                    when {
+                        host.isBlank() -> siteMsg = "اكتب رابط صحيح"
+                        sites.any { normSite((it["u"] as? String).orEmpty()) == host } -> siteMsg = "الموقع ده موجود بالفعل"
+                        else -> {
+                            saveSites(sites + mapOf("u" to "https://$host", "on" to false, "name" to "", "st" to "checking"))
+                            newSite = ""
+                            siteMsg = "اتضاف ✓ — بيتحقق لوحده في الخلفية"
+                            scope.launch {
+                                val ok = try { Http.call("GET", "https://$host").code in 200..399 } catch (e: Exception) { false }
+                                saveSites(sites.map { x ->
+                                    if (normSite((x["u"] as? String).orEmpty()) == host)
+                                        x + mapOf("on" to ok, "st" to (if (ok) "ok" else "fail"))
+                                    else x
+                                })
+                                siteMsg = if (ok) "الموقع بيرد ✓ واشتغل تلقائي" else "الموقع مش بيرد — اتعلم فاشل ومش هيدخل في الشغل"
+                            }
+                        }
+                    }
+                }
+            }, Modifier.fillMaxWidth(), enabled = !busy)
+            if (siteMsg.isNotBlank()) Text(siteMsg, fontSize = 12.sp, color = C.Muted)
+        }
+
+        // ---- البحث عن عنوان ----
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("ابحث عن فيلم أو مسلسل", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = C.Soft)
+            Field("اسم الفيلم أو المسلسل", name, { name = it })
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = kind == "movie", onClick = { kind = "movie" }, label = { Text("فيلم") })
+                FilterChip(selected = kind == "series", onClick = { kind = "series" }, label = { Text("مسلسل") })
+            }
+            if (kind == "series") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Field("الموسم", seasonS, { seasonS = it.filter(Char::isDigit) }, Modifier.weight(1f))
+                    Field("من حلقة", epFrom, { epFrom = it.filter(Char::isDigit) }, Modifier.weight(1f))
+                    Field("إلى حلقة", epTo, { epTo = it.filter(Char::isDigit) }, Modifier.weight(1f))
+                }
+                Text("كل حلقة بتدخل مهمة لوحدها بجلسة وتوكن خاصين بيها. الحلقات بتشتغل واحدة ورا التانية.", fontSize = 11.sp, color = C.Muted)
+            }
+            BrandButton("ابحث", {
+                if (name.isBlank()) msg = "اكتب الاسم الأول" else scope.launch {
+                    busy = true; msg = ""; matches = emptyList()
+                    try {
+                        val key = Tmdb.serverKey()
+                        val k = if (kind == "series") "tv" else "movie"
+                        val seen = mutableSetOf<Int>()
+                        val out = mutableListOf<org.json.JSONObject>()
+                        val enHits = mutableMapOf<Int, org.json.JSONObject>()
+                        // اللغتين دايمًا: ar للاسم المعرب وen-US للبوستر الأصلي — مفيش break بينهم
+                        for (lang in listOf("ar", "en-US")) {
+                            val arr = org.json.JSONObject(httpGet("https://api.themoviedb.org/3/search/$k?api_key=$key&language=$lang&query=" +
+                                java.net.URLEncoder.encode(name.trim(), "UTF-8"))).optJSONArray("results") ?: continue
+                            for (ix in 0 until arr.length()) {
+                                val o = arr.getJSONObject(ix)
+                                val id = o.optInt("id")
+                                if (id <= 0) continue
+                                if (lang == "en-US") enHits[id] = o
+                                if (seen.add(id)) out.add(o)
+                            }
+                        }
+                        if (out.isEmpty()) msg = "مش لاقي الاسم ده — جرب تكتبه بطريقة تانية"
+                        else { val ms = out.take(6).map { hit ->
+                            // القاعدة الثابتة: الاسم المعروض هو original_title/original_name زي ما الإنتاج سمّاه — ممنوع ترجمة حرفية. المترجمات أسماء مستعارة للبحث بس
+                            val loc = hit.optString(if (kind == "series") "name" else "title")
+                            val orig = hit.optString(if (kind == "series") "original_name" else "original_title")
+                            val isAr = hit.optString("original_language") == "ar"
+                            // عربي بس متسوّق باسم إنجليزي (العنوان المعرب في TMDb ترجمة مش الاسم): يعرض الإنجليزي — زي 7 Dogs
+                            val enT = enHits[hit.optInt("id")]?.optString(if (kind == "series") "name" else "title").orEmpty()
+                            val t = if (isAr && loc.isNotBlank() && orig.isNotBlank() && loc != orig) enT.ifBlank { orig } else orig.ifBlank { loc }
+                            // البوستر: الأجنبي دايمًا بوستر TMDb الأصلي (en-US)، مش أي بوستر مترجم
+                            val posterHit = if (isAr) hit else (enHits[hit.optInt("id")] ?: hit)
+                            val pp = posterHit.optString("poster_path")
+                            mapOf(
+                                "name" to name.trim(), "title" to t, "tmdbId" to hit.optInt("id"),
+                                "otitle" to hit.optString(if (kind == "series") "original_name" else "original_title"),
+                                "atitle" to loc,
+                                "kind" to kind, "type" to if (kind == "series") "series" else "movie",
+                                "year" to hit.optString(if (kind == "series") "first_air_date" else "release_date").take(4),
+                                "poster" to (if (pp.isBlank() || pp == "null") "" else "https://image.tmdb.org/t/p/w500$pp"),
+                            )
+                        }
+                        matches = ms
+                        }
+                    } catch (e: Exception) { msg = "مقدرتش أجيب العنوان: ${e.message?.take(60)}" }
+                    busy = false
+                }
+            }, Modifier.fillMaxWidth(), enabled = !busy)
+        }
+
         }
 
         // تلقائي تمامًا: لو فيه نتيجة واحدة واضحة، المهمة بتبدأ لوحدها من غير أي ضغطة
