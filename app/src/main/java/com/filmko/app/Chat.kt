@@ -263,7 +263,7 @@ fun ChatAdminTab() {
         ready = true; try { ChatAdmin.ensureKeys() } catch (_: Exception) { }
     }
     // استيراد سريع للرسائل وإعادة رسم بالثواني وقت ما التبويب مفتوح
-    LaunchedEffect(Unit) { while (true) { delay(8000); tick++ } }
+    LaunchedEffect(Unit) { var last = 0; while (true) { delay(8000); val h = target?.let { GhStore.doc("cm/$it").data?.hashCode() ?: 0 } ?: 0; if (h != last) { last = h; tick++ } } }
     val cm by remember(target, tick) { derivedStateOf { target?.let { GhStore.doc("cm/$it").data } } }
 
     if (!ready) { Text("جاري تجهيز التشفير…", Modifier.padding(16.dp), color = C.Muted); return }

@@ -131,19 +131,19 @@ fun DetailsBody(t: Title, all: List<Title>, nav: Nav) {
                     AsyncImage(
                         model = ImageRequest.Builder(LocalContext.current).data(t.poster.ifBlank { null }).size(24, 36).crossfade(false).build(),
                         contentDescription = null, contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
-                        modifier = Modifier.fillMaxWidth().height(200.dp).alpha(0.4f)
+                        modifier = Modifier.fillMaxSize().alpha(0.35f)
                     )
                     Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, C.BG))))
                 }
-                Column(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val dctx = LocalContext.current
                     AsyncImage(
                         model = ImageRequest.Builder(dctx).data(t.poster.ifBlank { null }).size(Perf.detailW(dctx), Perf.detailH(dctx)).crossfade(false).build(),
                         contentDescription = t.name, contentScale = ContentScale.Crop,
-                        modifier = Modifier.width(if (si.wide) 260.dp else 200.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(16.dp)).background(C.Card)
+                        modifier = Modifier.width(if (si.wide) 170.dp else 118.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)).background(C.Card)
                     )
-                    Text(t.name, fontSize = 24.sp, fontWeight = FontWeight.Black, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    Text(listOf(t.year, t.quality, t.genre).filter { it.isNotBlank() }.joinToString(" · "), color = C.Muted, fontSize = 14.sp)
+                    Text(t.name, fontSize = 20.sp, fontWeight = FontWeight.Black, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Text(listOf(t.year, t.quality, t.genre).filter { it.isNotBlank() }.joinToString(" · "), color = C.Muted, fontSize = 13.sp)
                     if (t.rating > 0) ImdbBadge(t.rating)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         val playLabel = if (!t.isSeries) "تشغيل" else if (lastId != null && eps.any { it.id == lastId }) "متابعة المشاهدة" else "تشغيل"

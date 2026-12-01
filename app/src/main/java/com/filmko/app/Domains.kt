@@ -318,7 +318,7 @@ fun DomainsPanel(savedToken: String) {
         // الربط الحالي
         // تحديث دوري: الحالة دي بتتقرا من إعدادات مش مراقَبة، فبنعيد الرسم كل 3 ثواني عشان ما تفضلش قديمة
         var statusTick by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
-        androidx.compose.runtime.LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(3000L); statusTick++ } }
+        androidx.compose.runtime.LaunchedEffect(Unit) { var last = ""; while (true) { kotlinx.coroutines.delay(5000L); val now = Integ.get(Integ.VIDLINK).let { it.key.hashCode().toString() + it.extra.toString() }; if (now != last) { last = now; statusTick++ } } }
         @Suppress("UNUSED_EXPRESSION") statusTick
         val vl = Integ.get(Integ.VIDLINK)
         val repo = vl.extra["repo"].orEmpty()
