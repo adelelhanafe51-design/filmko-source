@@ -274,6 +274,12 @@ footer{text-align:center;color:var(--mut);font-size:.82rem;padding:22px 0 8px}
   $("dl").onclick = install;
   $("open").onclick = openApp;
 
+  // وصل من QR برقم: الصفحة بتبدأ التحميل لوحدها مرة واحدة (ضغطة واحدة)، ولو حصل أي عائق
+  // الزرار العادي باقي زي ما هو تحت
+  try {
+    if (q.get("go") === "1") setTimeout(function () { try { install(); } catch (e) { } }, 500);
+  } catch (e) { }
+
   if (window.QRCode) {
     new QRCode($("qr"), { text: location.href, width: 512, height: 512, correctLevel: QRCode.CorrectLevel.H });
   }

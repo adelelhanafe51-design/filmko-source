@@ -121,7 +121,7 @@ object Domains {
 
     private fun b64(b: ByteArray) = android.util.Base64.encodeToString(b, android.util.Base64.NO_WRAP)
 
-    private suspend fun putFile(repo: String, tok: String, path: String, text: String): Boolean {
+    suspend fun putFile(repo: String, tok: String, path: String, text: String): Boolean {
         val api = "https://api.github.com/repos/$repo/contents/$path"
         repeat(5) { i ->
             val cur = Http.call("GET", "$api?ref=main", hdr(tok))

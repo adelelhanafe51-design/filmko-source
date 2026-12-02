@@ -54,7 +54,8 @@ data class Title(
     val links: Links,
     val qrOff: Boolean = false,
     val dlOff: Boolean = false,
-    val qn: Long = 0L
+    val qn: Long = 0L,
+    val no: Long = 0L            // رقم الـ QR المختصر: بيتحط مرة واحدة وبيفضل زي ما هو
 ) {
     val isSeries: Boolean get() = type == "series"
 }
@@ -108,7 +109,8 @@ fun DocumentSnapshot.toTitle(): Title? {
         links = m.toLinks(),
         qrOff = m["qrOff"] == true,
         dlOff = m["dlOff"] == true,
-        qn = m.n("qn")
+        qn = m.n("qn"),
+        no = m.n("no")
     )
 }
 

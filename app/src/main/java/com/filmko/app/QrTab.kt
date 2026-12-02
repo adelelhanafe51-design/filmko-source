@@ -113,6 +113,33 @@ fun QrTab(nav: Nav) {
                 }) { Text("حفظ الصفحة") }
                 HorizontalDivider(color = C.Border)
 
+                HorizontalDivider(color = C.Border)
+
+                Text("أرقام QR المختصرة", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text("كل عنوان بياخد رقم مرة واحدة وبيفضل زي ما هو، والكود بيبقى https://الموقع/الرقم. الصفحة بتحوّل للفيلم وتبدأ تحميل التطبيق لوحدها.", color = C.Muted, fontSize = 12.sp)
+                var noMsg by remember { mutableStateOf("") }
+                var noBusy by remember { mutableStateOf(false) }
+                Button(onClick = {
+                    if (noBusy) return@Button
+                    noBusy = true; noMsg = ""
+                    scope.launch {
+                        try {
+                            val tk = Integ.get(Integ.VIDLINK).key.trim()
+                            if (tk.isBlank()) { noMsg = "توكن GitHub مش متسجل — مفيش صفحات هتتكتب"; noBusy = false; return@launch }
+                            val missing = all.filter { it.no <= 0L }.map { it.id }
+                            val added = QrNo.assign(missing)
+                            val fresh = Repo.db.collection("titles").get().await().documents.mapNotNull { d ->
+                                val n = d.getLong("no") ?: 0L
+                                if (n > 0) n to d.id else null
+                            }
+                            val (okN, badN) = QrNo.publish(tk, fresh)
+                            noMsg = "أرقام جديدة: $added — صفحات اتكتبت: $okN" + (if (badN > 0) " — فشل: $badN" else "")
+                        } catch (e: Throwable) { noMsg = "وقف: " + friendlyErr(e) }
+                        noBusy = false
+                    }
+                }, enabled = !noBusy) { Text(if (noBusy) "بيجهّز…" else "ترقيم العناوين ونشر صفحاتها") }
+                if (noMsg.isNotBlank()) Text(noMsg, color = C.Muted, fontSize = 12.sp)
+
                 Text("الدومينات اتنقلت لتبويب النظام", color = C.Muted, fontSize = 12.sp)
                 HorizontalDivider(color = C.Border)
 

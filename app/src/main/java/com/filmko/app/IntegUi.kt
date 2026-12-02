@@ -566,7 +566,10 @@ private fun TmdbQuickKey() {
 // ---------------------------------------------------------------- قائمة المهام
 @Composable
 fun TasksTab() {
-    LaunchedEffect(Unit) { Integ.loadAll(); AutoPilot.start(); AutoPilot.watchStatus(); AutoPilot.watchQueue() }
+    val adm by Repo.isAdmin.collectAsState()
+    LaunchedEffect(Unit) { Integ.loadAll(); AutoPilot.start() }
+    // القراءة بتبدأ لما جلسة الإدارة تكون جاهزة، ولو اتأخرت بتلحق نفسها بدل ما الشاشة تفضل فاضية
+    LaunchedEffect(adm) { if (adm) { AutoPilot.watchStatus(); AutoPilot.watchQueue() } }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -576,11 +579,45 @@ fun TasksTab() {
         TmdbQuickKey()
         AutoAddCard()
         StalledPrepCard()
+        PipelineCard()
         JobsCard()
         Spacer(Modifier.height(24.dp))
     }
 }
 
+
+
+/** آخر وظائف خط الأنابيب كما كتبها السيرفر في pjstatus — قراءة فقط، وبتقول بصراحة لو مفيش حاجة أو لو القراءة فشلت */
+@Composable
+private fun PipelineCard() {
+    val pst by AutoPilot.pjStatus.collectAsState()
+    val err by AutoPilot.statusErr.collectAsState()
+    Box2 {
+        Text("خط الأنابيب (آخر الوظائف)", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text("اللي السيرفر سجله في pjstatus. قراءة بس — مفيش تحكم من هنا.", color = C.Muted, fontSize = 12.sp)
+        if (err.isNotBlank()) Text("مش قادر أقرأ pjstatus: " + err, color = C.Red, fontSize = 12.sp)
+        val rows = pst.entries.sortedByDescending { (it.value["at"] as? com.google.firebase.Timestamp)?.seconds ?: 0L }
+        if (rows.isEmpty()) Text("مفيش وظائف مسجلة في pjstatus لحد دلوقتي", color = C.Muted, fontSize = 12.sp)
+        rows.take(20).forEach { (id, m) ->
+            val state = (m["state"] as? String).orEmpty()
+            val stage = AutoPilot.stageAr((m["stage"] as? String).orEmpty())
+            val reason = (m["reasonAr"] as? String).orEmpty().ifBlank { (m["reason"] as? String).orEmpty() }
+            val at = (m["at"] as? com.google.firebase.Timestamp)?.toDate()
+                ?.let { android.text.format.DateFormat.format("MM-dd HH:mm", it).toString() }.orEmpty()
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Card2).padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(id, Modifier.weight(1f), fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(
+                        when (state) { "running" -> "شغال"; "ok" -> "تم ✓"; "failed" -> "فشل"; else -> state },
+                        fontSize = 12.sp, color = if (state == "failed") C.Red else C.Muted
+                    )
+                }
+                Text(stage + (if (at.isNotBlank()) " • " + at else ""), fontSize = 11.sp, color = C.Muted)
+                if (reason.isNotBlank()) Text(reason, fontSize = 12.sp, color = if (state == "failed") C.Red else C.Muted)
+            }
+        }
+    }
+}
 
 /** محاولات التهيئة المتوقفة: بتظهر هنا بسببها، مش مستخبية في prepjobs */
 @Composable

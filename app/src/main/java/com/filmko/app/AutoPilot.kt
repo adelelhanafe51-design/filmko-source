@@ -242,10 +242,14 @@ object AutoPilot {
 
     // حالة كل عنصر من خط الأنابيب (مرحلة + سبب الفشل بالعربي): collection pjstatus/<id>
     val pjStatus = MutableStateFlow<Map<String, Map<String, Any?>>>(emptyMap())
+    /** سبب فشل قراءة pjstatus — بيظهر في اللوحة بدل ما الشاشة تفضل فاضية من غير تفسير */
+    val statusErr = MutableStateFlow("")
     private var statusReg: com.google.firebase.firestore.ListenerRegistration? = null
     fun watchStatus() {
         if (statusReg != null || !Repo.isAdmin.value) return
-        statusReg = Repo.db.collection("pjstatus").addSnapshotListener { qs, _ ->
+        statusReg = Repo.db.collection("pjstatus").addSnapshotListener { qs, e ->
+            if (e != null) { statusErr.value = e.message.orEmpty().take(80); return@addSnapshotListener }
+            statusErr.value = ""
             if (qs != null) pjStatus.value = qs.documents.associate { it.id to (it.data ?: emptyMap()) }
         }
     }
