@@ -151,9 +151,11 @@ object Updater {
                     needData.value = Pending(code, name, notes, size, cfg); return@launch
                 }
                 needData.value = null
-                // رابط احتياطي: لو الرابط الأساسي وقع نجرّب apkUrl2 من الإعدادات ثم نسخة filmko-app. التحقق بالـ SHA والشهادة بيمنع أي ملف غلط
+                // رابط احتياطي: لو الرابط الأساسي وقع نجرّب apkUrl2 من الإعدادات. مفيش أي رابط GitHub
+                // ثابت في الكود: التنزيل بيجي من الروابط اللي في الإعدادات بس، والتحقق بالـ SHA والشهادة
+                // بيمنع أي ملف غلط.
                 var got = false
-                for (u in listOf(url, str(cfg, "apkUrl2"), "https://github.com/mostafaahmed-gif/filmko-mirror/releases/download/app-latest/filmko.apk")) {
+                for (u in listOf(url, str(cfg, "apkUrl2"))) {
                     if (!u.startsWith("https://")) continue
                     try {
                         download(ctx, u, file, size)

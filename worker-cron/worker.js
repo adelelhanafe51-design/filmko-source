@@ -61,6 +61,19 @@ async function resolveRef(env, ref) {
 
 // Crons: "* * * * *" health + failover status, "*/5 * * * *" backup trigger on publish events only.
 const HOSTS = ["https://filmko-main.web.app/", "https://filmko-alt.web.app/"];
+
+// stable download URL: /app.apk resolves to whichever mirror answers, so the published link never
+// has to change when a host does. The app and the QR page both use this one URL.
+const APK_MIRRORS = [
+  "https://huggingface.co/datasets/maser0000000/filmko-storage/resolve/main/filmko.apk",
+  "https://github.com/mostafaahmed-gif/filmko-mirror/releases/download/app-latest/filmko.apk",
+];
+async function pickApk() {
+  for (const m of APK_MIRRORS) {
+    try { const r = await fetch(m, { method: "HEAD", redirect: "follow" }); if (r.ok) return m; } catch {}
+  }
+  return APK_MIRRORS[0];
+}
 const REPO = "gggggggggggnf-cpu/filmko-pipeline";  // the pipeline moved here; the old repo account is billing-blocked
 
 async function up(u) {
@@ -109,6 +122,7 @@ export default {
   },
   async fetch(req, env) {
     const u = new URL(req.url);
+    if (u.pathname === "/app.apk") return Response.redirect(await pickApk(), 302);
     if (u.pathname === "/status") return new Response((await env.STATE.get("health")) || "{}", { headers: { "content-type": "application/json" } });
     if (u.pathname === "/resolve") {
       const ref = u.searchParams.get("ref") || "";
