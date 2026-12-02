@@ -61,7 +61,7 @@ async function resolveRef(env, ref) {
 
 // Crons: "* * * * *" health + failover status, "*/5 * * * *" backup trigger on publish events only.
 const HOSTS = ["https://filmko-main.web.app/", "https://filmko-alt.web.app/"];
-const REPO = "maser0000000-cell/filmko-videos";
+const REPO = "gggggggggggnf-cpu/filmko-pipeline";  // the pipeline moved here; the old repo account is billing-blocked
 
 async function up(u) {
   try { const r = await fetch(u, { method: "GET", headers: { Range: "bytes=0-0" } }); return r.status >= 200 && r.status < 400; } catch { return false; }
@@ -89,8 +89,11 @@ async function needBackup(env) {
 
 async function triggerBackup(env) {
   const h = { Authorization: "Bearer " + env.GH_TOKEN, "User-Agent": "filmko-cron", Accept: "application/vnd.github+json" };
-  // dispatches the existing backup workflow; that workflow verifies the new backup restores before deleting the old (keeps one previous)
-  await fetch(`https://api.github.com/repos/maser0000000-cell/filmko-backup/actions/workflows/backup.yml/dispatches`, { method: "POST", headers: h, body: JSON.stringify({ ref: "main" }) });
+  // backup lives with the pipeline now; if that repo has no backup workflow the trigger is skipped
+  // instead of being fired at a repo whose account cannot run jobs.
+  const wf = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/backup.yml`, { headers: h });
+  if (!wf.ok) { await env.STATE.put("backup_skip", String(Date.now())); return; }
+  await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/backup.yml/dispatches`, { method: "POST", headers: h, body: JSON.stringify({ ref: "main" }) });
 }
 
 export default {
