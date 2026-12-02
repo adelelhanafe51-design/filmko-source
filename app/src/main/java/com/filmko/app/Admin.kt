@@ -172,6 +172,7 @@ fun AdminScreen(nav: Nav) {
         "التشغيل والصيانة" to listOf("التشغيل والصيانة"),
         "الإعلانات" to listOf("زر ادعمنا"),
         "البلاغات" to listOf("البلاغات", "الدعم", "الأجهزة"),
+        "تهيئة الروابط" to listOf("تهيئة الروابط"),
         "ريلزكم" to listOf("ريلزكم")
     )
 
@@ -208,7 +209,8 @@ fun AdminScreen(nav: Nav) {
             50 -> ReportsTab(nav) { id -> ChatAdmin.target.value = id; sel = 5; sub = 1 }
             51 -> ChatAdminTab()
             52 -> UsersTab { id -> ChatAdmin.target.value = id; sel = 5; sub = 1 }
-            60 -> ReelzkmTab()
+            60 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { PrepPanel() }
+            70 -> ReelzkmTab()
             else -> ContentTab(nav)
         } }
     }
