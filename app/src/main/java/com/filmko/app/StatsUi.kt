@@ -142,7 +142,7 @@ fun UserHistoryDialog(uid: String, onDismiss: () -> Unit) {
                 }
                 if (recent.isNotEmpty()) {
                     item { Text("النشاط", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
-                    items(recent.take(25).size) { i ->
+                    items(recent.take(25).size, key = { i -> recent[i]["at"] ?: i }) { i ->
                         val e = recent[i]
                         val k = when (e["k"]) { "open" -> "فتح التطبيق"; "view" -> "فتح صفحة"; "play" -> "تشغيل"; "download" -> "تحميل"; "ad" -> "إعلان"; "report" -> "بلاغ"; "search" -> "بحث"; "error" -> "خطأ"; else -> "${e["k"]}" }
                         val ic = when (e["k"]) { "play" -> Icons.Filled.PlayArrow; "download" -> Icons.Filled.KeyboardArrowDown; "report" -> Icons.Filled.Info; "search" -> Icons.Filled.Search; "view" -> Icons.Filled.List; else -> Icons.Filled.Star }

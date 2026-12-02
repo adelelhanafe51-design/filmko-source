@@ -205,7 +205,7 @@ fun HomeScreen(nav: Nav, startSel: Int = -1) {
                                 )
                             }
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(rowList, key = { it.id }, contentType = { "card" }) { t ->
+                                items(rowList.take(14), key = { it.id }, contentType = { "card" }) { t ->
                                     Box(Modifier.width(if (si.tv) 160.dp else if (si.wide) 140.dp else 118.dp)) {
                                         TitleCard(t) { nav.push(Screen.Details(t.id)) }
                                     }

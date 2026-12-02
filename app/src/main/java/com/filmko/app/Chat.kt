@@ -161,7 +161,7 @@ fun ChatScreen(nav: Nav) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = st, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (chatBan) item { Text("تم إيقاف المحادثة لحسابك من الإدارة. التطبيق يشتغل عادي لكن لا يمكنك إرسال رسائل.", color = C.Red, fontSize = 13.sp, modifier = Modifier.padding(8.dp)) }
             if (all.isEmpty()) item { Text("ابعت مشكلتك أو سؤالك هنا وهيتم الرد عليك.", color = C.Muted, fontSize = 13.sp, modifier = Modifier.padding(8.dp)) }
-            items(all) { m ->
+            items(all, key = { it.id }, contentType = { if (it.fromAdmin) "in" else "out" }) { m ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.fromAdmin) Arrangement.Start else Arrangement.End) {
                     Column(
                         Modifier.widthIn(max = 300.dp)
@@ -340,7 +340,7 @@ fun ChatAdminTab() {
         }
         if (cm == null) Text("المحادثة لسه ما اتفتحتش عند المستخدم؛ ابعت أول رسالة.", color = C.Muted, fontSize = 12.sp)
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp), reverseLayout = true) {
-            items(all.reversed()) { m ->
+            items(all.reversed(), key = { it.id }, contentType = { if (it.fromAdmin) "in" else "out" }) { m ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.fromAdmin) Arrangement.End else Arrangement.Start) {
                     Column(
                         Modifier.widthIn(max = 300.dp)
