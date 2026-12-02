@@ -175,9 +175,10 @@ function sliceStream(env, parts, start, end) {
 
 // withUrls: /parts hands the client a URL per part so it can fetch them itself. The stream does not
 // need them up front, so it asks for the manifest only.
-async function partsOf(env, ref, withUrls) {
+async function partsOf(env, ref, withUrls, origin, tok) {
   const tail = ref.split("/").pop() || "";
   if (!tail.startsWith("m:")) return null;
+  const chat = (ref.split("/")[2] || "");
   const manUrl = await tgUrl(env, tail.slice(2), 0);
   if (!manUrl) throw new Error("manifest not resolvable");
   const r = await fetch(manUrl);
@@ -188,9 +189,17 @@ async function partsOf(env, ref, withUrls) {
   for (const p of man.parts) {
     const o = { i: p.i, file_id: p.file_id, bot: p.bot || 0, size: p.size, sha256: p.sha256 };
     if (withUrls) {
-      const u = await tgUrl(env, p.file_id, p.bot || 0);
-      if (!u) throw new Error("part " + p.i + " not resolvable");
-      o.url = u;
+      // Hand back a URL on this worker that resolves lazily, one getFile per part when the player asks
+      // for that part. Resolving every part here costs one subrequest each and a big file (76+ parts)
+      // blows the per-invocation subrequest limit, which takes playback down for every large video.
+      if (origin && tok) {
+        o.url = origin + "/s?ref=" + encodeURIComponent("tg://" + chat + "/" + p.file_id) +
+          "&t=" + encodeURIComponent(tok);
+      } else {
+        const u = await tgUrl(env, p.file_id, p.bot || 0);
+        if (!u) throw new Error("part " + p.i + " not resolvable");
+        o.url = u;
+      }
     }
     parts.push(o);
   }
@@ -350,7 +359,7 @@ export default {
       catch (e) { return deny("verifier_unavailable: " + String((e && e.message) || e), 502); }
       if (who !== "ok") return new Response("unauthorized", { status: 401 });
       try {
-        const out = await partsOf(env, ref, true);
+        const out = await partsOf(env, ref, true, u.origin, u.searchParams.get("t") || "");
         if (!out) return deny("not_a_parts_ref", 409);
         return new Response(JSON.stringify(out), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
       } catch (e) { return deny("parts_failed: " + String((e && e.message) || e), 502); }
