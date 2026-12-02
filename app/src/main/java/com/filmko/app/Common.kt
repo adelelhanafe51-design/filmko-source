@@ -112,20 +112,27 @@ fun Field(
     modifier: Modifier = Modifier.fillMaxWidth(),
     lines: Int = 1,
     keyboard: KeyboardType = KeyboardType.Text,
-    secret: Boolean = false
+    secret: Boolean = false,
+    ltr: Boolean = false
 ) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
-        label = { Text(label) },
-        modifier = modifier,
-        singleLine = lines == 1,
-        minLines = lines,
-        maxLines = if (lines == 1) 1 else 10,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboard),
-        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-        shape = RoundedCornerShape(12.dp)
-    )
+    // ltr: خانة رابط. بتتعرض من الشمال لليمين عشان الرابط يبان من أوله مش من آخره
+    val body: @Composable () -> Unit = {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onChange,
+            label = { Text(label) },
+            modifier = modifier,
+            singleLine = lines == 1,
+            minLines = lines,
+            maxLines = if (lines == 1) 1 else 10,
+            keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+            visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+            shape = RoundedCornerShape(12.dp)
+        )
+    }
+    if (ltr) androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr
+    ) { body() } else body()
 }
 
 @Composable

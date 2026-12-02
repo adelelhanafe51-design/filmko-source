@@ -616,7 +616,13 @@ fun ProvidersPanel() {
                         Text(pm.label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = C.Soft)
                         Text(pm.role, fontSize = 11.sp, color = C.Muted)
                     }
-                    Text(if (enabled) "شغال" else "موقوف", fontSize = 12.sp, color = if (enabled) C.Soft else C.Red)
+                    // قاعدة صادقة: ممنوع نكتب "شغال" لمزود مفعّل ومفيش وراه أي نسخة أو بايت
+                    val hasData = cnt > 0 || bytes > 0
+                    Text(
+                        when { !enabled -> "موقوف"; hasData -> "شغال"; else -> "مفعّل — مفيش نسخ عليه" },
+                        fontSize = 12.sp,
+                        color = if (enabled && hasData) C.Soft else C.Red
+                    )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("نسخ: $cnt", fontSize = 12.sp, color = C.Muted)

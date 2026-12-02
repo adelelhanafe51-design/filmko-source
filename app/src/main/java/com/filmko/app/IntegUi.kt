@@ -575,8 +575,44 @@ fun TasksTab() {
         Text("اكتب اسم العمل وحط رابط الرفع: التطبيق يجيب البيانات ويجهّز كل الجودات والتحميلات وينشر لوحده، وتقدر تقفل التطبيق.", color = C.Muted, fontSize = 12.sp)
         TmdbQuickKey()
         AutoAddCard()
+        StalledPrepCard()
         JobsCard()
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+
+/** محاولات التهيئة المتوقفة: بتظهر هنا بسببها، مش مستخبية في prepjobs */
+@Composable
+private fun StalledPrepCard() {
+    val rows = remember { androidx.compose.runtime.mutableStateOf<List<Map<String, Any?>>>(emptyList()) }
+    val reg = remember {
+        Repo.db.collection("prepjobs").addSnapshotListener { snap, _ ->
+            rows.value = (snap?.documents.orEmpty()).mapNotNull { d ->
+                val m = d.data ?: return@mapNotNull null
+                if ((m["state"] as? String) != "failed") null else (m + ("id" to d.id))
+            }
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { reg.remove() } }
+    val list = rows.value
+    if (list.isEmpty()) return
+    Box2 {
+        Text("تهيئة متوقفة (${list.size})", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text("المحاولات دي مالقيتش لينك، فمفيش مهمة اتبعتت للسيرفر. السبب مكتوب تحت كل واحدة.", color = C.Muted, fontSize = 12.sp)
+        list.forEach { m ->
+            val id = m["id"].toString()
+            val name = (m["name"] as? String).orEmpty().ifBlank { (m["title"] as? String).orEmpty() }
+            val why = (m["note"] as? String).orEmpty().ifBlank {
+                val st = (m["stage"] as? String).orEmpty()
+                if (st.isNotBlank()) "وقفت عند مرحلة: " + AutoPilot.stageAr(st) else "من غير سبب مسجّل"
+            }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Card2).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(name.ifBlank { id }, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(why, fontSize = 12.sp, color = C.Red)
+                TextButton(onClick = { Repo.db.collection("prepjobs").document(id).delete() }) { Text("حذف المحاولة", color = C.Red) }
+            }
+        }
     }
 }
 

@@ -81,5 +81,15 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+        <!-- ريلزكم: الشاشة نفسها زي ما هي، جوه التطبيق -->
+        <activity
+            android:name="app.reelzkm.panel.MainActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|keyboardHidden|keyboard|smallestScreenSize|screenLayout|layoutDirection" />
+        <service
+            android:name="app.reelzkm.panel.ProbeService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 </manifest>

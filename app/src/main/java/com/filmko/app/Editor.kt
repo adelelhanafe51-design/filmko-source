@@ -274,7 +274,7 @@ fun EditorScreen(id: String?, nav: Nav) {
             OutlinedButton(onClick = { search() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                 Text(if (busy) "جارٍ الجلب..." else "جلب البيانات تلقائيًا بالاسم")
             }
-            Field("رابط البوستر", g("poster"), { f["poster"] = it }, keyboard = KeyboardType.Uri)
+            Field("رابط البوستر", g("poster"), { f["poster"] = it }, keyboard = KeyboardType.Uri, ltr = true)
             if (type == "series") {
                 // روابط المسلسل بتتحفظ على كل حلقة (مش على المسلسل نفسه): المهام بتكتبها تلقائيًا في الحلقات
                 Column(
