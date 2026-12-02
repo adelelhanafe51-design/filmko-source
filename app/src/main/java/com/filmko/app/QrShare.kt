@@ -227,17 +227,30 @@ object Share {
         androidx.core.content.res.ResourcesCompat.getFont(ctx, if (black) R.font.kufi_black else R.font.kufi_bold) ?: Typeface.DEFAULT_BOLD
     } catch (e: Throwable) { Typeface.DEFAULT_BOLD }
 
-    // رقم قصير للفيلم (qn): لو مفيش، ناخد أكبر رقم موجود + 1 ونحفظه في المنشور (بيحتاج دخول الإدارة)
+    // رقم قصير للفيلم (qn): لو مفيش، ناخده من عدّاد واحد في معاملة ذرّية.
+    // قبل كده كان "أكبر رقم موجود + 1" على الجهاز: جهازين بياخدوا نفس الرقم في نفس اللحظة
+    // لو حصلوا في نفس الوقت، والرقم بيتكرر والـ QR بيشاور على الفيلم الغلط.
     suspend fun ensureQn(id: String): Long {
-        val col = Repo.db.collection("titles")
-        val snap = col.document(id).get().await()
-        val cur = (snap.get("qn") as? Number)?.toLong() ?: 0L
+        val titles = Repo.db.collection("titles")
+        val ref = titles.document(id)
+        val cur = (ref.get().await().get("qn") as? Number)?.toLong() ?: 0L
         if (cur > 0L) return cur
-        val top = col.orderBy("qn", com.google.firebase.firestore.Query.Direction.DESCENDING).limit(1).get().await()
-        val max = top.documents.firstOrNull()?.let { (it.get("qn") as? Number)?.toLong() } ?: 0L
-        val next = max + 1L
-        col.document(id).update("qn", next).await()
-        return next
+        val ctr = Repo.db.collection("config").document("qn")
+        // بذرة مرة واحدة من أكبر رقم مستخدم، وبعدها العدّاد هو المصدر الوحيد
+        if (!ctr.get().await().exists()) {
+            val top = titles.orderBy("qn", com.google.firebase.firestore.Query.Direction.DESCENDING).limit(1).get().await()
+            val max = top.documents.firstOrNull()?.let { (it.get("qn") as? Number)?.toLong() } ?: 0L
+            runCatching { ctr.set(mapOf("next" to max), com.google.firebase.firestore.SetOptions.merge()).await() }
+        }
+        return Repo.db.runTransaction { tx ->
+            val mine = (tx.get(ref).get("qn") as? Number)?.toLong() ?: 0L
+            if (mine > 0L) mine else {
+                val next = ((tx.get(ctr).get("next") as? Number)?.toLong() ?: 0L) + 1L
+                tx.set(ctr, mapOf("next" to next), com.google.firebase.firestore.SetOptions.merge())
+                tx.update(ref, "qn", next)
+                next
+            }
+        }.await()
     }
 
     // QR نظيف للطباعة والريلز: مربعات سوداء، تصحيح أخطاء M، هامش 4 وحدات، من غير تدرج ولا لوجو.
