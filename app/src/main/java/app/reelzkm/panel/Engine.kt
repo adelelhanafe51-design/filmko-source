@@ -1034,8 +1034,8 @@ return out.join('\n');})()"""
     fun kind(u: String): String {
         val host = try { URL(u).host.lowercase() } catch (_: Throwable) { return "" }
         val mp4 = isMp4(u)
+        if (host.contains("jetload")) return ""
         return when {
-            host.contains("jetload") && mp4 -> "jetload"
             host.contains("vkuserphoto") -> "vk"
             host.contains("cimanowtv") && mp4 -> "reva"
             mp4 && AD_HOSTS.none { host.contains(it) } -> "direct"
@@ -1059,19 +1059,16 @@ return out.join('\n');})()"""
         for (m in VKCDN.findAll(flat)) out.add(m.value)
         for (m in VKRX.findAll(flat)) out.add(m.value)
         for (m in VIDRX.findAll(flat)) out.add(m.value)
-        return out.toList()
+        // jetload متوقف بأمر المستخدم: ممنوع يتعرض أو يتفتح
+        return out.filterNot { it.contains("jetload", true) }.toList()
     }
 
     /** turn a candidate into a direct file link when possible; logs why not */
     private fun toDirect(u: String, log: (String) -> Unit): String {
         if (kind(u).isNotEmpty()) return u
         val low = u.lowercase()
-        if (low.contains("jetload") && low.contains("link=")) {
-            val raw = u.substringAfter("link=").substringBefore("&")
-            val d = try { URLDecoder.decode(raw, "UTF-8") } catch (_: Throwable) { raw }
-            val direct = b64http(d).ifBlank { b64http(raw) }
-            if (direct.isNotBlank() && kind(direct).isNotEmpty()) return direct
-            log("jetload: فك الرابط ما طلعش ملف مباشر")
+        if (low.contains("jetload")) {
+            log("jetload متوقف بأمر المستخدم — اتجاهل")
             return ""
         }
         if (low.contains("vk.com/") || low.contains("vk.ru/") || low.contains("vkvideo.ru/")) {
@@ -1089,6 +1086,7 @@ return out.join('\n');})()"""
         val seen = HashSet<String>()
         for ((u, q) in cands.sortedByDescending { it.second }) {
             if (!seen.add(u)) continue
+            if (u.contains("jetload", true)) continue
             try {
                 val d = toDirect(u, log)
                 if (d.isBlank()) continue
@@ -1102,9 +1100,9 @@ return out.join('\n');})()"""
         return got.values.toList()
     }
 
-    /** jetload first; if present only it. Else vk and reva (both when both exist). */
+    /** أفضل لينكين بس، ومن غير jetload خالص (متوقف بأمر المستخدم). */
     fun pick(all: List<Found>): List<Found> {
-        return all.sortedBy { if (it.kind == "jetload") 0 else 1 }.take(2)
+        return all.filterNot { it.url.contains("jetload", true) || it.kind == "jetload" }.take(2)
     }
 
     private val srvOf = HashMap<String, String>()
