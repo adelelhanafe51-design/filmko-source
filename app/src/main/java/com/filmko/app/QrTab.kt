@@ -114,7 +114,7 @@ fun QrTab(nav: Nav) {
                 HorizontalDivider(color = C.Border)
 
                 Text("أرقام QR المختصرة", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Text("كل عنوان بياخد رقم واحد مرة واحدة وبيفضل زي ما هو، والكود بيبقى https://الموقع/الرقم.jpg. الرقم بيتقرا من العنوان وقت الزيارة، فما بيشاورش على ملف ناقص.", color = C.Muted, fontSize = 12.sp)
+                Text("كل عنوان بياخد رقم واحد مرة واحدة وبيفضل زي ما هو، والكود بيبقى https://الموقع/الرقم.jpg. الرقم بيجي من خط النشر عند النشر، والصفحة بتدوّر على الفيلم برقمه وقت الزيارة.", color = C.Muted, fontSize = 12.sp)
                 var noMsg by remember { mutableStateOf("") }
                 var noBusy by remember { mutableStateOf(false) }
                 Button(onClick = {
@@ -122,12 +122,12 @@ fun QrTab(nav: Nav) {
                     noBusy = true; noMsg = ""
                     scope.launch {
                         try {
-                            val (adopted, fresh) = QrNo.normalize()
-                            noMsg = "أرقام اتثبتت من القديم: $adopted — أرقام جديدة: $fresh"
+                            val (pinned, synced) = QrNo.normalize()
+                            noMsg = "أرقام اتثبتت: $pinned — اتزامنت مع الصفحة: $synced"
                         } catch (e: Throwable) { noMsg = "وقف: " + friendlyErr(e) }
                         noBusy = false
                     }
-                }, enabled = !noBusy) { Text(if (noBusy) "بيجهّز…" else "تثبيت أرقام العناوين") }
+                }, enabled = !noBusy) { Text(if (noBusy) "بيجهّز…" else "تثبيت الأرقام ومزامنتها مع الصفحة") }
                 if (noMsg.isNotBlank()) Text(noMsg, color = C.Muted, fontSize = 12.sp)
 
                 Text("الدومينات اتنقلت لتبويب النظام", color = C.Muted, fontSize = 12.sp)
@@ -143,7 +143,7 @@ fun QrTab(nav: Nav) {
                 val num = if (t.no > 0L) t.no else t.qn
                 val short = remember(num, site) { QrNo.link(site, num) }
                 Text(
-                    if (num > 0L) "رقم: $num" else "من غير رقم لسه — ثبّت الأرقام فوق",
+                    if (num > 0L) "رقم: $num" else "من غير رقم لسه — بياخده عند النشر",
                     fontSize = 12.sp, color = if (num > 0L) C.Muted else C.Red
                 )
                 if (short.isNotBlank()) Text(short, fontSize = 11.sp, color = C.Muted, maxLines = 1)

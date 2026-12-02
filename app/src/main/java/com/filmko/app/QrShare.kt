@@ -230,40 +230,20 @@ object Share {
     // رقم قصير للفيلم (qn): لو مفيش، ناخده من عدّاد واحد في معاملة ذرّية.
     // قبل كده كان "أكبر رقم موجود + 1" على الجهاز: جهازين بياخدوا نفس الرقم في نفس اللحظة
     // لو حصلوا في نفس الوقت، والرقم بيتكرر والـ QR بيشاور على الفيلم الغلط.
-    // رقم قصير للفيلم: حقل no هو المصدر الوحيد (اللي بيحطه خط النشر)، وqn القديم بيتثبت في no.
-    // لو مفيش أي رقم، ناخده من عدّاد واحد في معاملة ذرّية عشان جهازين ما ياخدوش نفس الرقم.
+    // رقم الفيلم القصير: no هو المصدر (خط النشر بيحطه)، وqn القديم بيتثبت في no.
+    // الصفحة المنشورة بتدوّر بحقل qn، فبنسخ الرقم فيه كمان قبل ما نرسم الكود.
+    // لو العنوان لسه من غير رقم بنرجّع 0 والـ QR يمشي بالرابط الطويل — مفيش اختراع أرقام هنا
+    // عشان ما يحصلش رقمين لنفس الفيلم بين التطبيق وخط النشر.
     suspend fun ensureQn(id: String): Long {
-        val titles = Repo.db.collection("titles")
-        val ref = titles.document(id)
+        val ref = Repo.db.collection("titles").document(id)
         val doc = ref.get().await()
         val no = (doc.get("no") as? Number)?.toLong() ?: 0L
-        if (no > 0L) return no
         val qn = (doc.get("qn") as? Number)?.toLong() ?: 0L
-        if (qn > 0L) {
-            runCatching { ref.update("no", qn).await() }
-            return qn
-        }
-        val ctr = Repo.db.collection("hub").document("qrno")
-        // البذرة بره المعاملة: القراءة جوه المعاملة لازم تكون من tx بس
-        if (!ctr.get().await().exists()) {
-            val top = titles.orderBy("qn", com.google.firebase.firestore.Query.Direction.DESCENDING).limit(1).get().await()
-            val topNo = titles.orderBy("no", com.google.firebase.firestore.Query.Direction.DESCENDING).limit(1).get().await()
-            val a = top.documents.firstOrNull()?.let { (it.get("qn") as? Number)?.toLong() } ?: 0L
-            val b = topNo.documents.firstOrNull()?.let { (it.get("no") as? Number)?.toLong() } ?: 0L
-            val max = if (a > b) a else b
-            runCatching { ctr.set(mapOf("last" to max), com.google.firebase.firestore.SetOptions.merge()).await() }
-        }
-        return Repo.db.runTransaction { tx ->
-            val d = tx.get(ref)
-            val mine = (d.get("no") as? Number)?.toLong() ?: (d.get("qn") as? Number)?.toLong() ?: 0L
-            if (mine > 0L) mine else {
-                val last = (tx.get(ctr).get("last") as? Number)?.toLong() ?: 0L
-                val next = last + 1L
-                tx.set(ctr, mapOf("last" to next))
-                tx.update(ref, "no", next)
-                next
-            }
-        }.await()
+        val n = if (no > 0L) no else qn
+        if (n <= 0L) return 0L
+        if (no != n) runCatching { ref.update("no", n).await() }
+        if (qn != n) runCatching { ref.update("qn", n).await() }
+        return n
     }
 
     // QR نظيف للطباعة والريلز: مربعات سوداء، تصحيح أخطاء M، هامش 4 وحدات، من غير تدرج ولا لوجو.
@@ -369,13 +349,20 @@ fun QrDialog(t: Title, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     var qn by remember(t.id) { mutableStateOf(t.qn) }
     var failed by remember(t.id) { mutableStateOf(false) }
+    var checked by remember(t.id) { mutableStateOf(t.qn > 0L) }
     androidx.compose.runtime.LaunchedEffect(t.id) {
         if (qn <= 0L) {
             try { qn = Share.ensureQn(t.id) } catch (e: Throwable) { failed = true }
+            checked = true
         }
     }
-    val link = remember(t.id, qn, failed, t.poster, t.name, Share.site()) {
-        if (qn > 0L) Share.postLink(t.id, qn = qn) else if (failed) Share.postLink(t.id, t.poster, t.name) else ""
+    val link = remember(t.id, qn, failed, checked, t.poster, t.name, Share.site()) {
+        when {
+            qn > 0L -> Share.postLink(t.id, qn = qn)
+            // العنوان لسه من غير رقم من خط النشر: الرابط الطويل شغال، بنعرضه بدل ما نفضل "بيجهّز"
+            checked -> Share.postLink(t.id, t.poster, t.name)
+            else -> ""
+        }
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -395,7 +382,10 @@ fun QrDialog(t: Title, onDismiss: () -> Unit) {
                     Text(link, fontSize = 12.sp, color = C.Muted)
                     if (failed) {
                         Spacer(Modifier.height(6.dp))
-                        Text("⚠ تعذّر تعيين رقم قصير (لازم دخول الإدارة). ده الرابط الطويل.", color = C.Red, fontSize = 12.sp)
+                        Text("⚠ تعذّر قراءة رقم الفيلم. ده الرابط الطويل.", color = C.Red, fontSize = 12.sp)
+                    } else if (qn <= 0L) {
+                        Spacer(Modifier.height(6.dp))
+                        Text("مفيش رقم لسه: خط النشر بيديه رقم عند النشر. الرابط ده طويل.", color = C.Red, fontSize = 12.sp)
                     }
                     if (t.qrOff || Ctl.qrOff) {
                         Spacer(Modifier.height(6.dp))
