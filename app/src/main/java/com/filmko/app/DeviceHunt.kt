@@ -64,9 +64,6 @@ object DeviceHunt {
         return want.intersect(have).size.toDouble() / want.size >= 0.7
     }
 
-    /** وضع الجهاز المخصص: مصدر HTML بديل (WebView حقيقي). لو رجّع null نكمل بالشبكة العادية. */
-    @Volatile var renderer: (suspend (String) -> String?)? = null
-
     private class Page(val url: String, val html: String, val challenged: Boolean)
 
     private fun resolveHop(from: String, raw: String): String? {
@@ -104,14 +101,6 @@ object DeviceHunt {
     }
 
     private suspend fun fetchOnce(u: String, tries: Int = 2): Page? {
-        renderer?.let { r ->
-            val html = try { r(u) } catch (_: Throwable) { null }
-            if (!html.isNullOrBlank()) {
-                val low = html.take(60000).lowercase()
-                val ch = CHALLENGE.any { it in low } && html.length < 100_000
-                return Page(u, html, ch)
-            }
-        }
         repeat(tries) {
             try {
                 val c = URL(u).openConnection() as HttpURLConnection

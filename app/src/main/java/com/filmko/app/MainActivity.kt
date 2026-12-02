@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
         val startId = intent?.getStringExtra("titleId")
         DeferredLink.fromIntent(intent)?.let { DeepLink.pending.value = it }
         setContent { FilmkoTheme { App(startId); CrashDialog() } }
-        DeviceMode.autoStart(applicationContext)
+        LegacyDeviceModeCleanup.run(applicationContext)
         // بوابة النشر: تشغيل البحث فعليًا على الجهاز/المحاكي (adb am start --es huntSelfTest "اسم") وطباعة النتيجة في logcat بوسم HUNT_SELFTEST — بيثبت إن DeviceHunt بيشتغل على الـAPI ده من غير كراش
         intent?.getStringExtra("huntSelfTest")?.takeIf { it.isNotBlank() }?.let { q ->
             kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) {
