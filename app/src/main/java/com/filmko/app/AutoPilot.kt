@@ -244,11 +244,28 @@ object AutoPilot {
     val pjStatus = MutableStateFlow<Map<String, Map<String, Any?>>>(emptyMap())
     /** سبب فشل قراءة pjstatus — بيظهر في اللوحة بدل ما الشاشة تفضل فاضية من غير تفسير */
     val statusErr = MutableStateFlow("")
+    /** القواعد مش سامحة بقراءة pjstatus: بنسكت وبنقولها بهدوء بدل ما نعرض PERMISSION_DENIED أحمر */
+    val statusDenied = MutableStateFlow(false)
     private var statusReg: com.google.firebase.firestore.ListenerRegistration? = null
     fun watchStatus() {
         if (statusReg != null || !Repo.isAdmin.value) return
         statusReg = Repo.db.collection("pjstatus").addSnapshotListener { qs, e ->
-            if (e != null) { statusErr.value = e.message.orEmpty().take(80); return@addSnapshotListener }
+            if (e != null) {
+                val denied = (e as? com.google.firebase.firestore.FirebaseFirestoreException)?.code ==
+                    com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED ||
+                    e.message.orEmpty().contains("PERMISSION_DENIED", true)
+                if (denied) {
+                    statusDenied.value = true
+                    statusErr.value = ""
+                    // مفيش فايدة من محاولة تانية بنفس القواعد: بنفصل عن المستمع
+                    try { statusReg?.remove() } catch (_: Throwable) {}
+                    statusReg = null
+                } else {
+                    statusErr.value = e.message.orEmpty().take(80)
+                }
+                return@addSnapshotListener
+            }
+            statusDenied.value = false
             statusErr.value = ""
             if (qs != null) pjStatus.value = qs.documents.associate { it.id to (it.data ?: emptyMap()) }
         }

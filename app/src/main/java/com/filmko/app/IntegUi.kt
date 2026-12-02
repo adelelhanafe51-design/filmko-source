@@ -592,8 +592,14 @@ fun TasksTab() {
 private fun PipelineCard() {
     val pst by AutoPilot.pjStatus.collectAsState()
     val err by AutoPilot.statusErr.collectAsState()
+    val denied by AutoPilot.statusDenied.collectAsState()
     Box2 {
         Text("خط الأنابيب (آخر الوظائف)", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        if (denied) {
+            // صلاحيات القراءة مش سامحة: بنقولها مرة واحدة بهدوء، من غير رسالة خطأ حمراء ومن غير تكرار
+            Text("حالة خط الأنابيب مش متاحة للقراءة من الحساب الحالي.", color = C.Muted, fontSize = 12.sp)
+            return@Box2
+        }
         Text("اللي السيرفر سجله في pjstatus. قراءة بس — مفيش تحكم من هنا.", color = C.Muted, fontSize = 12.sp)
         if (err.isNotBlank()) Text("مش قادر أقرأ pjstatus: " + err, color = C.Red, fontSize = 12.sp)
         val rows = pst.entries.sortedByDescending { (it.value["at"] as? com.google.firebase.Timestamp)?.seconds ?: 0L }
