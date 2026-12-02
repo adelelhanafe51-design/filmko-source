@@ -63,6 +63,11 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <activity android:name=".SolveActivity" android:exported="false" />
+        <service
+            android:name=".DeviceModeService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <service
             android:name=".PrepQueueService"
             android:exported="false"

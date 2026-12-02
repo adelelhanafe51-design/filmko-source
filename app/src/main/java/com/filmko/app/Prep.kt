@@ -24,6 +24,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,7 +63,7 @@ fun PrepPanel() {
     var series by remember { mutableStateOf(false) }
     var episode by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var on by remember { mutableStateOf(PrepSwitch.on(ctx)) }
+    var on by remember { mutableStateOf(PrepMaster.on(ctx)) }
     var showSettings by remember { mutableStateOf(false) }
     var links by remember { mutableStateOf<List<String>>(emptyList()) }
     val rows = remember { mutableStateOf<List<PrepResult>>(emptyList()) }
@@ -196,14 +197,14 @@ fun PrepPanel() {
                 Text("تشغيل التهيئة", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = C.Soft, modifier = Modifier.weight(1f))
                 Switch(checked = on, onCheckedChange = { v ->
                     on = v
-                    PrepSwitch.set(ctx, v)
-                    log(if (v) "شغّلت التهيئة — الخدمة بقت في الخلفية" else "وقفت التهيئة — الخدمة اتقفلت")
+                    PrepMaster.set(ctx, v)
+                    log(if (v) "المفتاح اتفتح — الطابور والبحث شغالين في الخلفية" else "المفتاح اتقفل — الخدمتين وقفوا والإشعارات اتمسحت")
                 })
             }
             Text(
-                if (!on) "مقفولة — مفيش أي شغل بيحصل"
-                else if (PrepState.running) "شغالة" + (if (PrepState.line.isNotBlank()) " — ${PrepState.line}" else "")
-                else "شغالة — بتبدأ",
+                if (!on) "مقفول — مفيش أي حاجة شغالة ولا مجدولة"
+                else "الطابور: " + (if (PrepState.running) (if (PrepState.line.isNotBlank()) PrepState.line else "شغال") else "بيبدأ") +
+                    " — البحث: " + DeviceMode.status.collectAsState().value,
                 fontSize = 11.sp, color = C.Muted
             )
             TextButton(onClick = { showSettings = !showSettings }) {

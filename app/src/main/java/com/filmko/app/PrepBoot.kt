@@ -12,7 +12,7 @@ class PrepBootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent?) {
         if (intent?.action != Intent.ACTION_BOOT_COMPLETED) return
         try {
-            if (PrepSwitch.on(ctx)) PrepQueueService.start(ctx)
+            if (PrepMaster.on(ctx)) PrepQueueService.start(ctx)
         } catch (_: Throwable) {}
     }
 }
