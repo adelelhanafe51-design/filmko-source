@@ -664,5 +664,7 @@ fun ProvidersPanel() {
                 if (msg.isNotBlank()) Text(msg, fontSize = 11.sp, color = C.Muted)
             }
         }
+        Spacer(Modifier.height(4.dp))
+        ProvCredsCard()
     }
 }

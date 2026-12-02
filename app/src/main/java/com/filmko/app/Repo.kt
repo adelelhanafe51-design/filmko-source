@@ -56,7 +56,9 @@ object Repo {
         db.collection("config").document("app").addSnapshotListener { s, _ -> appCfg.value = s?.data ?: emptyMap() }
         db.collection("config").document("dbptr").addSnapshotListener { s, _ -> DbSwitch.cachePointer(appCtx, s?.getString("url"), s?.getString("pub")) }
         kotlinx.coroutines.GlobalScope.launch { kotlinx.coroutines.delay(20_000L); DbSwitch.checkPointer(appCtx); DbSwitch.autoFailover(appCtx) }
-        Thread { try { Thread.sleep(20_000L); Storage.watch(); Support.watch() } catch (_: Throwable) {} }.start()
+        // الإعلانات بتتقرأ من أول لحظة: كان فيه 20 ثانية في أول كل جلسة التغيير فيها مش بيبان
+        try { Support.watch() } catch (_: Throwable) {}
+        Thread { try { Thread.sleep(20_000L); Storage.watch() } catch (_: Throwable) {} }.start()
         ensureUser()
     }
 
