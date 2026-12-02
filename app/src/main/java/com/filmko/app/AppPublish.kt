@@ -10,7 +10,10 @@ import kotlinx.coroutines.tasks.await
 object AppPublish {
     private const val TAG = "app-latest"
 
-    fun urlFor(repo: String) = "https://github.com/$repo/releases/download/$TAG/filmko.apk"
+    // الرابط الوحيد اللي بيتكتب في الإعدادات: GitLab، مش GitHub
+    const val NEUTRAL = "https://gitlab.com/filmko-group/app/-/releases/app-latest/downloads/filmko.apk"
+
+    fun urlFor(repo: String) = NEUTRAL
 
     suspend fun install(primary: String, tok: String): Boolean {
         val yml = try { Repo.appCtx.assets.open("publish_apk.yml").bufferedReader().use { it.readText() } } catch (_: Exception) { return false }
@@ -20,7 +23,7 @@ object AppPublish {
     /** يكتب الروابط في الإعدادات ويحدّث صفحات الدومينات */
     suspend fun register(repos: List<String>, domainTok: String): String {
         if (repos.isEmpty()) return "✗ مفيش مستودعات"
-        val urls = repos.map { urlFor(it) }
+        val urls = listOf(NEUTRAL, "https://huggingface.co/datasets/maser0000000/filmko-storage/resolve/main/filmko.apk")
         val data = HashMap<String, Any>()
         data["apkUrls"] = urls
         if ((Repo.appCfg.value["apkUrl"] as? String).orEmpty().isBlank()) data["apkUrl"] = urls.first()
