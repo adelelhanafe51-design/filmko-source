@@ -126,7 +126,9 @@ fun QrTab(nav: Nav) {
                         try {
                             val tk = Integ.get(Integ.VIDLINK).key.trim()
                             if (tk.isBlank()) { noMsg = "توكن GitHub مش متسجل — مفيش صفحات هتتكتب"; noBusy = false; return@launch }
-                            val missing = all.filter { it.no <= 0L }.map { it.id }
+                            // كل العناوين مش المحمّل منها بس: القائمة المعروضة محدودة على الأجهزة الضعيفة
+                            val snap0 = Repo.db.collection("titles").get().await()
+                            val missing = snap0.documents.filter { (it.getLong("no") ?: 0L) <= 0L }.map { it.id }
                             val added = QrNo.assign(missing)
                             val fresh = Repo.db.collection("titles").get().await().documents.mapNotNull { d ->
                                 val n = d.getLong("no") ?: 0L
