@@ -408,7 +408,11 @@ return out.join('\n');}catch(e){return ''}})()""")
     /** remove/close full-viewport fixed overlays (ads). Never touches the countdown, red button, pills or the human check. */
     suspend fun dismissOverlays(): String = js(DISMISSJS)
 
-    fun hit(u: String) { synchronized(hits) { if (!hits.contains(u)) hits.add(u) } }
+    fun hit(u: String) {
+        // jetload متوقف بأمر المستخدم: ممنوع يدخل كمهمة أصلاً
+        if (u.contains("jetload", true)) { log("jetload متوقف بأمر المستخدم — اتجاهل: " + u.take(70)); return }
+        synchronized(hits) { if (!hits.contains(u)) hits.add(u) }
+    }
     fun hitList(): List<String> = synchronized(hits) { hits.toList() }
 
     fun create(): WebView {

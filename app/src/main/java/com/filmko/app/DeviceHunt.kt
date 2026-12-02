@@ -210,7 +210,10 @@ object DeviceHunt {
             log.add("صفحة العنوان ${page.url.take(70)} (${page.html.length} حرف): مفيش لينكات اتستخرجت منها")
         }
         val seen = mutableSetOf<String>(); val out = mutableListOf<Link>()
-        for (f in found.sortedByDescending { it.q }) if (seen.add(f.u)) out.add(f)
+        for (f in found.sortedByDescending { it.q }) {
+            if (f.u.contains("jetload", true)) continue   // متوقف بأمر المستخدم
+            if (seen.add(f.u)) out.add(f)
+        }
         return out
     }
 
