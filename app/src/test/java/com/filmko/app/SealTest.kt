@@ -6,11 +6,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 @RunWith(RobolectricTestRunner::class)
+@Config(application = android.app.Application::class, sdk = [33])
 class SealTest {
     private val pipelineBlob =
         "1.1.gUpxzkvCd_ps71UgB2L4JesHP1k9KzPRap4DrFidSyvcrbrKTtJsqv_bOYAPIA4JpSpL9BEOjMblDFaO8A"
