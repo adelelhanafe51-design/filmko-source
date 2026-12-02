@@ -109,7 +109,8 @@ fun DocumentSnapshot.toTitle(): Title? {
         links = m.toLinks(),
         qrOff = m["qrOff"] == true,
         dlOff = m["dlOff"] == true,
-        qn = m.n("qn"),
+        // الرقم واحد: no (اللي بيحطه خط النشر) وإلا qn القديم — عشان الـ QR المطبوع يفضل صح
+        qn = m.n("no").takeIf { it > 0L } ?: m.n("qn"),
         no = m.n("no")
     )
 }

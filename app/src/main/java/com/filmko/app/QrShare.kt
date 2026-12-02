@@ -230,24 +230,37 @@ object Share {
     // رقم قصير للفيلم (qn): لو مفيش، ناخده من عدّاد واحد في معاملة ذرّية.
     // قبل كده كان "أكبر رقم موجود + 1" على الجهاز: جهازين بياخدوا نفس الرقم في نفس اللحظة
     // لو حصلوا في نفس الوقت، والرقم بيتكرر والـ QR بيشاور على الفيلم الغلط.
+    // رقم قصير للفيلم: حقل no هو المصدر الوحيد (اللي بيحطه خط النشر)، وqn القديم بيتثبت في no.
+    // لو مفيش أي رقم، ناخده من عدّاد واحد في معاملة ذرّية عشان جهازين ما ياخدوش نفس الرقم.
     suspend fun ensureQn(id: String): Long {
         val titles = Repo.db.collection("titles")
         val ref = titles.document(id)
-        val cur = (ref.get().await().get("qn") as? Number)?.toLong() ?: 0L
-        if (cur > 0L) return cur
-        val ctr = Repo.db.collection("config").document("qn")
-        // بذرة مرة واحدة من أكبر رقم مستخدم، وبعدها العدّاد هو المصدر الوحيد
+        val doc = ref.get().await()
+        val no = (doc.get("no") as? Number)?.toLong() ?: 0L
+        if (no > 0L) return no
+        val qn = (doc.get("qn") as? Number)?.toLong() ?: 0L
+        if (qn > 0L) {
+            runCatching { ref.update("no", qn).await() }
+            return qn
+        }
+        val ctr = Repo.db.collection("hub").document("qrno")
+        // البذرة بره المعاملة: القراءة جوه المعاملة لازم تكون من tx بس
         if (!ctr.get().await().exists()) {
             val top = titles.orderBy("qn", com.google.firebase.firestore.Query.Direction.DESCENDING).limit(1).get().await()
-            val max = top.documents.firstOrNull()?.let { (it.get("qn") as? Number)?.toLong() } ?: 0L
-            runCatching { ctr.set(mapOf("next" to max), com.google.firebase.firestore.SetOptions.merge()).await() }
+            val topNo = titles.orderBy("no", com.google.firebase.firestore.Query.Direction.DESCENDING).limit(1).get().await()
+            val a = top.documents.firstOrNull()?.let { (it.get("qn") as? Number)?.toLong() } ?: 0L
+            val b = topNo.documents.firstOrNull()?.let { (it.get("no") as? Number)?.toLong() } ?: 0L
+            val max = if (a > b) a else b
+            runCatching { ctr.set(mapOf("last" to max), com.google.firebase.firestore.SetOptions.merge()).await() }
         }
         return Repo.db.runTransaction { tx ->
-            val mine = (tx.get(ref).get("qn") as? Number)?.toLong() ?: 0L
+            val d = tx.get(ref)
+            val mine = (d.get("no") as? Number)?.toLong() ?: (d.get("qn") as? Number)?.toLong() ?: 0L
             if (mine > 0L) mine else {
-                val next = ((tx.get(ctr).get("next") as? Number)?.toLong() ?: 0L) + 1L
-                tx.set(ctr, mapOf("next" to next), com.google.firebase.firestore.SetOptions.merge())
-                tx.update(ref, "qn", next)
+                val last = (tx.get(ctr).get("last") as? Number)?.toLong() ?: 0L
+                val next = last + 1L
+                tx.set(ctr, mapOf("last" to next))
+                tx.update(ref, "no", next)
                 next
             }
         }.await()

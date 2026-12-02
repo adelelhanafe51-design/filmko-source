@@ -68,7 +68,6 @@ fun QrTab(nav: Nav) {
     val ctx = LocalContext.current
     var q by remember { mutableStateOf("") }
     var qrFor by remember { mutableStateOf<Title?>(null) }
-    var tok by remember { mutableStateOf("") }
     fun cs(k: String) = (cfg[k] as? String).orEmpty()
     var site by remember(cs("siteUrl")) { mutableStateOf(cs("siteUrl")) }
     var apk by remember(cs("apkUrl")) { mutableStateOf(cs("apkUrl")) }
@@ -77,7 +76,6 @@ fun QrTab(nav: Nav) {
     var qSize by remember(cs("qrSize")) { mutableStateOf(cs("qrSize")) }
     var qCap by remember(cs("qrCaption")) { mutableStateOf(cs("qrCaption")) }
     val list = remember(all, q) { all.filter { q.isBlank() || it.name.contains(q, true) } }
-    val savedTok = Integ.get(Integ.VIDLINK).key
 
     fun save(vararg p: Pair<String, Any>) = scope.launch {
         try { qrPut(*p) } catch (e: Exception) { ctx.toast("تعذر الحفظ") }
@@ -116,7 +114,7 @@ fun QrTab(nav: Nav) {
                 HorizontalDivider(color = C.Border)
 
                 Text("أرقام QR المختصرة", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Text("كل عنوان بياخد رقم مرة واحدة وبيفضل زي ما هو، والكود بيبقى https://الموقع/الرقم. الصفحة بتحوّل للفيلم وتبدأ تحميل التطبيق لوحدها.", color = C.Muted, fontSize = 12.sp)
+                Text("كل عنوان بياخد رقم واحد مرة واحدة وبيفضل زي ما هو، والكود بيبقى https://الموقع/الرقم.jpg. الرقم بيتقرا من العنوان وقت الزيارة، فما بيشاورش على ملف ناقص.", color = C.Muted, fontSize = 12.sp)
                 var noMsg by remember { mutableStateOf("") }
                 var noBusy by remember { mutableStateOf(false) }
                 Button(onClick = {
@@ -124,22 +122,12 @@ fun QrTab(nav: Nav) {
                     noBusy = true; noMsg = ""
                     scope.launch {
                         try {
-                            val tk = Integ.get(Integ.VIDLINK).key.trim()
-                            if (tk.isBlank()) { noMsg = "توكن GitHub مش متسجل — مفيش صفحات هتتكتب"; noBusy = false; return@launch }
-                            // كل العناوين مش المحمّل منها بس: القائمة المعروضة محدودة على الأجهزة الضعيفة
-                            val snap0 = Repo.db.collection("titles").get().await()
-                            val missing = snap0.documents.filter { (it.getLong("no") ?: 0L) <= 0L }.map { it.id }
-                            val added = QrNo.assign(missing)
-                            val fresh = Repo.db.collection("titles").get().await().documents.mapNotNull { d ->
-                                val n = d.getLong("no") ?: 0L
-                                if (n > 0) n to d.id else null
-                            }
-                            val (okN, badN) = QrNo.publish(tk, fresh)
-                            noMsg = "أرقام جديدة: $added — صفحات اتكتبت: $okN" + (if (badN > 0) " — فشل: $badN" else "")
+                            val (adopted, fresh) = QrNo.normalize()
+                            noMsg = "أرقام اتثبتت من القديم: $adopted — أرقام جديدة: $fresh"
                         } catch (e: Throwable) { noMsg = "وقف: " + friendlyErr(e) }
                         noBusy = false
                     }
-                }, enabled = !noBusy) { Text(if (noBusy) "بيجهّز…" else "ترقيم العناوين ونشر صفحاتها") }
+                }, enabled = !noBusy) { Text(if (noBusy) "بيجهّز…" else "تثبيت أرقام العناوين") }
                 if (noMsg.isNotBlank()) Text(noMsg, color = C.Muted, fontSize = 12.sp)
 
                 Text("الدومينات اتنقلت لتبويب النظام", color = C.Muted, fontSize = 12.sp)
@@ -152,9 +140,17 @@ fun QrTab(nav: Nav) {
         items(list, key = { it.id }) { t ->
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Card).padding(10.dp)) {
                 Text(t.name, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                val num = if (t.no > 0L) t.no else t.qn
+                val short = remember(num, site) { QrNo.link(site, num) }
+                Text(
+                    if (num > 0L) "رقم: $num" else "من غير رقم لسه — ثبّت الأرقام فوق",
+                    fontSize = 12.sp, color = if (num > 0L) C.Muted else C.Red
+                )
+                if (short.isNotBlank()) Text(short, fontSize = 11.sp, color = C.Muted, maxLines = 1)
                 QrSw("QR / الصفحة", "إيقافه يخلي رابطه \"غير متاح\" ويخفي الـ QR من مشغله", !t.qrOff) { patchTitle(t.id, "qrOff" to !it) }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = { qrFor = t }) { Text("فتح الـ QR") }
+                    if (short.isNotBlank()) TextButton(onClick = { Share.copy(ctx, short) }) { Text("نسخ الرابط") }
                     TextButton(onClick = { nav.push(Screen.Editor(t.id)) }) { Text("تعديل") }
                 }
             }
