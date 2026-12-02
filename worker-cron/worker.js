@@ -79,22 +79,29 @@ function tgBot(env, i) {
   return l[k];
 }
 
-const TGCACHE = new Map(); // ref -> { at, parts }: a Telegram file url is good for at least an hour, so
-                           // resolving it on every byte request only adds a round trip to time-to-first-byte
-async function tgFile(env, ref) {
-  const hit = TGCACHE.get(ref);
-  if (hit && Date.now() - hit.at < 1800000) return hit.parts;
-  const parts = await tgFileUncached(env, ref);
-  if (parts && parts.length) TGCACHE.set(ref, { at: Date.now(), parts });
-  return parts;
+const TGCACHE = new Map(); // file id -> { at, url }: a Telegram file url is good for at least an hour,
+                           // so resolving it again on every byte request only adds a round trip
+const TGMAN = new Map();   // ref -> { at, man }: the parsed manifest, so a seek does not refetch it
+const TGURL_TTL = 1800000; // 30 min, comfortably inside a file url's lifetime
+
+async function tgUrl(env, fid, botIdx) {
+  const k = (botIdx | 0) + ":" + fid;
+  const hit = TGCACHE.get(k);
+  if (hit && Date.now() - hit.at < TGURL_TTL) return hit.url;
+  const url = await resolveRef(env, "tg://" + fid, botIdx);
+  if (url) TGCACHE.set(k, { at: Date.now(), url });
+  return url;
 }
 
-async function tgFileUncached(env, ref) {
+// Resolving a file id costs one round trip to Telegram, and a long video has hundreds of parts. The
+// stream resolves only the part it is about to send (plus the next one as a prefetch), so the first
+// byte never waits for the whole manifest to be resolved.
+async function tgFile(env, ref) {
   const tail = ref.split("/").pop() || "";
   if (tail.startsWith("m:")) {
-    const man = await partsOf(env, ref);
+    const man = await tgManifest(env, ref);
     if (!man) return null;
-    return man.parts.map((p) => ({ url: p.url, size: p.size }));
+    return man.parts.map((p) => ({ i: p.i, fid: p.file_id, bot: p.bot || 0, size: p.size }));
   }
   const url = await resolveRef(env, ref);
   if (!url) return null;
@@ -102,21 +109,32 @@ async function tgFileUncached(env, ref) {
   if (!r.ok) return null;
   const cr = r.headers.get("content-range") || "";
   const total = Number((cr.split("/")[1] || "0"));
-  return total > 0 ? [{ url, size: total }] : null;
+  return total > 0 ? [{ i: 0, url, size: total }] : null;
+}
+
+async function tgManifest(env, ref) {
+  const hit = TGMAN.get(ref);
+  if (hit && Date.now() - hit.at < TGURL_TTL) return hit.man;
+  const man = await partsOf(env, ref, false);
+  if (man) TGMAN.set(ref, { at: Date.now(), man });
+  return man;
 }
 
 // Streaming a file that is spread over several Telegram documents must feel like one file: the first
 // bytes go out immediately, the next part is already downloading before the playhead reaches the end of
 // the current one, and the part boundary is never visible to the client.
-function sliceStream(parts, start, end) {
+function sliceStream(env, parts, start, end) {
   let idx = 0, skip = start;
   while (idx < parts.length - 1 && skip >= parts[idx].size) { skip -= parts[idx].size; idx++; }
   let pos = skip;
   let remaining = end - start + 1;
   let firstChunk = true;
   let preIdx = -1, pre = null;
+  const urlOf = async (i) => parts[i].url || (await tgUrl(env, parts[i].fid, parts[i].bot));
   const whole = async (i) => {
-    const r = await fetch(parts[i].url);
+    const u = await urlOf(i);
+    if (!u) throw new Error("part " + i + " not resolvable");
+    const r = await fetch(u);
     if (!r.ok) throw new Error("part " + i + " HTTP " + r.status);
     return new Uint8Array(await r.arrayBuffer());
   };
@@ -138,7 +156,9 @@ function sliceStream(parts, start, end) {
         } else {
           // small first read so playback starts fast, larger reads afterwards
           const want = Math.min(remaining, part.size - pos, firstChunk ? 1048576 : 4194304);
-          const r = await fetch(part.url, { headers: { Range: `bytes=${pos}-${pos + want - 1}` } });
+          const u = await urlOf(idx);
+          if (!u) throw new Error("part " + idx + " not resolvable");
+          const r = await fetch(u, { headers: { Range: `bytes=${pos}-${pos + want - 1}` } });
           if (!r.ok) throw new Error("part HTTP " + r.status);
           bytes = new Uint8Array(await r.arrayBuffer());
         }
@@ -153,10 +173,12 @@ function sliceStream(parts, start, end) {
   });
 }
 
-async function partsOf(env, ref) {
+// withUrls: /parts hands the client a URL per part so it can fetch them itself. The stream does not
+// need them up front, so it asks for the manifest only.
+async function partsOf(env, ref, withUrls) {
   const tail = ref.split("/").pop() || "";
   if (!tail.startsWith("m:")) return null;
-  const manUrl = await resolveRef(env, "tg://" + tail.slice(2));
+  const manUrl = await tgUrl(env, tail.slice(2), 0);
   if (!manUrl) throw new Error("manifest not resolvable");
   const r = await fetch(manUrl);
   if (!r.ok) throw new Error("manifest HTTP " + r.status);
@@ -164,9 +186,13 @@ async function partsOf(env, ref) {
   if (!man || !Array.isArray(man.parts) || man.parts.length === 0) throw new Error("manifest malformed");
   const parts = [];
   for (const p of man.parts) {
-    const url = await resolveRef(env, "tg://" + p.file_id, p.bot || 0);
-    if (!url) throw new Error("part " + p.i + " not resolvable");
-    parts.push({ i: p.i, url, size: p.size, sha256: p.sha256 });
+    const o = { i: p.i, file_id: p.file_id, bot: p.bot || 0, size: p.size, sha256: p.sha256 };
+    if (withUrls) {
+      const u = await tgUrl(env, p.file_id, p.bot || 0);
+      if (!u) throw new Error("part " + p.i + " not resolvable");
+      o.url = u;
+    }
+    parts.push(o);
   }
   return { v: man.v || 1, name: man.name || "", size: man.size || 0, part: man.part || 0, sha256: man.sha256 || "", parts };
 }
@@ -234,7 +260,7 @@ async function needBackup(env) {
 async function dispatchWf(env, file) {
   const h = { Authorization: "Bearer " + env.GH_TOKEN, "User-Agent": "filmko-cron", Accept: "application/vnd.github+json" };
   const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/${file}/dispatches`,
-    { method: "POST", headers: h, body: JSON.stringify({ ref: "main" }) });
+    { method: "POST", headers: h, body: (force ? JSON.stringify({ ref: "main", inputs: { force: "true" } }) : JSON.stringify({ ref: "main" })) });
   return r.ok;
 }
 async function due(env, key, ms) {
@@ -250,7 +276,15 @@ async function maintenance(env) {
   if (await due(env, "t_health", 24 * 3600 * 1000)) await dispatchWf(env, "health_check.yml");
 }
 
-async function triggerBackup(env) {
+// كل ساعة: نسخة جديدة على تليجرام، ومستند التوجيه backups/latest.json بيتحدث في نفس التشغيل.
+async function hourlyBackup(env) {
+  const last = Number((await env.STATE.get("last_backup")) || 0);
+  if (Date.now() - last < 55 * 60_000) return;
+  await env.STATE.put("last_backup", String(Date.now()));
+  await triggerBackup(env, true);
+}
+
+async function triggerBackup(env, force) {
   const h = { Authorization: "Bearer " + env.GH_TOKEN, "User-Agent": "filmko-cron", Accept: "application/vnd.github+json" };
   // dispatches the existing backup workflow; that workflow verifies the new backup restores before deleting the old (keeps one previous)
   await fetch(`https://api.github.com/repos/adelelhanafe51-design/filmko-backup/actions/workflows/backup.yml/dispatches`, { method: "POST", headers: h, body: JSON.stringify({ ref: "main" }) });
@@ -277,6 +311,7 @@ export default {
     } else {
       try { await env.STATE.put("tick5", String(Date.now())); } catch (e) {}
       try { if (await needBackup(env)) await triggerBackup(env); } catch (e) {}
+      try { await hourlyBackup(env); } catch (e) {}
       try { await maintenance(env); } catch (e) { /* a failed dispatch must not kill the tick */ }
     }
   },
@@ -315,7 +350,7 @@ export default {
       catch (e) { return deny("verifier_unavailable: " + String((e && e.message) || e), 502); }
       if (who !== "ok") return new Response("unauthorized", { status: 401 });
       try {
-        const out = await partsOf(env, ref);
+        const out = await partsOf(env, ref, true);
         if (!out) return deny("not_a_parts_ref", 409);
         return new Response(JSON.stringify(out), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
       } catch (e) { return deny("parts_failed: " + String((e && e.message) || e), 502); }
@@ -347,7 +382,7 @@ export default {
         // cap the window and let the client ask for the next one (players do this naturally).
         if (end - start + 1 > 402653184) end = start + 402653184 - 1;
         const len = end - start + 1;
-        return new Response(sliceStream(parts, start, end), {
+        return new Response(sliceStream(env, parts, start, end), {
           status: rng ? 206 : 200,
           headers: {
             "content-type": "application/octet-stream",
@@ -363,11 +398,16 @@ export default {
       const ref = u.searchParams.get("ref") || "";
       try {
         if (!(ref.startsWith("tg://") || ref.startsWith("kd://") || ref.startsWith("mf://"))) return new Response("bad ref", { status: 400 });
-        if (ref.startsWith("tg://") && (ref.split("/").pop() || "").startsWith("m:")) return deny("multipart_use_parts", 409);
         let who;
         try { who = await checkUser(u.searchParams.get("t")); }
         catch (e) { return deny("verifier_unavailable: " + String((e && e.message) || e), 502); }
         if (who !== "ok") return new Response("unauthorized", { status: 401 });
+        // A manifest ref has no single upstream URL, and a player that only knows how to open one URL
+        // must still get one: hand it /s, which streams the whole part-set as a single file with its own
+        // 206 and Content-Range, so seeking and ranges keep working across part boundaries. /parts stays
+        // for clients that want to assemble the parts themselves.
+        if (ref.startsWith("tg://") && (ref.split("/").pop() || "").startsWith("m:"))
+          return Response.redirect(u.origin + "/s?ref=" + encodeURIComponent(ref) + "&t=" + encodeURIComponent(u.searchParams.get("t") || ""), 302);
         const direct = await resolveRef(env, ref);
         return direct ? Response.redirect(direct, 302) : new Response("resolve failed", { status: 502 });
       } catch { return new Response("resolve error", { status: 502 }); }
