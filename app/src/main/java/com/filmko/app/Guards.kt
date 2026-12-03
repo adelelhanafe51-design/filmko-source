@@ -54,6 +54,8 @@ object AkwamGuard {
 
     suspend fun setOn(v: Boolean): String = put(mapOf("on" to v))
     suspend fun setNameOn(v: Boolean): String = put(mapOf("nameOn" to v))
+    fun oldOn(): Boolean = cfg.value["oldOn"] as? Boolean ?: false
+    suspend fun setOldOn(v: Boolean): String = put(mapOf("oldOn" to v))
     suspend fun setUrl(v: String): String = put(mapOf("url" to v.trim().trimEnd('/')))
     suspend fun setSec(k: String, v: Boolean): String = put(mapOf("s_$k" to v))
 
@@ -153,6 +155,35 @@ fun AkwamNameCard() {
         }, h = 38.dp, enabled = name.isNotBlank())
         val req = (m["nameReq"] as? String).orEmpty()
         if (req.isNotBlank()) Text("آخر طلب: $req", fontSize = 11.sp, color = C.Muted)
+        if (msg.isNotBlank()) Text(msg, fontSize = 11.sp, color = if (msg.startsWith("✓")) C.Green else C.Red)
+    }
+}
+
+/** حارس القديم — نفس نظام الأولاني بس بيلف على الموجود بالفعل. الاتنين بيتشاركوا نفس الكتالوج،
+ * فاللي الأولاني أخده القديم بيعتبره مخلص والعكس — مفيش تنزيل ولا نشر مرتين. */
+@Composable
+fun AkwamOldCard() {
+    val scope = rememberCoroutineScope()
+    val m by AkwamGuard.cfg.collectAsState()
+    var msg by remember { mutableStateOf("") }
+    val on = AkwamGuard.oldOn()
+    val done = (m["oldDone"] as? Number)?.toInt() ?: 0
+    val total = (m["oldTotal"] as? Number)?.toInt() ?: 0
+
+    Box2 {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("حارس القديم", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(if (on) "شغال — بيلف على الموجود" else "واقف", fontSize = 11.sp, color = if (on) C.Green else C.Muted)
+            }
+            Switch(checked = on, onCheckedChange = { v -> scope.launch { msg = AkwamGuard.setOldOn(v) } })
+        }
+        Text(
+            if (total > 0) "خلص $done من $total" + (if (total > done) " — فاضل ${total - done}" else " — كله اتغطى")
+            else "لسه مابدأش",
+            fontSize = 11.sp, color = C.Muted
+        )
+        Text("بياخد من نفس كتالوج الحارس الأول، فاللي اتنزّل هناك مش هيتنزّل تاني هنا.", fontSize = 11.sp, color = C.Muted)
         if (msg.isNotBlank()) Text(msg, fontSize = 11.sp, color = if (msg.startsWith("✓")) C.Green else C.Red)
     }
 }

@@ -577,6 +577,7 @@ fun TasksTab() {
         AutoAddCard()
         AkwamGuardCard()
         AkwamNameCard()
+        AkwamOldCard()
         StalledPrepCard()
         JobsCard()
         Spacer(Modifier.height(24.dp))
