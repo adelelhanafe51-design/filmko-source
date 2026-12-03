@@ -306,5 +306,6 @@ class FlkDataSource(private val upstream: DataSource) : DataSource {
 }
 
 class FlkDataSourceFactory(private val upstream: DataSource.Factory) : DataSource.Factory {
-    override fun createDataSource(): DataSource = FlkDataSource(upstream.createDataSource())
+    // فيلم مقسوم على أكتر من بوت: FlkAutoDataSource بيلفّ الأجزاء كملف واحد، وإلا نفس المسار القديم
+    override fun createDataSource(): DataSource = FlkAutoDataSource(upstream.createDataSource())
 }
