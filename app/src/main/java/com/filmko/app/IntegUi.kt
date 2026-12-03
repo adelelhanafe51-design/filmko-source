@@ -76,7 +76,7 @@ private fun stLabel(s: String) = when (s) {
 }
 
 @Composable
-private fun Box2(content: @Composable ColumnScope.() -> Unit) {
+fun Box2(content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card)
             .border(1.dp, C.Border, RoundedCornerShape(14.dp)).padding(12.dp),
@@ -566,7 +566,7 @@ private fun TmdbQuickKey() {
 // ---------------------------------------------------------------- قائمة المهام
 @Composable
 fun TasksTab() {
-    LaunchedEffect(Unit) { Integ.loadAll(); AutoPilot.start(); AutoPilot.watchStatus(); AutoPilot.watchQueue() }
+    LaunchedEffect(Unit) { Integ.loadAll(); AutoPilot.start(); AutoPilot.watchStatus(); AutoPilot.watchQueue(); AkwamGuard.watch() }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -575,6 +575,8 @@ fun TasksTab() {
         Text("اكتب اسم العمل وحط رابط الرفع: التطبيق يجيب البيانات ويجهّز كل الجودات والتحميلات وينشر لوحده، وتقدر تقفل التطبيق.", color = C.Muted, fontSize = 12.sp)
         TmdbQuickKey()
         AutoAddCard()
+        AkwamGuardCard()
+        AkwamNameCard()
         StalledPrepCard()
         JobsCard()
         Spacer(Modifier.height(24.dp))
