@@ -107,6 +107,8 @@ class PrepQueueService : Service() {
         if (!PrepSwitch.on(this)) return
         val now = prepNow()
         val jobs = try {
+            // prepjobs مقفول على غير الأدمن: نتأكد من الجلسة الأول، ولو مفيش نقول السبب بدل ما نبلعه
+            if (!AdminSession.ensure()) { android.util.Log.w("prep", "مفيش جلسة إدارة — قراءة prepjobs اتأجلت"); return }
             Repo.db.collection("prepjobs").whereEqualTo("state", "searching").limit(6).get().await().documents
         } catch (_: Throwable) { emptyList() }
         if (jobs.isEmpty()) { push("مفيش طلبات — مستنية"); return }

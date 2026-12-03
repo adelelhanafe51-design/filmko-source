@@ -78,6 +78,8 @@ object FlkAdmin {
         val sha = if (cur.code == 200) {
             try { JSONObject(cur.body).optString("sha") } catch (e: Exception) { "" }
         } else ""
+        // حماية من الرجوع لورا: لو نسخة المستودع أحدث من التطبيق الشغال مانكتبش فوقها
+        if (cur.code == 200 && RepoGuard.newer(repo, tok, path, cur.body, text)) return true
         val body = JSONObject().put("message", msg).put("content", b64(text.toByteArray(Charsets.UTF_8))).put("branch", "main")
         if (sha.isNotBlank()) body.put("sha", sha)
         val r = Http.call("PUT", api, hdr(tok), body.toString())
@@ -243,5 +245,46 @@ object FlkAdmin {
             }
         } catch (e: Exception) {
         }
+    }
+}
+
+/**
+ * حماية ملفات المستودع من الكتابة فوق نسخة أحدث. كل الأزرار اللي بترفع ملفات (fetch/enc/publish_apk/storage_usage/
+ * mirror_sync/backup/site_get) كانت بتكتب نسخة التطبيق فوق اللي في المستودع من غير أي مقارنة، فأي تعديل يدوي
+ * كان بيتمسح. القاعدة: لو آخر كوميت للملف بعد وقت تثبيت التطبيق الشغال، يعني حد عدّله بعد البناء، مانلمسوش.
+ */
+object RepoGuard {
+    private fun installedAt(): Long = try {
+        Repo.appCtx.packageManager.getPackageInfo(Repo.appCtx.packageName, 0).lastUpdateTime
+    } catch (_: Throwable) { 0L }
+
+    private fun sameRemote(body: String, text: String): Boolean = try {
+        val remote = String(android.util.Base64.decode(JSONObject(body).optString("content").replace("\n", ""), android.util.Base64.DEFAULT), Charsets.UTF_8)
+        remote == text
+    } catch (_: Exception) { false }
+
+    /** true = سيب الملف في المستودع زي ما هو (محتوى متطابق أو نسخة أحدث)، false = اكتب نسخة التطبيق */
+    suspend fun newer(repo: String, tok: String, path: String, curBody: String, text: String): Boolean {
+        if (sameRemote(curBody, text)) return true
+        val mine = installedAt()
+        if (mine <= 0L) return false
+        val r = try {
+            Http.call("GET", "https://api.github.com/repos/$repo/commits?path=$path&per_page=1",
+                mapOf("Authorization" to "Bearer ${tok.trim()}", "Accept" to "application/vnd.github+json"))
+        } catch (_: Exception) { null }
+        if (r == null || r.code != 200) return false
+        val at = try {
+            val arr = org.json.JSONArray(r.body)
+            if (arr.length() == 0) 0L else {
+                val d = arr.getJSONObject(0).getJSONObject("commit").getJSONObject("committer").optString("date")
+                java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
+                    .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(d)?.time ?: 0L
+            }
+        } catch (_: Exception) { 0L }
+        if (at > mine) {
+            Hub.log("repo", "ماتكتبش $path: نسخة المستودع أحدث من التطبيق")
+            return true
+        }
+        return false
     }
 }

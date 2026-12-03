@@ -39,7 +39,9 @@ data class PItem(
     val legacy: Boolean = false,
     val enc: Boolean = false,       // الملفات مشفّرة (.flk) والمفتاح بيتنشر قبل كتابة الروابط
     val ext: String = "",           // النقل للتخزين الخارجي: "" | sent | done | error
-    val extAt: Long = 0L
+    val extAt: Long = 0L,
+    // شرائح الماكينة: "" | sending (اتبعتت والنتيجة مش معروفة) | done | skip (مش مؤهل) | failed | cut (البرنامج اتقفل قبل النتيجة)
+    val mk: String = ""
 )
 
 data class PJob(
@@ -74,7 +76,7 @@ object AutoPilot {
     // ------------------------------------------------ حفظ/قراءة
     private fun itemJson(i: PItem) = JSONObject()
         .put("id", i.id).put("season", i.season).put("number", i.number).put("name", i.name).put("src", i.src)
-        .put("state", i.state).put("err", i.err).put("qs", JSONArray(i.qs)).put("legacy", i.legacy).put("enc", i.enc).put("ext", i.ext).put("extAt", i.extAt)
+        .put("state", i.state).put("err", i.err).put("qs", JSONArray(i.qs)).put("legacy", i.legacy).put("enc", i.enc).put("ext", i.ext).put("extAt", i.extAt).put("mk", i.mk)
 
     private fun jobJson(j: PJob) = JSONObject()
         .put("id", j.id).put("type", j.type).put("query", j.query).put("tmdbId", j.tmdbId).put("section", j.section)
@@ -92,14 +94,22 @@ object AutoPilot {
             items.add(
                 PItem(
                     x.optString("id"), x.optInt("season", 1), x.optInt("number", 1), x.optString("name"), x.optString("src"),
-                    x.optString("state", "new"), x.optString("err"), qs, x.optBoolean("legacy"), x.optBoolean("enc"), x.optString("ext"), x.optLong("extAt")
+                    x.optString("state", "new"), x.optString("err"), qs, x.optBoolean("legacy"), x.optBoolean("enc"), x.optString("ext"), x.optLong("extAt"),
+                    x.optString("mk")
                 )
             )
+        }
+        // البرنامج اتقفل والشرائح كانت بتتقسم على الماكينة: النتيجة مجهولة، فمابنبعتهاش تاني لوحدنا
+        val healed = items.map {
+            if (it.mk == "sending") it.copy(
+                state = "error", mk = "cut",
+                err = "الشرائح كانت بتتقسم على الماكينة والبرنامج اتقفل قبل ما النتيجة توصل. مفيش إرسال تاني لوحده — اضغط إعادة المحاولة."
+            ) else it
         }
         return PJob(
             o.optString("id"), o.optString("type", "movie"), o.optString("query"), o.optLong("tmdbId"), o.optString("section"),
             o.optString("titleId"), o.optBoolean("existing"), o.optString("metaState", "new"), o.optInt("metaTries"),
-            o.optBoolean("auto", true), o.optBoolean("complete"), o.optString("title"), items, o.optString("note"),
+            o.optBoolean("auto", true), o.optBoolean("complete"), o.optString("title"), healed, o.optString("note"),
             o.optLong("createdAt", System.currentTimeMillis())
         )
     }
@@ -215,6 +225,28 @@ object AutoPilot {
 
     private fun mutItem(jid: String, iid: String, f: (PItem) -> PItem) =
         mutate(jid) { j -> j.copy(items = j.items.map { if (it.id == iid) f(it) else it }) }
+
+    /**
+     * مفيش صف تحذير لعمل مش موجود: أي مهمة عنوانها اتحذف من القاعدة بتتشال من الذاكرة ومن الجهاز.
+     * المهام بتتحفظ في تفضيلات الجهاز (prefs) مش في القاعدة، فحذف الوثيقة لوحده ما بيمسحهاش.
+     */
+    fun pruneMissing() {
+        try {
+            if (!Repo.loaded.value) return
+            val ids = Repo.titles.value.map { it.id }.toSet()
+            val names = Repo.titles.value.map { it.name.trim() }.toSet()
+            val before = jobs.value
+            // المهمة بتتشال لو العنوان اللي هي متسجلة عليه مش موجود خلاص.
+            // المهمة اللي titleId بتاعها فاضي بيفضل بس لو اسمها لسه لعنوان موجود.
+            val kept = before.filter { j ->
+                (j.titleId.isNotBlank() && j.titleId in ids) || (j.titleId.isBlank() && j.title.trim() in names)
+            }
+            if (kept.size != before.size) {
+                synchronized(this) { jobs.value = kept; save() }
+                SysLog.add("اتشال ${before.size - kept.size} مهمة عنوانها مش موجود في القاعدة")
+            }
+        } catch (_: Throwable) {}
+    }
 
     // ------------------------------------------------ واجهة للشاشة
     fun add(job0: PJob) {
@@ -523,8 +555,25 @@ object AutoPilot {
             return
         }
         val job = find(jid) ?: return
+        // مسار الماكينات: الشرائح بتتقسم على الحسابات المفعّلة الأول، وبعدها خط الأنابيب بيجمّعها.
+        // الحالة بتتكتب قبل أي اتصال، فلو البرنامج اتقفل في النص نفس الشريحة مش هتتبعت تاني.
+        val cur = find(jid)?.items?.firstOrNull { x -> x.id == it.id }
+        if (cur != null && cur.mk == "" && Machines.nodes().isNotEmpty()) {
+            mutItem(jid, it.id) { x -> x.copy(state = "running", mk = "sending", err = "") }
+            val res = try { Dispatch.runFilm(it.src, Dispatch.LADDER, it.id) } catch (e: Throwable) { "✗ " + (e.message ?: "خطأ غير معروف") }
+            when {
+                res.startsWith("✓") -> mutItem(jid, it.id) { x -> x.copy(mk = "done", err = "") }
+                res.contains("مابيتقسمش") -> mutItem(jid, it.id) { x -> x.copy(mk = "skip", state = "new", err = "") }
+                else -> {
+                    mutItem(jid, it.id) { x -> x.copy(state = "error", mk = "failed", err = res.removePrefix("✗ ").take(160)) }
+                    return
+                }
+            }
+        }
         val label = if (job.type == "series") "${job.query} م${it.season} ح${it.number}" else job.query
-        val r = VidLink.send(it.id, it.src, label)
+        val mach = find(jid)?.items?.firstOrNull { x -> x.id == it.id }?.mk == "done"
+        val r = if (mach) VidLink.send(it.id, it.src, label, parts = true, nseg = Dispatch.lastNseg, segq = Dispatch.lastSegq)
+                else VidLink.send(it.id, it.src, label)
         when {
             r == "ok" || r == "exists" -> {
                 mutItem(jid, it.id) { x -> x.copy(state = "sent", err = "") }

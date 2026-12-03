@@ -198,7 +198,6 @@ object CloudBackup {
             val bad = ArrayList<String>()
             for (s in targets) {
                 val err = putTo(s, name, content, reason)
-                Sources.mark(Sources.BACKUP, s.id, err == null)
                 if (err == null) ok.add(s.name) else bad.add("${s.name}: $err")
             }
             if (ok.isNotEmpty()) Repo.prefs.edit().putLong(LAST_KEY, System.currentTimeMillis()).apply()
@@ -283,6 +282,7 @@ object CloudBackup {
         val api = "https://api.github.com/repos/$repo/contents/$path"
         val cur = Http.call("GET", api, authH(s))
         val sha = if (cur.code == 200) try { JSONObject(cur.body).optString("sha") } catch (_: Exception) { "" } else ""
+        if (cur.code == 200 && RepoGuard.newer(repo, s.key, path, cur.body, text)) return true
         val b = JSONObject().put("message", "filmko backup setup").put("content", android.util.Base64.encodeToString(text.toByteArray(), android.util.Base64.NO_WRAP))
         if (sha.isNotBlank()) b.put("sha", sha)
         return Http.call("PUT", api, authH(s), b.toString()).code in 200..299
@@ -298,7 +298,7 @@ object CloudBackup {
         } else if (g.code != 200) return "✗ المستودع مش متاح (${g.code})"
         val ok = putFile(s, repo, "backup.js", asset("bk_backup.js")) && putFile(s, repo, "package.json", asset("bk_package.json")) &&
             putFile(s, repo, ".github/workflows/backup.yml", asset("bk_backup.yml")) &&
-            putFile(s, repo, "bk_rules.js", asset("bk_rules.js")) && putFile(s, repo, "firestore.rules", asset("firestore.rules"))
+            true   // القواعد مابقتش تترفع من التطبيق
         return if (ok) "✓ اتثبتت الملفات في $repo. فاضل تضيف الأسرار (FIREBASE_SERVICE_ACCOUNT وBACKUP_PASSPHRASE) في Settings ← Secrets and variables ← Actions"
         else "✗ تعذر رفع الملفات (التوكن محتاج صلاحية repo و workflow)"
     }
@@ -386,7 +386,7 @@ object CloudBackup {
     }
 
     /** معاينة قواعد Firestore اللي هتتنشر */
-    fun rulesPreview(): String = asset("firestore.rules")
+    fun rulesPreview(): String = "نشر القواعد بقى من بره التطبيق — التطبيق مابيرفعش قواعد خلاص"
 
     /** حالة آخر نشر للقواعد والتحقق منها (من backups/rules-status.json) */
     suspend fun rulesStatus(): String {
@@ -401,15 +401,9 @@ object CloudBackup {
         } catch (_: Exception) { "✗ تعذر قراءة النتيجة" }
     }
 
-    /** يرفع آخر نسخة من الملفات ويشغّل الـ workflow (اللي بينشر القواعد ثم يتحقق منها) */
-    suspend fun publishRules(): String {
-        val d = Sources.items(Sources.BACKUP).firstOrNull { it.enabled && it.key.isNotBlank() } ?: return "✗ ضيف مكان حفظ الأول"
-        val repo = resolveRepo(d) ?: return "✗ التوكن غلط"
-        val up = installCloudJob(d)
-        if (!up.startsWith("✓")) return up
-        val run = Http.call("POST", "https://api.github.com/repos/$repo/actions/workflows/backup.yml/dispatches", authH(d), JSONObject().put("ref", "main").put("inputs", JSONObject().put("force", "false")).toString())
-        return if (run.code in 200..299) "تم رفع القواعد وتشغيل النشر على $repo. استنى دقيقة واضغط «تحقق من النشر»." else "✗ تعذر تشغيل الـ workflow (${run.code})"
-    }
+    // نشر القواعد اتشال من التطبيق خلاص: القواعد بتتنشر من بره بس (الـ infra).
+    // كان هنا مسار بيرفع firestore.rules القديم وينشره بحساب الخدمة، وده اللي رجّع قواعد
+    // مفتوحة على config/qn وconfig/admin فوق القواعد المضبوطة. التطبيق ما بيلمسش القواعد تاني.
 
     data class CloudState(val where: String, val ok: Boolean?, val at: Long, val text: String)
 

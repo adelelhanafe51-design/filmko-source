@@ -139,19 +139,35 @@ fun App(startId: String?) {
         })
     }
 
-    // فتح منشور من QR (تثبيت ثم مشاهدة)
+    // فتح منشور من QR (تثبيت ثم مشاهدة).
+    // المهم: العملية بتتشغّل في scope مستقل عن مفتاح الـLaunchedEffect. قبل كده كان تصفير
+    // pending (وهو المفتاح) بيلغي الكوروتين عند أول delay، فالمنشور ما كانش بيفتح على فتح بارد.
     val pend by DeepLink.pending.collectAsState()
+    val linkCtx = androidx.compose.ui.platform.LocalContext.current
+    val linkScope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(pend) {
         val id = pend ?: return@LaunchedEffect
         DeepLink.pending.value = null
         if (Ctl.qrOff) return@LaunchedEffect
-        Repo.ensureTitle(id)
-        // نتأكد إن المنشور موجود فعلًا (لحد 8 ثواني)، عشان نص قديم في الحافظة ما يفتحش شاشة فاضية
-        var found = false
-        repeat(16) { if (!found) { found = Repo.titles.value.any { it.id == id }; if (!found) delay(500) } }
-        if (!found) return@LaunchedEffect
-        val top = stack.last()
-        if (!(top is Screen.Details && top.id == id)) stack.add(Screen.Details(id))
+        linkScope.launch {
+            // لينك مرقّم: https://<host>/3 أو /3.jpg — الرقم هو qn، وبنحوّله لمعرّف العمل
+            val tid = if (id.startsWith("qn:")) {
+                val n = id.removePrefix("qn:").toLongOrNull() ?: -1L
+                val got = Repo.byQn(n)
+                if (got == null) { linkCtx.toast("مفيش فيلم بالرقم $n"); return@launch }
+                got
+            } else id
+            Repo.ensureTitle(tid)
+            // نستنى المنشور يظهر (لحد 8 ثواني): قائمة العناوين بتتحمّل بعد فتح التطبيق بشوية
+            var found = Repo.titles.value.any { it.id == tid }
+            var waited = 0
+            while (!found && waited < 16) { delay(500); waited++; found = Repo.titles.value.any { it.id == tid } }
+            // ما نرجعش بالسكوت: لو المنشور مش موجود نقول للمستخدم
+            if (!found) { linkCtx.toast("المنشور مش موجود أو اتحذف"); return@launch }
+            // كل اللينكات (رقم أو توكن) بتوصل لشاشة العمل وفيها زرار التشغيل — مفيش تشغيل تلقائي
+            val top = stack.lastOrNull()
+            if (!(top is Screen.Details && top.id == tid)) stack.add(Screen.Details(tid))
+        }
     }
     val cfgNow by Repo.appCfg.collectAsState()
     val adminNow by Repo.isAdmin.collectAsState()
@@ -232,8 +248,6 @@ fun App(startId: String?) {
         }
         }
     }
-    val rescueOn by Rescue.show.collectAsState()
-    if (rescueOn) RescueDialog { Rescue.show.value = false }
     if (adminDlg) AdminLoginDialog(
         onDismiss = { adminDlg = false },
         onDone = { adminDlg = false; if (stack.last() != Screen.Admin) stack.add(Screen.Admin) }

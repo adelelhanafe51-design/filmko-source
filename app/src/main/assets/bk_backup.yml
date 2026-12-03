@@ -22,12 +22,6 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - run: npm install --no-audit --no-fund
-      - name: Publish and verify Firestore rules
-        run: node bk_rules.js
-        env:
-          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          ALT_FIREBASE_SERVICE_ACCOUNT: ${{ secrets.ALT_FIREBASE_SERVICE_ACCOUNT }}
-        continue-on-error: true
       - name: Backup (encrypted)
         id: bk
         run: node backup.js

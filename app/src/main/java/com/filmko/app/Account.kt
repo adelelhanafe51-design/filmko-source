@@ -117,10 +117,10 @@ fun AccountScreen(nav: Nav) {
     var taps by remember { mutableIntStateOf(0) }
     var last by remember { mutableLongStateOf(0L) }
     LaunchedEffect(taps, last) {
-        if (taps == 5 || taps == 6) {
+        if (taps == 5) {
             val n = taps
             kotlinx.coroutines.delay(900)
-            if (taps == n) { taps = 0; if (n == 5) login = true else Rescue.show.value = true }
+            if (taps == n) { taps = 0; login = true }
         }
     }
     val photo = remember(profile) { ctx.getSharedPreferences("profile", android.content.Context.MODE_PRIVATE).getString("photo", "").orEmpty() }
@@ -160,14 +160,14 @@ fun AccountScreen(nav: Nav) {
             Row3("عن سيما ناو", "", "ⓘ", { about = true })
         }
         if (admin) Section("للمدير فقط") { Row3("لوحة التحكم", "إضافة الأفلام والإعلانات والإحصائيات", "≡", { nav.push(Screen.Admin) }) }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(4.dp))
     }
     // منطقة مخفية تمامًا مثبتة أسفل الشاشة: بدون نص أو علامة. 5 ضغطات للإدارة و6 للطوارئ
-    Box(Modifier.fillMaxWidth().height(48.dp).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {
+    Box(Modifier.fillMaxWidth().height(20.dp).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {
         val now = System.currentTimeMillis(); if (now - last > 2000) taps = 0; last = now; taps++
     })
     }
-    if (profile) ProfileDialog(onDismiss = { profile = false; name = ctx.getSharedPreferences("profile", android.content.Context.MODE_PRIVATE).getString("name", "").orEmpty() }, onAdmin = {}, onRescue = {}, hidden = false)
+    if (profile) ProfileDialog(onDismiss = { profile = false; name = ctx.getSharedPreferences("profile", android.content.Context.MODE_PRIVATE).getString("name", "").orEmpty() }, onAdmin = {}, hidden = false)
     if (about) AlertDialog(onDismissRequest = { about = false }, confirmButton = { TextButton(onClick = { about = false }) { Text("تمام") } },
         title = { Text("سيما ناو") }, text = { Text("الإصدار " + BuildConfig.VERSION_NAME) })
     if (qDlg) AlertDialog(onDismissRequest = { qDlg = false }, confirmButton = {}, title = { Text("جودة التشغيل") }, text = {

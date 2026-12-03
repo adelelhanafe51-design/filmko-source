@@ -46,6 +46,18 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="filmko" />
             </intent-filter>
+            <!-- App Links: https://<host>/w/<id> بيفتح التطبيق مباشرة (التحقق بيتم من /.well-known/assetlinks.json) -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="filmko-main.web.app" android:pathPrefix="/w/" />
+                <data android:scheme="https" android:host="filmko-main-staging.web.app" android:pathPrefix="/w/" />
+                <data android:scheme="https" android:host="filmko-main-beta.web.app" android:pathPrefix="/w/" />
+                <data android:scheme="https" android:host="filmko-main.web.app" android:pathPattern="/.*" />
+                <data android:scheme="https" android:host="filmko-main-staging.web.app" android:pathPattern="/.*" />
+                <data android:scheme="https" android:host="filmko-main-beta.web.app" android:pathPattern="/.*" />
+            </intent-filter>
         </activity>
 
         <provider

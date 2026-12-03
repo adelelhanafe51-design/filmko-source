@@ -20,8 +20,8 @@ object VideoMirror {
         val primary = VidLink.repo()
         val ptok = VidLink.cfg().key.trim()
         if (primary.isBlank() || ptok.isBlank()) return "✗ اربط مستودع الفيديو الأساسي (VidLink) الأول"
-        if (mr.substringBefore('/').equals(primary.substringBefore('/'), true))
-            return "✗ المستودع ده في نفس حساب الأساسي: المطلوب حساب تاني مختلف عشان لو الأول اتقفل تفضل نسخة"
+        // قاعدة «حساب تاني» كانت من زمن الأساسي/الاحتياطي. في قاعدة الـPool مستودعين على نفس الحساب
+        // هما مكانين حقيقيين، والمنع هنا كان بيمنع مكان موجود فعلًا. الفحص الحقيقي هو اختبار الكتابة.
         val r = Http.call("GET", "https://api.github.com/repos/$mr", hdr(tok))
         if (r.code == -1) return "✗ لا يوجد اتصال"
         if (r.code != 200) return "✗ المستودع غير موجود أو التوكن لا يصل له (${r.code})"

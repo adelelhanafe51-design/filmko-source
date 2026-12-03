@@ -21,6 +21,8 @@ import java.util.Locale
 
 object Repo {
     const val ADMIN_EMAIL = "admin@filmko.app"
+    /** الرقم السري في الذاكرة بس (مش بيتخزن) طول ما الجلسة مفتوحة: بيتستخدم للكتابة على القاعدة التانية */
+    @Volatile var sessionPin: String? = null
     const val PREFIX = "filmko#"
 
     private var fbApp: com.google.firebase.FirebaseApp? = null
@@ -73,6 +75,7 @@ object Repo {
                     val l = s.documents.mapNotNull { it.toTitle() }
                     titles.value = l + extra.values.filter { e2 -> l.none { it.id == e2.id } }
                     loaded.value = true
+                    try { AutoPilot.pruneMissing() } catch (_: Throwable) {}
                     loadError.value = false
                 } else if (e != null) {
                     if (!loaded.value) loadError.value = true
@@ -82,6 +85,11 @@ object Repo {
                 }
             }
     }
+
+    /** رقم العمل (qn) -> معرّف الوثيقة. للينك المرقّم: https://<host>/3 أو /3.jpg */
+    suspend fun byQn(n: Long): String? = try {
+        db.collection("titles").whereEqualTo("qn", n).limit(1).get().await().documents.firstOrNull()?.id
+    } catch (_: Exception) { null }
 
     // منشور قديم مش ضمن أول دفعة (يُستخدم لفتحه من QR)
     fun ensureTitle(id: String) {
@@ -153,6 +161,7 @@ object Repo {
     // ---------- الإدارة ----------
     suspend fun adminLogin(pin: String) {
         auth.signInWithEmailAndPassword(ADMIN_EMAIL, PREFIX + pin).await()
+        sessionPin = pin
         DbSwitch.rememberPin(appCtx, pin)
         isAdmin.value = true
         lastActivity = System.currentTimeMillis()
@@ -166,12 +175,14 @@ object Repo {
 
     suspend fun changePin(newPin: String) {
         auth.currentUser!!.updatePassword(PREFIX + newPin).await()
+        sessionPin = newPin
         DbSwitch.rememberPin(appCtx, newPin)
         db.collection("config").document("admin")
             .set(mapOf("mustChange" to false, "changedAt" to System.currentTimeMillis())).await()
     }
 
     fun adminLogout() {
+        sessionPin = null
         auth.signOut()
         isAdmin.value = false
         ensureUser()

@@ -275,7 +275,9 @@ fun ChatAdminTab() {
     val cm by remember(target, tick) { derivedStateOf { target?.let { GhStore.doc("cm/$it").data } } }
 
     if (!ready) { Text("جاري تجهيز التشفير…", Modifier.padding(16.dp), color = C.Muted); return }
-    val uid = target
+    // معرّف الجهاز في القائمة لازم يتحوّل لنفس uid اللي التطبيق بيسجّل بيه الدخول،
+    // وإلا الرسالة بتتكتب في مستند محدش بيقراه. لو المستند فيه uid بنستخدمه، وإلا بنستخدم المعرّف زي ما هو.
+    val uid = target?.let { t -> GhStore.doc("users/$t").getString("uid")?.takeIf { v -> v.isNotBlank() } ?: t }
     if (uid == null) {
         val threads = rows.groupBy { it.second["uid"] as? String ?: "" }.filterKeys { it.isNotBlank() }
         Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -319,7 +321,11 @@ fun ChatAdminTab() {
         val t = (m["t"] as? String) ?: k?.let { Chat.decrypt(it, m["e"] as? String ?: "", "$uid|$id") } ?: return@mapNotNull null
         Msg(true, t, (m["ts"] as? Number)?.toLong() ?: 0L, id)
     }
-    val all = (incoming + outgoing).sortedBy { it.ts }
+    // رسايل الإدارة بتظهر فورًا بعد الإرسال، والمحادثة بتتفتح للمستخدم من غير ما يبعت هو الأول
+    var sent by remember(uid) { mutableStateOf<List<Msg>>(emptyList()) }
+    var sendErr by remember(uid) { mutableStateOf("") }
+    LaunchedEffect(uid) { try { GhStore.watch("cm/$uid") } catch (_: Throwable) {} }
+    val all = (incoming + outgoing + sent.filter { s -> outgoing.none { it.id == s.id } }).sortedBy { it.ts }
     Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { ChatAdmin.target.value = null }) { Text("‹ رجوع") }
@@ -349,6 +355,7 @@ fun ChatAdminTab() {
                 }
             }
         }
+        if (sendErr.isNotBlank()) Text(sendErr, color = C.Red, fontSize = 12.sp)
         Field("رسالة للمستخدم (نص أو رابط)", text, { text = it.take(1500) }, lines = 2)
         BrandButton("إرسال", {
             val t = text.trim()
@@ -359,8 +366,13 @@ fun ChatAdminTab() {
                     val msg = mapOf("id" to id, "ts" to System.currentTimeMillis(), "t" to t)
                     val keep = outL.takeLast(60)
                     Repo.db.collection("cm").document(uid).set(mapOf("msgs" to keep + msg, "n" to Chat.NAME)).await()
+                    sent = sent + Msg(true, t, System.currentTimeMillis(), id)
+                    sendErr = ""
                     text = ""
-                } catch (e: Exception) { ctx.toast("تعذر الإرسال") }
+                } catch (e: Exception) {
+                    sendErr = "✗ ماقدرتش أبعت: " + (e.message ?: "الكتابة اترفضت من القواعد").take(90)
+                    ctx.toast("تعذر الإرسال")
+                }
             }
         }, Modifier.fillMaxWidth())
     }

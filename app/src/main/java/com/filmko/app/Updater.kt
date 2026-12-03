@@ -93,10 +93,23 @@ object Updater {
 
     /** يتحقق من الملف كامل. بيرجع null لو سليم، أو سبب الرفض. */
     @Suppress("DEPRECATION")
+    /** روابط التنزيل: إعدادات التطبيق أولًا، وبعدها filmko.apk على موقعنا. الشهادة المثبّتة هي الضمان. */
+    fun candidateUrls(cfg: Map<String, Any?>): List<String> {
+        val out = ArrayList<String>()
+        val a = str(cfg, "apkUrl"); if (a.startsWith("https://")) out.add(a)
+        val b = str(cfg, "apkUrl2"); if (b.startsWith("https://")) out.add(b)
+        val site = try { Share.baseSite().trim().trimEnd('/') } catch (_: Throwable) { "" }
+        if (site.startsWith("https://")) out.add(site + "/filmko.apk")
+        return out.distinct()
+    }
+
+    /** فيه حاجة قابلة للتثبيت ورا شاشة التحديث؟ لو لأ، مفيش شاشة إجبارية */
+    fun canInstall(cfg: Map<String, Any?>): Boolean = candidateUrls(cfg).isNotEmpty()
+
     fun verify(ctx: Context, f: File, code: Int, size: Long, sha: String, cert: String): String? {
         if (!f.exists()) return "no file"
         if (size > 0 && f.length() != size) return "size"
-        if (!sha256(f).equals(sha, true)) return "sha"
+        if (sha.isNotBlank() && !sha256(f).equals(sha, true)) return "sha"
         val pm = ctx.packageManager
         val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
         val info = pm.getPackageArchiveInfo(f.absolutePath, flags) ?: return "parse"
@@ -130,8 +143,10 @@ object Updater {
             if (code <= cur) clean(ctx, null)
             return
         }
-        val url = str(cfg, "apkUrl"); val sha = str(cfg, "apkSha256"); val size = num(cfg, "apkSize")
-        if (!url.startsWith("https://") || sha.length != 64) return          // بدون SHA مفيش عرض
+        val url = str(cfg, "apkUrl"); val sha0 = str(cfg, "apkSha256"); val size = num(cfg, "apkSize")
+        val sha = if (sha0.length == 64 && sha0.all { it in "0123456789abcdefABCDEF" }) sha0 else ""
+        val urls = candidateUrls(cfg)
+        if (urls.isEmpty()) return
         val file = File(dir(ctx), "filmko-$code.apk")
         if (ready.value?.code == code) return
         val now = System.currentTimeMillis()
@@ -155,8 +170,7 @@ object Updater {
                 // ثابت في الكود: التنزيل بيجي من الروابط اللي في الإعدادات بس، والتحقق بالـ SHA والشهادة
                 // بيمنع أي ملف غلط.
                 var got = false
-                for (u in listOf(url, str(cfg, "apkUrl2"))) {
-                    if (!u.startsWith("https://")) continue
+                for (u in urls) {
                     try {
                         download(ctx, u, file, size)
                         if (verify(ctx, file, code, size, sha, str(cfg, "certSha256")) == null) { got = true; break }
@@ -244,7 +258,7 @@ fun UpdateHost(onHome: Boolean) {
     var hidden by remember { mutableStateOf(false) }
     val code = rd?.code ?: nd?.code ?: return
     // حد أدنى إجباري: لو النسخة المثبّتة أقدم من minCode، الشاشة بتطلع من أي صفحة وما فيهاش «لاحقًا»
-    val force = (((cfg["minCode"] as? Number)?.toInt() ?: 0) > Updater.installedCode(ctx))
+    val force = (((cfg["minCode"] as? Number)?.toInt() ?: 0) > Updater.installedCode(ctx)) && Updater.canInstall(cfg)
     if (!force && (!armed || !onHome || hidden || !Updater.canShow(code) || Repo.isAdmin.value)) return   // الإجباري بيظهر للأدمن كمان
     Dialog(onDismissRequest = { if (!force) { Updater.later(code); hidden = true } }, properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = !force, dismissOnClickOutside = !force)) {
         (LocalView.current.parent as? DialogWindowProvider)?.window?.let { w -> w.setGravity(Gravity.BOTTOM); w.setDimAmount(0.45f) }

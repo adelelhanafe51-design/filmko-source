@@ -188,6 +188,12 @@ fun PrepPanel() {
 
     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
 
+        // الطابور ماشي على جلسة الإدارة، مش على توكن مخزّن على الجهاز
+        Text(
+            "الطابور بيمشي وانت داخل إدارة. بعد إعادة تشغيل الموبايل بيستنى لحد ما تفتح لوحة الإدارة مرة، وبعدها بيكمل لوحده.",
+            fontSize = 11.sp, color = C.Muted
+        )
+
         // المفتاح
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp),

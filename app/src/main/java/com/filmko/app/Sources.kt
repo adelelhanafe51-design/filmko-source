@@ -2,14 +2,16 @@ package com.filmko.app
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
 // =====================================================================
 //  مصادر متعددة: كل خدمة (رفع، تحميل، قاعدة بيانات، نسخ احتياطي) ليها قائمة مصادر
-//  - الترتيب في القائمة = الأولوية
-//  - فشل المصدر ← التطبيق يحوّل للي بعده تلقائيًا، ويرجع للأول بعد فترة تهدئة
-//  - التدوير: المصدر النشط يتبدّل كل عملية أو عمليتين
-//  - الترحيل: تحذف مصدر خرب وتضيف جديد، ويتضاف في آخر القائمة (وتقدر ترتّبه بالأسهم)
+//  - مفيش أساسي ومفيش احتياطي ومفيش تهدئة: كل مصدر مفعّل بيشارك في نفس الوقت (قاعدة Pool واحدة)
+//  - التحكم الوحيد: زرار مفعّل/متوقف
+//  - الشغل بيتوزع على الكل، ولو واحد وقع نصيبه يروح على اللي بعده
 //  - النسخ من مصدر للي بعده: replicate()، والدوال الفعلية للنسخ بتتوصل لكل خدمة لوحدها
 // =====================================================================
 
@@ -24,7 +26,6 @@ object Sources {
         BACKUP to "النسخ الاحتياطي"
     )
 
-    private const val COOL_MS = 10 * 60_000L
 
     data class Src(
         val id: String,
@@ -37,7 +38,7 @@ object Sources {
     data class Chain(val items: List<Src>, val rotateEvery: Int, val counter: Int)
 
     val chains = MutableStateFlow<Map<String, Chain>>(emptyMap())
-    private val cooldown = HashMap<String, Long>()
+    private val cursor = HashMap<String, Int>()
 
     private fun docName(svc: String) = "src_$svc"
 
@@ -56,11 +57,24 @@ object Sources {
         java.lang.Long.toString(System.currentTimeMillis(), 36) +
             (1..3).map { "abcdefghijklmnopqrstuvwxyz0123456789"[(Math.random() * 36).toInt()] }.joinToString("")
 
-    fun isCooling(id: String): Boolean = (cooldown[id] ?: 0L) > System.currentTimeMillis()
+    /** كل مصدر مفعّل ومعاه مفتاح = بيشارك. مفيش ترتيب أولوية ولا تهدئة */
+    fun pool(svc: String): List<Src> = items(svc).filter { it.enabled && it.key.isNotBlank() }
 
-    // تسجيل نتيجة عملية على مصدر: نجاح يمسح التهدئة، وفشل يحطه في التهدئة
-    fun mark(svc: String, id: String, ok: Boolean) {
-        if (ok) cooldown.remove(id) else cooldown[id] = System.currentTimeMillis() + COOL_MS
+    /** اللي عليه الدور: الشغل بيتوزع على الكل بدل ما يقع كله على واحد */
+    fun pick(svc: String): Src? {
+        val p = pool(svc)
+        if (p.isEmpty()) return null
+        val i = Math.floorMod(cursor[svc] ?: 0, p.size)
+        cursor[svc] = i + 1
+        return p[i]
+    }
+
+    /** ترتيب إعادة التوزيع: اللي عليه الدور الأول وبعده الباقي */
+    fun retryOrder(svc: String): List<Src> {
+        val p = pool(svc)
+        if (p.isEmpty()) return emptyList()
+        val start = pick(svc) ?: p.first()
+        return listOf(start) + p.filter { it.id != start.id }
     }
 
     // ---------------------------------------------------------- حفظ وتحميل
@@ -122,8 +136,7 @@ object Sources {
         Repo.prefs.edit().putString("bk_src_local", a.toString()).apply()
     }
 
-    suspend fun save(svc: String) {
-        if (svc == BACKUP) saveLocalBackup()
+    private fun bodyFor(svc: String): Map<String, Any> {
         val c = chain(svc)
         val items = c.items.map { s ->
             hashMapOf<String, Any>(
@@ -141,10 +154,52 @@ object Sources {
         )
         // ختم المستند: التوكنات ما تتخزنش نص عادي. القارئ Seal.open بيقبل المختوم والنص العادي مع بعض
         val blob = Seal.seal("secrets/${docName(svc)}", data)
-        val body: Map<String, Any> = if (blob != null) mapOf("_c" to blob) else data
+        return if (blob != null) mapOf("_c" to blob) else data
+    }
+
+    suspend fun save(svc: String) {
+        if (svc == BACKUP) saveLocalBackup()
+        val body = bodyFor(svc)
         withTimeoutOrNull(15_000L) {
             Repo.db.collection("secrets").document(docName(svc)).set(body).await()
         }
+    }
+
+    /**
+     * يكتب نفس مستند السلسلة على كل قاعدة بيانات تانية (البديلة) ويقرأه تاني للتأكيد.
+     * بيحتاج الرقم السري في الجلسة الحالية (بيدخل بنفس حساب الإدارة على القاعدة التانية). الأساسي بيتحفظ بـ save.
+     * يرجّع سطر لكل قاعدة: ✓ أو ✗ مع السبب.
+     */
+    suspend fun mirrorToAlts(svc: String): List<String> = withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+        val ctx = Repo.appCtx
+        val cur = try { Repo.db.app.options.projectId.orEmpty() } catch (_: Exception) { "" }
+        val others = DbSwitch.alts(ctx).filter { it.projectId != cur }
+        if (others.isEmpty()) return@withContext listOf("(مفيش قاعدة تانية مسجلة)")
+        val pin = Repo.sessionPin ?: return@withContext others.map { "✗ ${it.projectId}: ادخل الإدارة تاني بالرقم السري عشان يتسجل على القاعدة دي" }
+        val body = bodyFor(svc)
+        val out = ArrayList<String>()
+        for (a in others) {
+            var app: com.google.firebase.FirebaseApp? = null
+            try {
+                val o = com.google.firebase.FirebaseOptions.Builder().setApiKey(a.apiKey).setApplicationId(a.appId).setProjectId(a.projectId).build()
+                app = com.google.firebase.FirebaseApp.initializeApp(ctx.applicationContext, o, "mir" + System.currentTimeMillis())
+                val au = com.google.firebase.auth.FirebaseAuth.getInstance(app!!)
+                withTimeout(20_000L) { au.signInWithEmailAndPassword(Repo.ADMIN_EMAIL, Repo.PREFIX + pin).await() }
+                val doc = com.google.firebase.firestore.FirebaseFirestore.getInstance(app).collection("secrets").document(docName(svc))
+                withTimeout(20_000L) { doc.set(body).await() }
+                val back = withTimeout(20_000L) { doc.get().await() }
+                val n = (Seal.open("secrets/${docName(svc)}", back.data ?: emptyMap())["items"] as? List<*>)?.size ?: -1
+                out.add(if (n == chain(svc).items.size) "✓ ${a.projectId}: اتسجل ($n)" else "✗ ${a.projectId}: القراءة بعد الكتابة مش مطابقة")
+            } catch (e: Exception) {
+                val m = e.message.orEmpty()
+                out.add("✗ ${a.projectId}: " + when {
+                    m.contains("PERMISSION_DENIED", true) -> "مرفوض (الرقم السري أو القواعد على القاعدة دي)"
+                    m.contains("password", true) || m.contains("credential", true) || m.contains("INVALID_LOGIN", true) -> "دخول الإدارة فشل على القاعدة دي"
+                    else -> m.take(100).ifBlank { "مفيش رد" }
+                })
+            } finally { try { app?.delete() } catch (_: Exception) {} }
+        }
+        out
     }
 
     private fun put(svc: String, c: Chain) {
@@ -187,8 +242,11 @@ object Sources {
     suspend fun remove(svc: String, id: String) {
         val c = chain(svc)
         put(svc, c.copy(items = c.items.filter { it.id != id }))
-        cooldown.remove(id)
-        save(svc)
+        // الصف بيختفي من الشاشة أول ما القائمة تتحدّث فبيتلغي الـscope بتاعه: الحفظ لازم يكمّل غصب عنه وإلا الحذف يطلع "فشل" وهو نجح
+        withContext(kotlinx.coroutines.NonCancellable) {
+            save(svc)
+            try { mirrorToAlts(svc) } catch (_: Exception) {}
+        }
     }
 
     // dir = -1 يطلع المصدر لفوق (أولوية أعلى)، dir = +1 ينزله
@@ -208,37 +266,15 @@ object Sources {
         save(svc)
     }
 
-    // ---------------------------------------------------------- الاختيار والتبديل
-    // ترتيب المحاولة: المصدر النشط حسب التدوير، وبعده الباقي بالأولوية
-    fun order(svc: String): List<Src> {
-        val c = chain(svc)
-        val usable = c.items.filter { it.enabled && !isCooling(it.id) }
-        if (usable.isEmpty()) return emptyList()
-        val start = (c.counter / c.rotateEvery) % usable.size
-        return usable.drop(start) + usable.take(start)
-    }
-
-    // ينفّذ العملية على المصدر النشط، ولو رجعت null (فشل) يجرب التالي تلقائيًا
+    // ---------------------------------------------------------- التشغيل
+    // مفيش أساسي ومفيش احتياطي: كل مفعّل بياخد شغله في نفس الوقت، ولو وقع بيتبدّل للي بعده
     suspend fun <T : Any> run(svc: String, op: suspend (Src) -> T?): T? {
-        val c = chain(svc)
-        put(svc, c.copy(counter = c.counter + 1))
-        for (s in order(svc)) {
+        val order = retryOrder(svc)
+        if (order.isEmpty()) return null
+        for (s in order) {
             val r = try { op(s) } catch (e: Exception) { null }
-            if (r != null) {
-                cooldown.remove(s.id)
-                val first = chain(svc).items.firstOrNull { it.enabled }
-                if (first != null && first.id != s.id && isCooling(first.id)) {
-                    try {
-                        val cur = chain(svc)
-                        put(svc, cur.copy(items = listOf(s) + cur.items.filter { it.id != s.id }))
-                        save(svc)
-                        SysLog.add("وقع ${first.name} (${SERVICES.firstOrNull { it.first == svc }?.second ?: svc}) وبقى ${s.name} هو الأساسي")
-                    } catch (_: Exception) { }
-                }
-                return r
-            }
+            if (r != null) return r
             SysLog.add("تعذر ${s.name} (${SERVICES.firstOrNull { it.first == svc }?.second ?: svc}) وجرّبنا اللي بعده")
-            cooldown[s.id] = System.currentTimeMillis() + COOL_MS
         }
         return null
     }
@@ -253,10 +289,9 @@ object Sources {
         return ok
     }
 
-    // المصدر الأساسي كإعداد جاهز (بيستخدمه VidLink كمصدر أساسي)
-    fun primaryCfg(svc: String): Integ.Cfg? =
-        items(svc).firstOrNull { it.enabled && it.key.isNotBlank() }
-            ?.let { Integ.Cfg(it.key, true, it.extra) }
+    // المصدر اللي عليه الدور كإعداد جاهز (بيستخدمه VidLink)
+    fun activeCfg(svc: String): Integ.Cfg? =
+        pick(svc)?.let { Integ.Cfg(it.key, true, it.extra) }
 
     // ---------------------------------------------------------- اختبار
     suspend fun probe(svc: String, s: Src): String {

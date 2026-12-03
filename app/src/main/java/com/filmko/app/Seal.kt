@@ -44,6 +44,19 @@ object Seal {
         return "1.1." + Base64.encodeToString(iv + ct, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
     }
 
+    /**
+     * توكن الرابط للمشاركة: HMAC-SHA256 بمفتاح الختم الخام (32 بايت بعد فك base64) على معرّف وثيقة المنشور
+     * كـUTF-8، أول 16 بايت، base64url بدون حشو = 22 حرف. ثابت للمنشور الواحد ومستحيل التخمين (128 بت)،
+     * ومابيتقراش منه لا الرقم ولا المعرّف.
+     */
+    fun linkToken(id: String): String? {
+        val k = keys[1] ?: return null
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(k, "HmacSHA256"))
+        val full = mac.doFinal(id.toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(full.copyOf(16), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+    }
+
     /** يختم بايتات (مرفقات): iv12 + ct + tag، وAAD = المسار */
     fun sealBytes(aad: String, data: ByteArray): ByteArray? {
         val k = keys[1] ?: return null

@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -110,203 +113,201 @@ fun SysBar() {
 /** تبويب النظام: هيدر صغير ثابت، والنظرة الشاملة والإجراءات المتقدمة بتفتح كطبقة فوق المحتوى (السكرول مابيتحركش)، وكل تبويب فرعي سكرول واحد. التبديل بين الأساسي والبديل والنسخ والتصليح تلقائي. */
 @Composable
 fun SystemV2() {
+    // خمسة تبويبات بس، كل واحد شاشة كاملة بأدواته الحقيقية. مفيش مكان صيانة ولا لوحة إضافة/تحقق عامة،
+    // ومفيش أي حاجة من عالم القاعدة البديلة.
     var sub by remember { mutableIntStateOf(0) }
-    val names = listOf("الدخول والاستعادة", "الدومين وQR", "رفع الفيديو", "المرايا", "النسخ", "المزودين")
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
-    var msg by remember { mutableStateOf("") }
+    val names = listOf("GitHub", "Harness", "المرايا", "تيليجرام")
     val token = remember { Integ.get(Integ.VIDLINK).key }
-    var open by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("نظرة عامة وتظبيط شامل", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            OutlinedButton(onClick = { open = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 0.dp)) { Text("+", fontSize = 20.sp) }
-        }
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            names.forEachIndexed { i, n -> FilterChip(selected = sub == i, onClick = { sub = i }, label = { Text(n, maxLines = 1, softWrap = false) }) }
-        }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (sub) {
-                0 -> ElementTab("الدخول والاستعادة") { DbSwitchPanel() }
-                1 -> ElementTab("الدومين وQR", scroll = true) {
-                    var tk by remember { mutableStateOf("") }
-                    if (token.isBlank()) Field("توكن GitHub (لازم لربط الدومينات)", tk, { tk = it.trim() }, secret = true)
-                    DomainsPanel(if (tk.isNotBlank()) tk else token)
-                }
-                2 -> ElementTab("رفع الفيديو", scroll = true) { SourcesCard(Sources.VIDEO, "رفع الفيديو", showAdd = false) }
-                3 -> ElementTab("المرايا", scroll = true) { SourcesCard(Sources.BACKUP, "المرايا", showAdd = false) }
-                4 -> ElementTab("النسخ") { BackupSimple() }
-                5 -> ElementTab("المزودين", scroll = true) { ProvidersPanel() }
-                else -> ElementTab("النسخ") { BackupSimple() }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            names.forEachIndexed { i, n ->
+                FilterChip(
+                    selected = sub == i,
+                    onClick = { sub = i },
+                    modifier = Modifier.weight(1f),
+                    label = { Text(n, maxLines = 1, softWrap = false, fontSize = 12.sp) }
+                )
             }
         }
-    }
-    if (open) androidx.compose.ui.window.Dialog(onDismissRequest = { open = false }) {
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.BG).verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            BrandButton(if (busy) "شغال…" else "رفع كل حاجة وتظبيط كل حاجة", {
-                if (!busy) scope.launch {
-                    busy = true; msg = ""
-                    val out = StringBuilder()
-                    try { Storage.check(true); out.append("الفحص ✓\n") } catch (e: Exception) { out.append("الفحص ✗\n") }
-                    try { DbSwitch.autoFailover(ctx); out.append("قاعدة البيانات ✓\n") } catch (e: Exception) { out.append("قاعدة البيانات ✗\n") }
-                    try { out.append("المرايا: " + VideoMirror.startCopyJob().take(80) + "\n") } catch (e: Exception) { out.append("المرايا ✗\n") }
-                    try { out.append("النسخ الاحتياطي: " + CloudBackup.run("manual").take(80) + "\n") } catch (e: Exception) { out.append("النسخ الاحتياطي ✗\n") }
-                    SysLog.add("تشغيل رفع وتظبيط كل حاجة")
-                    msg = out.toString().trim(); busy = false
-                }
-            }, Modifier.fillMaxWidth())
-            if (msg.isNotBlank()) Text(msg, fontSize = 12.sp, color = C.Muted)
-            AltStatusCard()
-        }
-    }
-}
-
-/** كرت حالة صغير: العنوان، القيمة، وصف. */
-@Composable
-private fun StatCard(title: String, value: String, sub: String, bad: Boolean, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
-    Column(modifier.clip(RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(title, color = C.Muted, fontSize = 12.sp)
-        Text(value, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = if (bad) C.Red else C.Soft, maxLines = 1)
-        if (sub.isNotBlank()) Text(sub, fontSize = 11.sp, color = if (bad) C.Red else C.Muted)
-        if (action != null) action()
-    }
-}
-
-/** النمط الموحد لكل عنصر في النظام والطوارئ: كرت الأساسي، كرت البديل، زر «إنشاء سريع» (بيجهّز من الموجود بضغطة)، وزر «إضافة وتحقق» (الصق التوكن/الإعدادات وهو يرفع ويظبط ويتحقق لوحده). «متقدم» فيه تحقق وحذف الواقع بس. الصفحة كلها سكرول واحد. */
-@Composable
-fun ElementTab(name: String, scroll: Boolean = false, content: @Composable () -> Unit) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
-    var msg by remember { mutableStateOf("") }
-    var adv by remember { mutableStateOf(false) }
-    var addTok by remember { mutableStateOf("") }
-    var tick by remember { mutableIntStateOf(0) }
-    val chains by Sources.chains.collectAsState()
-    val vids = chains[Sources.VIDEO]?.items?.filter { it.enabled } ?: emptyList()
-    val baks = chains[Sources.BACKUP]?.items?.filter { it.enabled } ?: emptyList()
-    val builtIn = remember { try { com.google.firebase.FirebaseApp.getInstance().options.projectId.orEmpty() } catch (_: Exception) { "" } }
-    val act = remember(tick) { DbSwitch.active(ctx) }
-    val altDb = remember(tick) { DbSwitch.alts(ctx).firstOrNull { it.projectId != (act?.projectId ?: builtIn) } }
-    val st = when (name) {
-        "قاعدة البيانات", "الدخول والاستعادة" -> listOf(act?.name ?: builtIn, "شغال", altDb?.name ?: "مفيش", if (altDb != null) "جاهز" else "أضف بديل من «إضافة وتحقق»", if (altDb == null) "1" else "0")
-        "رفع الفيديو" -> listOf(vids.firstOrNull()?.name ?: "—", "شغال", vids.drop(1).firstOrNull()?.name ?: "مفيش", if (vids.size >= 2) "جاهز" else "مش جاهز", if (vids.size < 2) "1" else "0")
-        "المرايا", "النسخ" -> listOf(baks.firstOrNull()?.name ?: "—", "شغال", baks.drop(1).firstOrNull()?.name ?: "مفيش", if (baks.size >= 2) "جاهز" else "مش جاهز", if (baks.size < 2) "1" else "0")
-        else -> listOf("filmko-main.web.app", "الأساسي", "filmko-alt.web.app", "مربوط تلقائي", "0")
-    }
-    val altBad = st[4] == "1"
-
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatCard("الأساسي", st[0], st[1], false, Modifier.weight(1f))
-                StatCard("البديل", st[2], st[3], altBad, Modifier.weight(1f), action = if ((name == "قاعدة البيانات" || name == "الدخول والاستعادة") && altDb != null) {
-                    {
-                        OutlinedButton(enabled = !busy, onClick = {
-                            scope.launch {
-                                busy = true; msg = "جاري التجربة قبل التفعيل…"
-                                val r = DbSwitch.test(ctx, altDb); msg = r
-                                if (r.startsWith("✓")) { msg = r + "\nجاري التفعيل…"; DbSwitch.activate(ctx, altDb) }
-                                busy = false
-                            }
-                        }) { Text("تثبيت وتفعيل", fontSize = 12.sp) }
-                    }
-                } else null)
-            }
-            PART_DESC[name]?.let { d ->
-                Text(d, fontSize = 12.5.sp, color = C.Muted, modifier = Modifier.fillMaxWidth())
-            }
-            BrandButton(if (busy) "شغال…" else "إنشاء سريع", {
-                if (!busy) scope.launch {
-                    busy = true; msg = "بيجهّز…"
-                    msg = try {
-                        when (name) {
-                            "قاعدة البيانات", "الدخول والاستعادة" -> { DbSwitch.autoFailover(ctx); if (altDb == null) "قاعدة البيانات محتاجة مشروع Firebase جديد — استخدم «إضافة وتحقق» تحت" else "✓ البديل جاهز والتبديل تلقائي" }
-                            "الدومين وQR" -> { val tk0 = Integ.get(Integ.VIDLINK).key; if (tk0.isBlank()) "سجّل التوكن الأول بـ«إضافة وتحقق»" else { Domains.refreshAll(tk0); "✓ البديل filmko-alt.web.app اتفحص واتربط" } }
-                            "رفع الفيديو" -> "✓ " + VideoMirror.startCopyJob().take(80)
-                            else -> {
-                                val base = Sources.items(Sources.BACKUP).firstOrNull { it.key.isNotBlank() }
-                                if (base == null) "مفيش توكن متسجل — استخدم «إضافة وتحقق»"
-                                else CloudBackup.createAndLink("بديل", base.key, "filmko-backup-" + (Sources.items(Sources.BACKUP).size + 1))
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                when (sub) {
+                    // GitHub: إنشاء سريع، ربط التوكن، تحقق وإضافة، وبعدهم اللي شغال فعلًا
+                    0 -> {
+                        val gctx = LocalContext.current
+                        val nSaved = Sources.items(Sources.VIDEO).count { it.key.isNotBlank() }
+                        var tk by remember { mutableStateOf("") }
+                        var pout by remember { mutableStateOf("") }
+                        var pbusy by remember { mutableStateOf(false) }
+                        val pscope = rememberCoroutineScope()
+                        WorkStep(1, "إنشاء سريع") {
+                            GhostButton("افتح صفحة التوكن", {
+                                gctx.openUrl("https://github.com/settings/tokens/new?scopes=repo,workflow,delete_repo&description=filmko&default_expires_at=none")
+                            }, h = 36.dp)
+                        }
+                        WorkStep(2, "ربط التوكن") {
+                            Text(if (tk.isBlank()) "الصق تحت" else "جاهز", fontSize = 12.sp, color = C.Muted)
+                        }
+                        Field("توكن GitHub", tk, { tk = it.trim() }, secret = true)
+                        // التجهيز بيبدأ لوحده أول ما التوكن يتلصق كامل — مفيش زرار يتضغط
+                        LaunchedEffect(tk) {
+                            val t = tk.trim()
+                            val looksOk = (t.startsWith("ghp_") && t.length >= 40) || (t.startsWith("github_pat_") && t.length >= 60)
+                            if (looksOk && !pbusy) {
+                                kotlinx.coroutines.delay(600)
+                                if (tk.trim() == t) {
+                                    pbusy = true; pout = "بيتحقق ويجهّز…"
+                                    pout = try { JobProvision.run(t) { pout = it } } catch (e: Exception) { "✗ " + friendlyErr(e) }
+                                    if (pout.contains("✓ جاهز:")) tk = ""
+                                    pbusy = false
+                                }
                             }
                         }
-                    } catch (e: Exception) { "✗ " + friendlyErr(e) }
-                    busy = false
-                }
-            }, Modifier.fillMaxWidth())
-            Field(if ((name == "قاعدة البيانات" || name == "الدخول والاستعادة")) "إعدادات البديل (الصق google-services.json)" else "التوكن بس — الباقي بيتعمل لوحده", addTok, { addTok = it.trim() }, lines = if ((name == "قاعدة البيانات" || name == "الدخول والاستعادة")) 4 else 1, secret = name != "قاعدة البيانات")
-            BrandButton(if (busy) "شغال…" else "إضافة وتحقق", {
-                if (!busy && addTok.isNotBlank()) scope.launch {
-                    busy = true; msg = "بيتحقق ويجهّز كل حاجة لوحده…"
-                    msg = try {
-                        when (name) {
-                            "قاعدة البيانات", "الدخول والاستعادة" -> {
-                                val cfg = DbSwitch.parse(addTok, "بديل")
-                                if (cfg == null) "✗ الإعدادات مش مفهومة"
-                                else { val r = DbSwitch.test(ctx, cfg); if (r.startsWith("✓")) { DbSwitch.addAlt(ctx, cfg); tick++; "✓ اتضاف البديل واتحقق" } else "✗ $r" }
-                            }
-                            "الدومين وQR" -> {
-                                val u = Http.call("GET", "https://api.github.com/user", mapOf("Authorization" to "Bearer " + addTok, "Accept" to "application/vnd.github+json"))
-                                if (u.code == -1) "✗ مفيش اتصال كفاية"
-                                else if (u.code != 200) "✗ التوكن غلط أو منتهي"
-                                else { Integ.save(Integ.VIDLINK, Integ.Cfg(addTok, true, Integ.get(Integ.VIDLINK).extra)); Domains.refreshAll(addTok); "✓ التوكن اتحفظ والدومينات اتفحصت" }
-                            }
-                            "رفع الفيديو" -> QuickSetup.addAlt(addTok)
-                            else -> CloudBackup.createAndLink("", addTok, "")
+                        WorkStep(3, "تحقق وإضافة") {
+                            BrandButton(if (pbusy) "شغال…" else "تحقق وأضف", {
+                                if (!pbusy && tk.isNotBlank()) pscope.launch {
+                                    pbusy = true; pout = "بيتحقق…"
+                                    pout = try { JobProvision.run(tk.trim()) { pout = it } } catch (e: Exception) { "✗ " + friendlyErr(e) }
+                                    if (pout.contains("✓ جاهز:")) tk = ""
+                                    pbusy = false
+                                }
+                            }, h = 36.dp)
                         }
-                    } catch (e: Exception) { "✗ " + friendlyErr(e) }
-                    if (msg.startsWith("✓")) addTok = ""
-                    busy = false
-                }
-            }, Modifier.fillMaxWidth())
-            if (msg.isNotBlank()) Text(msg, fontSize = 12.sp, color = if (msg.startsWith("✗")) C.Red else C.Muted)
-            androidx.compose.material3.TextButton(onClick = { adv = true }) { Text("متقدم", color = C.Muted) }
-        }
-        Box(Modifier.fillMaxWidth()) { content() }
-    }
-    if (adv) androidx.compose.ui.window.Dialog(onDismissRequest = { adv = false }) {
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.BG).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("متقدم: $name", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            var delAsk by remember { mutableStateOf(false) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(enabled = !busy, onClick = {
-                    scope.launch { busy = true; msg = "بيتحقق…"; msg = try { Storage.check(true); "✓ اتفحص $name" } catch (e: Exception) { "✗ تعذر الفحص" }; busy = false }
-                }) { Text("تحقق") }
-                OutlinedButton(enabled = !busy, onClick = { delAsk = true }) { Text("حذف الواقع", color = C.Red) }
-            }
-            if (delAsk) androidx.compose.material3.AlertDialog(
-                onDismissRequest = { delAsk = false },
-                title = { Text("حذف العنصر الواقع؟") },
-                text = { Text("هيتحذف بس العنصر اللي واقع حاليًا. الشغال والبديل اللي بقى أساسي مش هيتلمسوا.") },
-                confirmButton = { TextButton(onClick = {
-                    delAsk = false
-                    scope.launch {
-                        busy = true
-                        msg = try {
-                            if ((name == "قاعدة البيانات" || name == "الدخول والاستعادة")) {
-                                val act2 = DbSwitch.active(ctx)
-                                val gone = DbSwitch.alts(ctx).filter { it.projectId != act2?.projectId }
-                                if (act2 == null || gone.isEmpty()) "مفيش قاعدة واقعة للحذف" else { gone.forEach { DbSwitch.removeAlt(ctx, it) }; tick++; "✓ اتحذفت ${gone.size}" }
-                            } else if (name == "الدومين وQR") "مفيش عنصر واقع للحذف"
-                            else {
-                                val svc = if (name == "رفع الفيديو") Sources.VIDEO else Sources.BACKUP
-                                val items = Sources.items(svc)
-                                val dead = items.filter { Sources.isCooling(it.id) }
-                                if (dead.isEmpty() || dead.size >= items.size) "مفيش عنصر واقع للحذف" else { dead.forEach { Sources.remove(svc, it.id) }; "✓ اتحذف ${dead.size}" }
-                            }
-                        } catch (e: Exception) { "✗ " + friendlyErr(e) }
-                        busy = false
+                        WorkMsg(pout)
+                        WorkStatus(if (nSaved > 0) "✓ $nSaved مستودع شغال" else "مفيش مستودع شغال لسه", nSaved > 0)
+                        WorkListTitle("الشغال دلوقتي")
+                        SourcesCard(Sources.VIDEO, "مستودعات الفيديو", showAdd = false, compact = true)
                     }
-                }) { Text("حذف", color = C.Red) } },
-                dismissButton = { TextButton(onClick = { delAsk = false }) { Text("إلغاء") } }
-            )
-            if (msg.isNotBlank()) Text(msg, fontSize = 12.sp, color = if (msg.startsWith("✗")) C.Red else C.Muted)
+                    // Harness: نفس الشكل — إنشاء سريع، ربط التوكن، تحقق وإضافة، وبعدهم اللي شغال
+                    1 -> {
+                        val hctx = LocalContext.current
+                        var htk by remember { mutableStateOf("") }
+                        var horg by remember { mutableStateOf("") }
+                        var hproj by remember { mutableStateOf("") }
+                        var hout by remember { mutableStateOf("") }
+                        var hbusy by remember { mutableStateOf(false) }
+                        val hscope = rememberCoroutineScope()
+                        var hcount by remember { mutableIntStateOf(-1) }
+                        LaunchedEffect(hout) { hcount = try { Machines.accounts().size } catch (_: Exception) { 0 } }
+                        WorkStep(1, "إنشاء سريع") {
+                            GhostButton("افتح Harness", { hctx.openUrl("https://app.harness.io/") }, h = 36.dp)
+                        }
+                        WorkStep(2, "ربط التوكن") {
+                            Text(
+                                if (hcount > 0) "عندك " + hcount + " حساب متصل. الصق توكن حساب جديد تحت وبيتضاف كسطر لوحده — الحساب والـorg والـproject بيتقروا من التوكن"
+                                else "مفيش حساب لسه. الصق توكن حسابك تحت",
+                                fontSize = 12.sp, color = if (hcount > 0) C.Green else C.Muted
+                            )
+                        }
+                        Field("توكن Harness", htk, { htk = it.trim() }, secret = true)
+                        Field("Organization ID (اختياري — بيتقرا من التوكن)", horg, { horg = it.trim() }, ltr = true)
+                        Field("Project ID (اختياري — بيتقرا من التوكن)", hproj, { hproj = it.trim() }, ltr = true)
+                        WorkStep(3, "تحقق وإضافة") {
+                            BrandButton(if (hbusy) "شغال…" else "تحقق وأضف", {
+                                if (!hbusy && htk.isNotBlank()) hscope.launch {
+                                    hbusy = true; hout = "بيتحقق ويضيف…"
+                                    hout = try {
+                                        val nid = Machines.nextId()
+                                        val a = Machines.setToken(nid, htk.trim())
+                                        if (!a.startsWith("✓")) a else {
+                                            // التوكن لوحده كفاية: الحساب والـorg والـproject بيتقروا من Harness
+                                            val b = Machines.autoSetup(nid)
+                                            if (b.startsWith("✓") && (horg.isNotBlank() || hproj.isNotBlank())) {
+                                                val c = Machines.setAccount(nid, nid, horg.trim(), hproj.trim())
+                                                if (!c.startsWith("✓")) b else b + "\n✓ اتحفظت القيم اللي كتبتها"
+                                            } else b
+                                        }
+                                    } catch (e: Exception) { "✗ " + friendlyErr(e) }
+                                    if (hout.startsWith("✓")) { htk = ""; horg = ""; hproj = "" }
+                                    hbusy = false
+                                }
+                            }, h = 36.dp)
+                        }
+                        WorkMsg(hout)
+                        WorkListTitle("الشغال دلوقتي")
+                        HarnessAccounts()
+                    }
+                    // المرايا: مرايات GitHub الجديدة والقديمة
+                    2 -> {
+                        // قائمة واحدة بس: كل مرآة بتظهر مرة واحدة. مفيش بلوك نسخ احتياطي هنا خالص
+                        val mctx = LocalContext.current
+                        var mtk by remember { mutableStateOf("") }
+                        var mout by remember { mutableStateOf("") }
+                        var mbusy by remember { mutableStateOf(false) }
+                        val mscope = rememberCoroutineScope()
+                        val nM = Sources.items(Sources.VIDEO).count { it.key.isNotBlank() }
+                        WorkStep(1, "إنشاء سريع") {
+                            GhostButton("مستودع جديد", {
+                                mctx.openUrl("https://github.com/new?name=filmko-mirror&visibility=public")
+                            }, h = 36.dp)
+                        }
+                        WorkStep(2, "ربط التوكن") {
+                            Text(if (mtk.isBlank()) "الصق تحت" else "جاهز", fontSize = 12.sp, color = C.Muted)
+                        }
+                        Field("توكن GitHub للمرآة", mtk, { mtk = it.trim() }, secret = true)
+                        WorkStep(3, "تحقق وإضافة") {
+                            BrandButton(if (mbusy) "شغال…" else "تحقق وأضف", {
+                                if (!mbusy && mtk.isNotBlank()) mscope.launch {
+                                    mbusy = true; mout = "بيتحقق ويضيف…"
+                                    mout = try { QuickSetup.addAlt(mtk.trim()) } catch (e: Exception) { "✗ " + friendlyErr(e) }
+                                    if (mout.startsWith("✓")) mtk = ""
+                                    mbusy = false
+                                }
+                            }, h = 36.dp)
+                        }
+                        WorkMsg(mout)
+                        WorkStatus(if (nM > 0) "✓ $nM مرآة شغالة" else "مفيش مرآة شغالة لسه", nM > 0)
+                        WorkListTitle("الشغال دلوقتي")
+                        SourcesCard(Sources.VIDEO, "المرايا", showAdd = false, compact = true)
+                    }
+                    // التحميلات: مزودين التحميل بس — مفيش GitHub ولا تيليجرام هنا (دول في تبويبهم)
+                    // تيليجرام: بوت + قناة، بنفس شكل باقي الأقسام
+                    3 -> TelegramPanel()
+                    4 -> ProvidersPanel()
+                    // الباقي (مش بيوصل له حد): شاشة تيليجرام القديمة، سايبة الكود بس مش معروضة
+                    else -> {
+                        val scope4 = rememberCoroutineScope()
+                        var imp by remember { mutableStateOf("") }
+                        val legacy = ExtRows.rows.collectAsState().value.filter { it.provider == "telegram" }
+                        val poolTg = PoolRows.rows.collectAsState().value.filter { it.kind == PoolRows.TG }
+                        LaunchedEffect(Unit) { try { ExtRows.load() } catch (_: Exception) {} }
+                        if (poolTg.isEmpty() && legacy.isNotEmpty()) {
+                            Column(
+                                Modifier.fillMaxWidth().background(C.Card2, RoundedCornerShape(14.dp)).padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("لقينا وجهة تيليجرام محفوظة في المخزن القديم — انقلها لصف رسمي عشان تظهر بأدواتها الحقيقية:", fontSize = 12.sp, color = C.Soft)
+                                for (e in legacy) Text("• " + e.name + " — " + e.masked() + (if (e.base.isNotBlank()) "  •  " + e.base else ""), fontSize = 11.sp, color = C.Muted)
+                                GhostButton("انقل الوجهة لصفوف تيليجرام", {
+                                    if (imp.isBlank()) scope4.launch {
+                                        imp = "…"
+                                        val first = legacy.first()
+                                        val a = PoolRows.add(PoolRows.TG, first.name)
+                                        val row = PoolRows.rows.value.lastOrNull { it.kind == PoolRows.TG }
+                                        imp = if (!a.startsWith("✓") || row == null) a else {
+                                            val t = PoolRows.setToken(row.id, first.cred)
+                                            val c = if (first.base.isNotBlank()) PoolRows.setField(row.id, "CHAT", first.base) else "✓"
+                                            if (t.startsWith("✓") && c.startsWith("✓")) "✓ اتنقلت — اضغط تحقق" else t + "  " + c
+                                        }
+                                    }
+                                }, h = 40.dp)
+                                if (imp.isNotBlank() && imp != "…") Text(imp, fontSize = 12.sp, color = if (imp.startsWith("✓")) C.Green else C.Red)
+                            }
+                        }
+                        TelegramPanel()
+                    }
+                }
+            }
         }
     }
 }
 
-/** النسخ الاحتياطي ببساطة: حالة + نسخ الآن + استعادة. الباقي (حفظ الأسرار والمستودعات) بيتعمل على السيرفر. شاشة واحدة بسكرول واحد. */
 @Composable
 fun BackupSimple() {
     val scope = rememberCoroutineScope()
@@ -424,7 +425,7 @@ fun AvatarB64(b64: String, size: Int = 40) {
 
 /** ملفي: اسم وصورة اختياريين بدل "ضيف"، بيظهروا للإدارة في الأجهزة. وفي آخره مساحة مخفية للدخول. */
 @Composable
-fun ProfileDialog(onDismiss: () -> Unit, onAdmin: () -> Unit, onRescue: () -> Unit, hidden: Boolean = true) {
+fun ProfileDialog(onDismiss: () -> Unit, onAdmin: () -> Unit, hidden: Boolean = true) {
     val ctx = LocalContext.current
     val sp = remember { ctx.getSharedPreferences("profile", android.content.Context.MODE_PRIVATE) }
     var name by remember { mutableStateOf(sp.getString("name", "").orEmpty()) }
@@ -432,10 +433,10 @@ fun ProfileDialog(onDismiss: () -> Unit, onAdmin: () -> Unit, onRescue: () -> Un
     var taps by remember { mutableIntStateOf(0) }
     var last by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     LaunchedEffect(taps, last) {
-        if (taps == 5 || taps == 6) {
+        if (taps == 5) {
             val n = taps
             kotlinx.coroutines.delay(900)
-            if (taps == n) { taps = 0; if (n == 5) { onDismiss(); onAdmin() } else { onDismiss(); onRescue() } }
+            if (taps == n) { taps = 0; onDismiss(); onAdmin() }
         }
     }
     val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { u ->
@@ -474,7 +475,7 @@ fun AltStatusCard() {
     val chains by Sources.chains.collectAsState()
     var up by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     LaunchedEffect(Unit) {
-        val hosts = listOf("filmko-main.web.app", "filmko-alt.web.app")
+        val hosts = listOf("filmko-main.web.app")
         val m = HashMap<String, Boolean>()
         for (h in hosts) m[h] = try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val r = okhttp3.Request.Builder().url("https://$h/").header("User-Agent", Net.UA).get().build()
@@ -507,7 +508,7 @@ fun AltStatusCard() {
     val rows = listOf(
         "قاعدة البيانات" to if (dbAlts >= 1) "الأساسي شغال، البديل محفوظ وجاهز للتبديل التلقائي" else "الأساسي شغال، مفيش بديل محفوظ",
         "الفحص والنسخ التلقائي (Worker)" to worker,
-        "رابط الـ QR والدومين" to st(up["filmko-main.web.app"], up["filmko-alt.web.app"]),
+        "رابط الـ QR والدومين" to st(up["filmko-main.web.app"], up["filmko-main.web.app"]),
         "مستودع الفيديو" to if (vid >= 2) "الأساسي شغال، البديل جاهز" else "الأساسي شغال، البديل بيتجهّز تلقائي",
         "المرايا" to if (bak >= 2) "الأساسي شغال، البديل جاهز" else "الأساسي شغال، البديل بيتجهّز تلقائي",
         "حساب GitHub والنسخ" to if (bak >= 2) "الأساسي شغال، البديل جاهز" else "الأساسي شغال، البديل بيتجهّز تلقائي"
@@ -536,14 +537,6 @@ fun friendlyErr(e: Throwable): String {
 // ======================= المزودين =======================
 
 // وصف بلغة واضحة لكل جزء: بيعمل إيه، بيستخدم أنهي حسابات، بيعتمد على إيه، وحالته دلوقتي
-val PART_DESC = mapOf(
-    "الدخول والاستعادة" to "ده باب الدخول لو حصلت مشكلة. فيه كلمة سر الطوارئ اللي بتفتح اللوحة من غير قاعدة بيانات، والدخول من غير Firebase، وكلمة سر النسخ الاحتياطي، والتبديل بين قاعدة البيانات الأساسية والبديلة. مابيستخدمش أي حساب بره غير Firebase نفسه، ومابيعتمدش على أي مزود تخزين. حالته: شغال طول ما التطبيق مفتوح، ومحتاج كلمة سر محفوظة على الجهاز.",
-    "الدومين وQR" to "بيخلّي موقعك يفتح على الدومين اللي انت عايزه، وبيولّد كود QR لكل فيلم يتفتح بيه على طول. بيستخدم حساب GitHub بتاعك (توكن بصلاحية repo) لأنه بيعدّل ملفات الموقع. بيعتمد على الدومين الأساسي والبديل. حالته: شغال لو التوكن متسجل والفحص نجح.",
-    "رفع الفيديو" to "بيمسك الفيلم من اللينك ويحوّله للجودات ويقسمه ويرفعه على التخزين، وبيسجّل اللينكات في قاعدة البيانات عشان التطبيق يشغّلها. بيستخدم حساب GitHub للتشغيل، وحسابات GitLab وHugging Face وPixeldrain للتخزين، وبوت تليجرام لو التخزين عليه. بيعتمد على لينك المصدر يكون شغال. حالته: شغال لو التوكنات متسجلة والمهمة ماشية.",
-    "المرايا" to "نسخة تانية من كل فيلم على أكتر من مكان، عشان لو مكان وقع المشاهدة ماتقفش. بيستخدم نفس حسابات التخزين اللي فوق. بيعتمد على الفيلم يكون اترفع الأول. حالته: كل مكان بيتفحص لوحده، والمكان اللي بيفشل بيتشال من الدور وباقي الأماكن بتكمل.",
-    "النسخ" to "نسخة مشفرة من قاعدة البيانات والملفات، بتتحفظ بره السيرفر عشان تقدر ترجعها لو حصل عطل. بيستخدم حساب GitHub (مستودع خاص) وكلمة سر تشفير انت اللي بتحطها. بيعتمد على كلمة السر دي: من غيرها النسخ مش بتتفتح. حالته: آخر نسخة ناجحة مكتوبة فوق.",
-    "المزودين" to "قائمة الأماكن اللي بنحفظ عليها الملفات. كل مزود بيستخدم مفتاحه هو. المزود اللي فحصه بيفشل بيبان واقع وبيتشال من الدور، وباقي المزودين بيكملوا، ومفتاحه مابيتشالش غير لما انت تضغط حذف."
-)
 
 data class ProvMeta(val key: String, val label: String, val role: String)
 
@@ -603,9 +596,20 @@ fun ProvidersPanel() {
     }
     val repAt = remember(tick) { GhStore.doc("hub/storage_report").getLong("at") ?: 0L }
 
+    // بنعرض بس المزودين اللي ليهم استخدام حقيقي أو متأكدين إنهم شغالين.
+    // أي مزود مفيهوش نسخ ومش متأكد إنه شغال بيتشال من الشاشة خالص، مش يفضل رمادي.
+    val visible = PROVS.filter { pm ->
+        val enabled = (st[pm.key] as? Boolean) != false
+        val cnt = counts[pm.key] ?: 0
+        val ok = try {
+            rep?.optJSONObject("providers")?.optJSONObject(pm.key)?.optBoolean("ok", false) ?: false
+        } catch (_: Throwable) { false }
+        cnt > 0 || (enabled && ok)
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (repAt > 0) Text("آخر فحص شامل: " + android.text.format.DateFormat.format("yyyy-MM-dd HH:mm", repAt * 1000), fontSize = 11.sp, color = C.Muted)
-        PROVS.forEach { pm ->
+        if (visible.isEmpty()) Text("مفيش مزود تحميل مستخدم لسه", fontSize = 12.sp, color = C.Muted)
+        visible.forEach { pm ->
             val enabled = (st[pm.key] as? Boolean) != false
             val cnt = counts[pm.key] ?: 0
             val bytes = try { rep?.optJSONObject("providers")?.optJSONObject(pm.key)?.optLong("bytes", 0) ?: 0 } catch (_: Throwable) { 0L }
@@ -665,4 +669,242 @@ fun ProvidersPanel() {
             }
         }
     }
+}
+
+/** تيليجرام: البوت والشات الحقيقيين من secrets/jobsecrets — نفس اللي الـ workflow بيقراه. */
+@Composable
+fun TelegramPanel() {
+    val scope = rememberCoroutineScope()
+    var tok by remember { mutableStateOf("") }
+    var chat by remember { mutableStateOf("") }
+    var bot by remember { mutableStateOf("") }
+    var msg by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var loaded by remember { mutableStateOf(false) }
+    var parked by remember { mutableStateOf("") }
+    var delAsk by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        try {
+            // نفس القارئ اللي الـ workflow والتجهيز بيستخدموه: بيفك ختم _c ويقرا TG_BOT_TOKEN و TG_CHAT_ID
+            val js = JobSecrets.load()
+            tok = (js["TG_BOT_TOKEN"] ?: "").trim()
+            chat = (js["TG_CHAT_ID"] ?: "").trim()
+            try {
+                val d = Repo.db.collection("secrets").document("jobsecrets").get().await()
+                val raw = Seal.open("secrets/jobsecrets", d.data ?: emptyMap())
+                parked = (raw["TG_BOT_TOKEN_OFF"] as? String).orEmpty().trim()
+            } catch (_: Exception) { }
+            if (tok.isBlank() && chat.isBlank()) msg = "✗ مفيش توكن أو شات في secrets/jobsecrets — اتأكد إن المستند فيه TG_BOT_TOKEN و TG_CHAT_ID"
+        } catch (e: Exception) { msg = "✗ " + friendlyErr(e) }
+        loaded = true
+        if (tok.isNotBlank()) {
+            val me = Http.call("GET", "https://api.telegram.org/bot$tok/getMe")
+            bot = try { JSONObject(me.body).optJSONObject("result")?.optString("username").orEmpty() } catch (_: Exception) { "" }
+        }
+    }
+    val tctx = LocalContext.current
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        WorkStep(1, "إنشاء سريع") {
+            GhostButton("افتح BotFather", { tctx.openUrl("https://t.me/BotFather") }, h = 36.dp)
+        }
+        WorkStep(2, "ربط التوكن") {
+            Text(if (tok.isBlank()) "مفيش توكن محفوظ" else "متصل", fontSize = 12.sp, color = if (tok.isBlank()) C.Red else C.Green)
+        }
+        if (!loaded) Text("بيقرا من القاعدة…", fontSize = 12.sp, color = C.Muted)
+        if (loaded) {
+            Text(if (bot.isNotBlank()) "✓ البوت @$bot شغال" else if (tok.isNotBlank()) "البوت متسجل بس مردش على getMe" else "مفيش توكن بوت محفوظ", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = if (bot.isNotBlank()) C.Green else C.Red)
+            Text("الشات: " + (chat.ifBlank { "غير محدد" }), fontSize = 12.sp, color = C.Soft)
+            WorkStep(3, "تحقق وإضافة") {
+                BrandButton(if (busy) "شغال…" else "تحقق وأضف", {
+                    if (!busy && tok.isNotBlank() && chat.isNotBlank()) {
+                        busy = true; msg = "بيتحقق…"
+                        scope.launch {
+                            val base = "https://api.telegram.org/bot" + tok
+                            val send = Http.call("POST", base + "/sendMessage", emptyMap(),
+                                JSONObject().put("chat_id", chat).put("text", "Filmko: رسالة تحقق، هتتشال حالًا").toString())
+                            msg = if (send.code != 200) "✗ ماقدرتش أبعت في " + chat + " (" + send.code + ")"
+                            else {
+                                val mid = try { JSONObject(send.body).optJSONObject("result")?.optLong("message_id") ?: 0L } catch (_: Exception) { 0L }
+                                val del = if (mid > 0) Http.call("POST", base + "/deleteMessage", emptyMap(), JSONObject().put("chat_id", chat).put("message_id", mid).toString()) else null
+                                if (del?.code == 200) "✓ البوت شغال في القناة ومسحنا رسالة التحقق" else "⚠ بعتنا في القناة بس المسح فشل"
+                            }
+                            busy = false
+                        }
+                    }
+                }, h = 36.dp)
+            }
+            // مفيش زرار اختبار زيادة: الخطوة 3 هي الاختبار
+            var nTok by remember(tok) { mutableStateOf("") }
+            var nChat by remember(chat) { mutableStateOf(chat) }
+            Field("توكن بوت جديد (سيبه فاضي لو مش عايز تغيّره)", nTok, { nTok = it.trim() }, secret = true)
+            GhostButton(if (busy) "بيدوّر…" else "اكتشف الشات من التوكن", {
+                if (!busy && tok.isNotBlank()) {
+                    busy = true; msg = "بيدوّر على القناة اللي البوت فيها…"
+                    scope.launch {
+                        msg = try {
+                            val r = Http.call("GET", "https://api.telegram.org/bot$tok/getUpdates?limit=100")
+                            val arr = try { JSONObject(r.body).optJSONArray("result") } catch (_: Exception) { null }
+                            var found = ""
+                            var i = 0
+                            while (arr != null && i < arr.length() && found.isBlank()) {
+                                val o = arr.optJSONObject(i)
+                                val c = o?.optJSONObject("channel_post")?.optJSONObject("chat")
+                                    ?: o?.optJSONObject("message")?.optJSONObject("chat")
+                                val t = c?.optString("type").orEmpty()
+                                if (t == "channel" || t == "supergroup" || t == "group") found = c?.optLong("id")?.toString().orEmpty()
+                                i++
+                            }
+                            if (found.isNotBlank()) { nChat = found; "✓ لقيت القناة: " + found + " — اضغط حفظ" }
+                            else "✗ مفيش قناة ظاهرة للبوت. ضيف البوت أدمن في القناة وابعت رسالة فيها، وبعدين جرّب تاني"
+                        } catch (e: Exception) { "✗ " + friendlyErr(e) }
+                        busy = false
+                    }
+                }
+            }, h = 36.dp, enabled = !busy && tok.isNotBlank())
+            Field("chat id", nChat, { nChat = it.trim() }, ltr = true)
+            BrandButton(if (busy) "بيحفظ…" else "حفظ في القاعدة", {
+                if (!busy) {
+                    busy = true; msg = "بيحفظ…"
+                    scope.launch {
+                        msg = try {
+                            val m = mutableMapOf<String, Any?>("TG_CHAT_ID" to nChat.trim())
+                            if (nTok.isNotBlank()) m["TG_BOT_TOKEN"] = nTok.trim()
+                            Repo.db.collection("secrets").document("jobsecrets")
+                                .set(m, com.google.firebase.firestore.SetOptions.merge()).await()
+                            if (nTok.isNotBlank()) tok = nTok.trim()
+                            chat = nChat.trim(); nTok = ""
+                            "✓ اتحفظ في secrets/jobsecrets — الـ workflow هيقراه في التشغيل الجاي\n" + TgSync.restore(tok, chat)
+                        } catch (e: Exception) { "✗ الحفظ فشل: " + friendlyErr(e) }
+                        busy = false
+                    }
+                }
+            }, Modifier.fillMaxWidth())
+
+            // سطر القناة: إيه الشغال فعلًا، وإيقاف/تشغيل/حذف
+            WorkListTitle("الشغال دلوقتي")
+            val state = when {
+                tok.isNotBlank() -> "شغال — البوت بيبعت في القناة"
+                parked.isNotBlank() -> "متوقف — التوكن محفوظ ومش بيبعت"
+                else -> "مش مربوط"
+            }
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card)
+                    .border(1.dp, C.Border, RoundedCornerShape(14.dp)).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("تيليجرام", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    androidx.compose.material3.Switch(
+                        checked = tok.isNotBlank(),
+                        enabled = !busy && (tok.isNotBlank() || parked.isNotBlank()),
+                        onCheckedChange = { v ->
+                            if (!busy) {
+                                busy = true
+                                scope.launch {
+                                    msg = try {
+                                        val m = mutableMapOf<String, Any?>()
+                                        if (!v) {
+                                            if (tok.isNotBlank()) {
+                                                m["TG_BOT_TOKEN_OFF"] = tok
+                                                m["TG_BOT_TOKEN"] = com.google.firebase.firestore.FieldValue.delete()
+                                            }
+                                            m["TG_ON"] = "0"
+                                            Repo.db.collection("secrets").document("jobsecrets").set(m, com.google.firebase.firestore.SetOptions.merge()).await()
+                                            parked = tok.ifBlank { parked }; tok = ""
+                                            "✓ القناة اتوقفت — مش هتبعت لحد ما تشغّلها\n" + TgSync.clear()
+                                        } else {
+                                            if (parked.isBlank()) "✗ مفيش توكن محفوظ تشغّله"
+                                            else {
+                                                m["TG_BOT_TOKEN"] = parked
+                                                m["TG_BOT_TOKEN_OFF"] = com.google.firebase.firestore.FieldValue.delete()
+                                                m["TG_ON"] = "1"
+                                                Repo.db.collection("secrets").document("jobsecrets").set(m, com.google.firebase.firestore.SetOptions.merge()).await()
+                                                tok = parked; parked = ""
+                                                "✓ القناة اشتغلت تاني\n" + TgSync.restore(tok, chat)
+                                            }
+                                        }
+                                    } catch (e: Exception) { "✗ " + friendlyErr(e) }
+                                    busy = false
+                                }
+                            }
+                        }
+                    )
+                }
+                Text(state, fontSize = 12.sp, color = if (tok.isNotBlank()) C.Green else if (parked.isNotBlank()) C.Muted else C.Red)
+                Text("الشات: " + (chat.ifBlank { "غير محدد" }), fontSize = 12.sp, color = C.Soft)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GhostButton(if (delAsk) "تأكيد الحذف" else "حذف", {
+                        if (!delAsk) delAsk = true else if (!busy) {
+                            busy = true
+                            scope.launch {
+                                msg = try {
+                                    val m = mutableMapOf<String, Any?>(
+                                        "TG_BOT_TOKEN" to com.google.firebase.firestore.FieldValue.delete(),
+                                        "TG_BOT_TOKEN_OFF" to com.google.firebase.firestore.FieldValue.delete(),
+                                        "TG_CHAT_ID" to com.google.firebase.firestore.FieldValue.delete(),
+                                        "TG_ON" to com.google.firebase.firestore.FieldValue.delete()
+                                    )
+                                    Repo.db.collection("secrets").document("jobsecrets").set(m, com.google.firebase.firestore.SetOptions.merge()).await()
+                                    tok = ""; parked = ""; chat = ""; bot = ""; delAsk = false
+                                    "✓ القناة اتشالت من secrets/jobsecrets — مفيش توكن ولا شات\n" + TgSync.clear()
+                                } catch (e: Exception) { "✗ الحذف فشل: " + friendlyErr(e) }
+                                busy = false
+                            }
+                        }
+                    }, h = 36.dp, enabled = !busy)
+                }
+            }
+        }
+        if (msg.isNotBlank()) Text(msg, fontSize = 12.sp, color = if (msg.startsWith("✓")) C.Green else if (msg.startsWith("✗")) C.Red else C.Muted)
+    }
+}
+
+/** حسابات Harness كقائمة: كل حساب كارت بعنوانه وسويتشه وسطر حالته وأزراره */
+@Composable
+fun HarnessAccounts() {
+    val scope = rememberCoroutineScope()
+    var accs by remember { mutableStateOf<List<Machines.Row>>(emptyList()) }
+    var tick by remember { mutableIntStateOf(0) }
+    var msg by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(tick) { accs = try { Machines.accounts() } catch (_: Exception) { emptyList() } }
+    if (accs.isEmpty()) {
+        Text("مفيش حساب Harness مسجل لسه", fontSize = 12.sp, color = C.Muted)
+    }
+    accs.forEachIndexed { i, r ->
+        var delAsk by remember(tick, r.id) { mutableStateOf(false) }
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card)
+                .border(1.dp, C.Border, RoundedCornerShape(14.dp)).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Harness " + (i + 1), Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                androidx.compose.material3.Switch(
+                    checked = r.on && r.hasToken,
+                    enabled = r.hasToken && !busy,
+                    onCheckedChange = { v -> scope.launch { busy = true; msg = Machines.setOn(r.id, v); tick++; busy = false } }
+                )
+            }
+            Text(
+                when {
+                    !r.hasToken -> "ناقص توكن"
+                    r.on -> "شغال — بياخد شغل"
+                    else -> "متوقف — احتياطي"
+                },
+                fontSize = 12.sp, color = if (!r.hasToken) C.Red else if (r.on) C.Green else C.Muted
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GhostButton("تحقق", {
+                    if (!busy) scope.launch { busy = true; msg = Machines.verify(r.id); busy = false }
+                }, h = 36.dp, enabled = !busy && r.hasToken)
+                GhostButton(if (delAsk) "تأكيد الحذف" else "حذف", {
+                    if (!delAsk) delAsk = true else scope.launch {
+                        busy = true; msg = Machines.remove(r.id); delAsk = false; tick++; busy = false
+                    }
+                }, h = 36.dp, enabled = !busy)
+            }
+        }
+    }
+    WorkMsg(msg)
 }

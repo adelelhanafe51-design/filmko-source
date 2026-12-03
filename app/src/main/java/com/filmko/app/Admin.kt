@@ -80,8 +80,6 @@ fun AdminLoginDialog(onDismiss: () -> Unit, onDone: () -> Unit) {
     var err by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var stage by remember { mutableIntStateOf(0) }
-    var emergency by remember { mutableStateOf(false) }
-    if (emergency) EmergencyDialog { emergency = false }
 
     AlertDialog(
         onDismissRequest = { if (stage == 0 && !busy) onDismiss() },
@@ -161,6 +159,7 @@ fun AdminScreen(nav: Nav) {
     LaunchedEffect(isAdmin) {
         if (isAdmin) {
             try { Integ.loadAll() } catch (_: Exception) {}
+            @Suppress("OPT_IN_USAGE") kotlinx.coroutines.GlobalScope.launch { try { JobAuto.start() } catch (_: Exception) {} }
             while (true) { Storage.check(); kotlinx.coroutines.delay(3 * 3600_000L) }
         }
     }
@@ -169,7 +168,7 @@ fun AdminScreen(nav: Nav) {
         "المحتوى" to listOf("المحتوى", "QR"),
         "المهام" to listOf("المهام"),
         "السجل" to listOf("السجل"),
-        "التشغيل والصيانة" to listOf("التشغيل والصيانة"),
+        "نظامي" to listOf("نظامي"),
         "الإعلانات" to listOf("زر ادعمنا"),
         "البلاغات" to listOf("البلاغات", "الدعم", "الأجهزة")
     )

@@ -60,6 +60,11 @@ object DbSwitch {
     data class Cfg(val name: String, val apiKey: String, val appId: String, val projectId: String)
 
     private const val CUSTOM = "filmko-custom"
+
+    /** مشاريع Firebase اتحذفت خلاص: ممنوع أي إعداد أو تحويل ليها، وأي أثر ليها على الجهاز بيتشال */
+    val DEAD = setOf("filmko-alt")
+
+    private fun dead(projectId: String) = DEAD.contains(projectId.trim().lowercase())
     private fun sp(c: Context) = c.getSharedPreferences("dbsw", Context.MODE_PRIVATE)
     @Volatile private var ctx: Context? = null
 
@@ -77,6 +82,36 @@ object DbSwitch {
     /** يجهّز تطبيق Firebase المستخدم. لازم يتنادى قبل أي استخدام للقاعدة (من Repo.init). */
     fun app(c: Context): FirebaseApp {
         ctx = c.applicationContext
+        // قاعدة واحدة بس: لو الجهاز لسه متسجل على قاعدة تانية من أيام البديل، بنرجّعه للمدمجة
+        // مرة واحدة عند بداية التشغيل، من غير ما نسأل. مفيش تحويل تلقائي لأي قاعدة تانية بعد كده.
+        try {
+            // أثر مشروع محذوف على الجهاز: يتشال قبل أي حاجة
+            val savedRaw = active(c)
+            if (savedRaw != null && dead(savedRaw.projectId)) {
+                sp(c).edit().remove("active").remove("alts").remove("fo_notice").apply()
+                SysLog.add("اتشال إعداد قاعدة محذوفة (" + savedRaw.projectId + ") من الجهاز")
+            }
+            // قائمة البدائل المحفوظة: نشيل منها أي مشروع محذوف
+            try {
+                val raw = sp(c).getString("alts", "")
+                if (!raw.isNullOrBlank() && raw.contains("filmko-alt")) {
+                    val arr = JSONArray(raw)
+                    val keep = ArrayList<JSONObject>()
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        if (!dead(o.optString("projectId"))) keep.add(o)
+                    }
+                    sp(c).edit().putString("alts", JSONArray(keep).toString()).apply()
+                    SysLog.add("اتشال مشروع قاعدة محذوف من قائمة البدائل المحفوظة")
+                }
+            } catch (_: Throwable) { }
+            val builtIn = FirebaseApp.getInstance().options.projectId.orEmpty()
+            val saved = active(c)
+            if (saved != null && builtIn.isNotBlank() && saved.projectId != builtIn) {
+                sp(c).edit().remove("active").remove("alts").remove("fo_notice").apply()
+                SysLog.add("اترجعت قاعدة البيانات الأساسية $builtIn — مفيش قاعدة بديلة")
+            }
+        } catch (_: Throwable) {}
         val cfg = active(c) ?: return FirebaseApp.getInstance()
         return try { FirebaseApp.getInstance(CUSTOM) } catch (_: IllegalStateException) {
             try {
@@ -90,21 +125,18 @@ object DbSwitch {
 
     private fun opts(c: Cfg) = FirebaseOptions.Builder().setApiKey(c.apiKey).setApplicationId(c.appId).setProjectId(c.projectId).build()
 
-    // البديل المدمج (filmko-alt): بيظهر لو الأدمن عمره ما حفظ/حذف بدائل
-    private val BUILTIN_ALT = Cfg("filmko-alt", "AIzaSyBy7otFBjnLrEY0GTDBC1V2RW0GX7HdxhQ", "1:919715041787:android:74c13b64934e36d89b3b5e", "filmko-alt")
-
-    fun alts(c: Context): List<Cfg> = try {
-        val raw = sp(c).getString("alts", null)
-        if (raw == null) listOf(BUILTIN_ALT) else {
-        val a = JSONArray(raw)
-        (0 until a.length()).mapNotNull { fromJson(a.getJSONObject(it)) } }
-    } catch (_: Exception) { emptyList() }
+    /**
+     * القاعدة البديلة اتشالت خلاص: مفيش قاعدة تانية، ومفيش كتابة مزدوجة ولا تحويل تلقائي.
+     * بترجع فاضية دايمًا عشان كل الكود اللي بيلف على البدائل يبقى ميت من غير ما نلمسه،
+     * ومستحيل حد يكتب على قاعدة مش موجودة وياخد رسالة فشل لحفظ نجح فعلًا على الأساسي.
+     */
+    fun alts(c: Context): List<Cfg> = emptyList()
 
     private fun saveAlts(c: Context, l: List<Cfg>) {
         sp(c).edit().putString("alts", JSONArray(l.map { toJson(it) }).toString()).apply()
     }
 
-    fun addAlt(c: Context, cfg: Cfg) { saveAlts(c, alts(c).filter { it.projectId != cfg.projectId } + cfg) }
+    fun addAlt(c: Context, cfg: Cfg) { if (dead(cfg.projectId)) return; saveAlts(c, alts(c).filter { it.projectId != cfg.projectId } + cfg) }
     fun removeAlt(c: Context, cfg: Cfg) { saveAlts(c, alts(c).filter { it.projectId != cfg.projectId }) }
 
     /** يقرأ نص google-services.json كامل (أو JSON فيه apiKey/appId/projectId) */
@@ -126,6 +158,7 @@ object DbSwitch {
 
     /** تجربة قاعدة قبل التفعيل: دخول مجهول + قراءة config/app. يرجّع رسالة النتيجة */
     suspend fun test(c: Context, cfg: Cfg): String = withContext(Dispatchers.IO) {
+        if (dead(cfg.projectId)) return@withContext "✗ القاعدة " + cfg.projectId + " اتحذفت — مفيش اختبار ولا تحويل ليها"
         val nm = "test" + System.currentTimeMillis()
         var app: FirebaseApp? = null
         try {
@@ -149,32 +182,24 @@ object DbSwitch {
         }
     }
 
-    /** تحويل تلقائي: لو القاعدة الحالية مش بترد (والنت شغال) يجرّب البدائل المضافة ويفعّل أول واحدة سليمة. مرة كل 30 دقيقة كحد أقصى. */
+    /**
+     * مفيش تحويل تلقائي ولا قاعدة بديلة: القاعدة واحدة (المدمجة filmko-main).
+     * الدالة موجودة عشان أي نداء قديم يفضل يشتغل من غير ما يعمل أي حاجة.
+     */
     suspend fun autoFailover(c: Context) = withContext(Dispatchers.IO) {
         try {
-            if (alts(c).isEmpty()) return@withContext
-            val now = System.currentTimeMillis()
-            if (now - sp(c).getLong("fo_last", 0L) < 30 * 60_000L) return@withContext
-            sp(c).edit().putLong("fo_last", now).apply()
-            val net = try {
-                (java.net.URL("https://www.google.com/generate_204").openConnection() as java.net.HttpURLConnection)
-                    .apply { connectTimeout = 5000; readTimeout = 5000 }.responseCode in 200..399
-            } catch (_: Exception) { false }
-            if (!net) return@withContext   // مفيش نت: مش عطل في القاعدة
-            val o = Repo.db.app.options
-            val cur = Cfg("current", o.apiKey.orEmpty(), o.applicationId, o.projectId.orEmpty())
-            val r = test(c, cur)
-            val dead = r.startsWith("✗") && (r.contains("مفيش رد") || r.contains("UNAVAILABLE", true) || r.contains("RESOURCE_EXHAUSTED", true) || r.contains("quota", true))
-            if (!dead) return@withContext
-            for (a in alts(c)) {
-                if (a.projectId == cur.projectId) continue
-                if (test(c, a).startsWith("✓")) { sp(c).edit().putString("fo_notice", cur.projectId).apply(); SysLog.add("وقعت قاعدة البيانات ${cur.projectId} وبقت ${a.projectId} هي الأساسي"); activate(c, a); return@withContext }
+            val builtIn = FirebaseApp.getInstance().options.projectId.orEmpty()
+            val saved = active(c)
+            if (saved != null && builtIn.isNotBlank() && saved.projectId != builtIn) {
+                sp(c).edit().remove("active").remove("alts").remove("fo_notice").apply()
+                SysLog.add("اترجعت قاعدة البيانات الأساسية $builtIn — مفيش قاعدة بديلة")
             }
         } catch (_: Throwable) { }
     }
 
     /** يفعّل القاعدة ويعيد تشغيل التطبيق (مفيش حذف ولا تثبيت) */
     fun activate(c: Context, cfg: Cfg) {
+        if (dead(cfg.projectId)) return
         sp(c).edit().putString("active", toJson(cfg).toString()).putLong("switchedAt", System.currentTimeMillis()).apply()
         restart(c)
     }
@@ -313,183 +338,49 @@ object DbSwitch {
 @Composable
 fun DbSwitchPanel() {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     var tick by remember { mutableIntStateOf(0) }
     val act = remember(tick) { DbSwitch.active(ctx) }
-    val alts = remember(tick) { DbSwitch.alts(ctx) }
-    var name by remember { mutableStateOf("") }
-    var json by remember { mutableStateOf("") }
-    var msg by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var ptr by remember { mutableStateOf(ctx.getSharedPreferences("dbsw", Context.MODE_PRIVATE).getString("ptr_url", "").orEmpty()) }
-    var signed by remember { mutableStateOf("") }
     val builtIn = remember { try { FirebaseApp.getInstance().options.projectId.orEmpty() } catch (_: Exception) { "" } }
-
+    var msg by remember { mutableStateOf("") }
+    var lp by remember { mutableStateOf("") }
+    val name = act?.name?.takeIf { it.isNotBlank() } ?: builtIn
     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("قاعدة البيانات", fontWeight = FontWeight.Bold, fontSize = 19.sp)
-        var adv by remember { mutableStateOf(false) }
-        if (msg.isNotBlank()) Text(msg, fontSize = 13.sp, color = if (msg.startsWith("✓")) C.Soft else C.Red)
-        TextButton(onClick = { adv = !adv }) { Text(if (adv) "إخفاء المتقدم" else "متقدم", color = C.Muted) }
-        if (adv) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("إنشاء بديل", fontWeight = FontWeight.Bold)
-        Field("اسم للبديل (اختياري)", name, { name = it })
-        Field("الصق محتوى google-services.json كله هنا", json, { json = it }, lines = 6)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BrandButton("حفظ كبديل", {
-                val c = DbSwitch.parse(json, name.trim())
-                if (c == null) msg = "✗ الملف مش مفهوم. الصق محتوى google-services.json كامل."
-                else { DbSwitch.addAlt(ctx, c); json = ""; name = ""; tick++; msg = "✓ اتحفظ البديل ${c.name}" }
-            }, Modifier.weight(1f))
-        }
-
-        if (alts.isNotEmpty()) Text("البدائل المحفوظة", fontWeight = FontWeight.Bold)
-        alts.forEach { a ->
-            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("${a.name} • ${a.projectId}" + if (act?.projectId == a.projectId) "  (الحالية)" else "", fontWeight = FontWeight.SemiBold)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(enabled = !busy, onClick = { scope.launch { busy = true; msg = "جاري التجربة…"; msg = DbSwitch.test(ctx, a); busy = false } }) { Text("تجربة") }
-                    OutlinedButton(enabled = !busy, onClick = {
-                        scope.launch {
-                            busy = true; msg = "جاري التجربة قبل التفعيل…"
-                            val r = DbSwitch.test(ctx, a); msg = r
-                            if (r.startsWith("✓")) { msg = "$r\nجاري التفعيل وإعادة التشغيل…"; DbSwitch.activate(ctx, a) }
-                            busy = false
-                        }
-                    }) { Text("تفعيل") }
-                    TextButton(onClick = { DbSwitch.removeAlt(ctx, a); tick++ }) { Text("حذف", color = C.Red) }
-                }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                    .background(C.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text("القاعدة الشغالة", color = C.Muted, fontSize = 12.sp)
+                Text(name, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = C.Soft, maxLines = 1)
+                Text("شغال — كل حاجة بتتقرا وتتكتب عليها", fontSize = 11.sp, color = C.Muted)
             }
         }
-        if (act != null) OutlinedButton(enabled = !busy, onClick = { DbSwitch.resetToBuiltIn(ctx) }, modifier = Modifier.fillMaxWidth()) { Text("الرجوع للقاعدة المدمجة ($builtIn)") }
-        if (msg.isNotBlank()) Text(msg, fontSize = 13.sp, color = if (msg.startsWith("✓")) C.Soft else C.Red)
-
         if (Repo.isAdmin.value) {
             Text("كلمة سر الطوارئ (بتشتغل من غير قاعدة بيانات)", fontWeight = FontWeight.Bold)
-            Text("بتدخل بيها من زر «طوارئ» في شاشة دخول الإدارة حتى لو Firebase واقع، وتغيّر القاعدة وتستعيد نسخة. محفوظة كبصمة على الجهاز ده بس. حطها على كل جهاز إدارة.", color = C.Muted, fontSize = 12.sp)
-            var lp by remember { mutableStateOf("") }
+            Text("بتدخل بيها من زر «طوارئ» في شاشة دخول الإدارة حتى لو Firebase واقع. محفوظة كبصمة على الجهاز ده بس. حطها على كل جهاز إدارة.", color = C.Muted, fontSize = 12.sp)
             Field("كلمة سر الطوارئ (8 حروف على الأقل)", lp, { lp = it }, secret = true)
             BrandButton("حفظ كلمة الطوارئ", { if (lp.length < 8) msg = "✗ لازم 8 حروف على الأقل" else { DbSwitch.setLocalPass(ctx, lp); lp = ""; msg = "✓ اتحفظت على الجهاز ده" } }, Modifier.fillMaxWidth())
-            Text("تحويل المستخدمين تلقائيًا (من غير تحميل تاني)", fontWeight = FontWeight.Bold)
-            Text("1) حط ملف JSON على أي رابط ثابت تتحكم فيه (GitHub raw أو Pages أو أي استضافة) واحفظ الرابط هنا مرة واحدة وإنت لسه على القاعدة الشغالة. " +
-                "2) وقت العطل: اختار البديل واضغط «توقيع للمستخدمين»، وانسخ النص اللي بيطلع والصقه كمحتوى الرابط. " +
-                "أجهزة المستخدمين بتفحص الرابط، تتأكد من التوقيع وتجرّب القاعدة الجديدة وتتحول لوحدها.", color = C.Muted, fontSize = 12.sp)
-            Field("رابط ملف التوجيه (https://…)", ptr, { ptr = it.trim() })
-            BrandButton("حفظ الرابط ونشره للأجهزة", {
-                scope.launch { busy = true; msg = try { DbSwitch.savePointer(ctx, ptr) } catch (e: Exception) { "✗ " + (e.message ?: "تعذر الحفظ") }; busy = false }
-            }, Modifier.fillMaxWidth())
-            alts.forEach { a ->
-                OutlinedButton(enabled = !busy, onClick = {
-                    scope.launch { busy = true; try { signed = DbSwitch.signedJson(a); msg = "✓ نص موقّع للبديل ${a.name}: انسخه وحطه على الرابط" } catch (e: Exception) { msg = "✗ " + (e.message ?: "تعذر") }; busy = false }
-                }, modifier = Modifier.fillMaxWidth()) { Text("توقيع للمستخدمين: ${a.name}") }
-            }
-            if (signed.isNotBlank()) {
-                Field("النص الموقّع (انسخه)", signed, { }, lines = 6)
-                BrandButton("نسخ", {
-                    (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("filmko", signed)); ctx.toast("اتنسخ")
-                }, Modifier.fillMaxWidth())
-            }
         }
-
-        }
-
-        var stepsOpen by remember { mutableStateOf(false) }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Text("خطوات إضافة قاعدة جديدة", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            OutlinedButton(onClick = { stepsOpen = !stepsOpen }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 0.dp)) { Text(if (stepsOpen) "−" else "+", fontSize = 20.sp) }
-        }
-        fun cp(label: String, v: String, isAsset: Boolean = false) {
-            val text = if (isAsset) try { ctx.assets.open(v).bufferedReader().use { it.readText() } } catch (_: Exception) { "" } else v
-            if (text.isBlank()) { ctx.toast("مفيش محتوى للنسخ"); return }
-            (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("filmko", text)); ctx.toast("اتنسخ: $label")
-        }
-        @Composable fun Step(t: String, btns: List<Triple<String, String, Boolean>> = emptyList()) {
-            Column(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(C.Card).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(t, fontSize = 13.sp, color = C.Soft)
-                if (btns.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { btns.forEach { (l, v, a) -> OutlinedButton(onClick = { cp(l, v, a) }) { Text(l, fontSize = 12.sp) } } }
-            }
-        }
-        if (stepsOpen) {
-        Step("1) في console.firebase.google.com اعمل مشروع جديد.")
-        Step("2) سجّل تطبيق Android بالاسم ده ونزّل google-services.json.", listOf(Triple("نسخ اسم الحزمة", "com.filmko.app", false)))
-        Step("3) Authentication: فعّل Anonymous وفعّل Email/Password.")
-        Step("4) Authentication ← Users ← Add user: البريد ده، وكلمة السر بالصيغة المعتادة بتاعتك.", listOf(Triple("نسخ البريد", "admin@filmko.app", false)))
-        Step("5) Firestore: Create database (Production)، وبعدها Rules: الصق القواعد واضغط Publish.", listOf(Triple("نسخ قواعد Firestore", "firestore.rules", true)))
-        Step("6) الصق google-services.json في «إنشاء بديل» فوق واحفظ، وبعدها «تثبيت وتفعيل».")
-        Step("7) بعد التفعيل: ارجع واضغط «استعادة كل حاجة» من فوق.")
-        }
+        if (msg.isNotBlank()) Text(msg, fontSize = 13.sp, color = if (msg.startsWith("✓")) C.Soft else C.Red)
     }
 }
-
-
 
 @Composable
 fun DbSwitchTab() { DbSwitchPanel() }
 
-@Composable
-fun EmergencyDialog(pre: Boolean = false, onDismiss: () -> Unit) {
-    val ctx = LocalContext.current
-    var pass by remember { mutableStateOf("") }
-    var err by remember { mutableStateOf("") }
-    var unlocked by remember { mutableStateOf(pre) }
-    var tab by remember { mutableIntStateOf(0) }
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = C.BG) {
-            Column(Modifier.fillMaxSize()) {
-                val chatFull = false
-                if (!chatFull) Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("وضع الطوارئ (بدون Firebase)", Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                    TextButton(onClick = onDismiss) { Text("إغلاق") }
-                }
-                if (!unlocked) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("ادخل كلمة سر الطوارئ أو رقم الإدارة السري. الدخول هنا مش بيعتمد على قاعدة البيانات.", color = C.Muted, fontSize = 13.sp)
-                        Field("كلمة السر", pass, { pass = it }, secret = true)
-                        if (err.isNotBlank()) Text(err, color = C.Red, fontSize = 13.sp)
-                        BrandButton("دخول", { val e = DbSwitch.emergencyOk(ctx, pass); if (e == null) { unlocked = true } else err = e }, Modifier.fillMaxWidth())
-                    }
-                } else {
-                    if (!chatFull) SysBar()
-                    if (!chatFull) {
-                        var rOpen by remember { mutableStateOf(false) }
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            Text("استعادة وتظبيط شامل", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            OutlinedButton(onClick = { rOpen = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 0.dp)) { Text("+", fontSize = 20.sp) }
-                        }
-                        if (rOpen) androidx.compose.ui.window.Dialog(onDismissRequest = { rOpen = false }) {
-                            val rs = androidx.compose.runtime.rememberCoroutineScope()
-                            var rmsg by remember { mutableStateOf("") }
-                            var rbusy by remember { mutableStateOf(false) }
-                            var rconf by remember { mutableStateOf(false) }
-                            Column(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).background(C.BG).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                BrandButton(if (rbusy) "جاري الاستعادة…" else if (rconf) "اضغط تاني للتأكيد: استعادة كل حاجة" else "استعادة كل حاجة", {
-                                    if (!rconf) { rconf = true } else if (!rbusy) rs.launch {
-                                        rconf = false; rbusy = true
-                                        val p = Vault.savedPass() ?: (if (Vault.pullPass()) Vault.savedPass() else null)
-                                        rmsg = if (p == null) "✗ كلمة سر النسخ مش موجودة على الجهاز" else CloudBackup.restoreLatest(p)
-                                        SysLog.add("استعادة كل حاجة: " + rmsg.take(60))
-                                        rbusy = false
-                                    }
-                                }, Modifier.fillMaxWidth())
-                                if (rmsg.isNotBlank()) Text(rmsg, fontSize = 12.sp, color = C.Muted)
-                            }
-                        }
-                    }
-                    if (!chatFull) Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("قاعدة البيانات", maxLines = 1, softWrap = false) })
-                        listOf("الدومين وQR", "رفع الفيديو", "المرايا", "النسخ").forEachIndexed { k, n -> FilterChip(selected = tab == k + 1, onClick = { tab = k + 1 }, label = { Text(n, maxLines = 1, softWrap = false) }) }
-                    }
-                    when (tab) {
-                        0 -> ElementTab("قاعدة البيانات") { DbSwitchPanel() }
-                        1 -> ElementTab("الدومين وQR", scroll = true) { DomainsPanel(Integ.get(Integ.VIDLINK).key) }
-                        2 -> ElementTab("رفع الفيديو", scroll = true) { SourcesCard(Sources.VIDEO, "رفع الفيديو", showAdd = false) }
-                        3 -> ElementTab("المرايا", scroll = true) { SourcesCard(Sources.BACKUP, "المرايا", showAdd = false) }
-                        else -> ElementTab("النسخ") { BackupSimple() }
-                    }
-                }
-            }
-        }
+/**
+ * جلسة الإدارة لخدمات الخلفية: prepjobs مقفول على أي حد مش داخل إدارة.
+ * بنستخدم الرقم السري اللي في الجلسة الحالية بس — مفيش رقم بيتحفظ صريح على الجهاز،
+ * عشان مايبقاش فيه مفتاح إدارة مكتوب على الموبايل. لو الجلسة اتقفلت، الخدمة بتستنى لحد ما الأدمن يدخل تاني.
+ */
+object AdminSession {
+    suspend fun ensure(): Boolean {
+        if (Repo.auth.currentUser?.email != null) return true
+        val pin = Repo.sessionPin ?: return false
+        return try {
+            Repo.auth.signInWithEmailAndPassword(Repo.ADMIN_EMAIL, Repo.PREFIX + pin).await()
+            true
+        } catch (_: Exception) { false }
     }
 }

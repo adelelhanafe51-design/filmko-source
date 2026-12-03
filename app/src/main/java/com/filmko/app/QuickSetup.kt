@@ -72,7 +72,10 @@ object QuickSetup {
     }
 
     /** إضافة مستودع فيديو بديل: فحص مسبق، تجهيز تلقائي، وتراجع كامل لو فشلت أي خطوة. */
-    suspend fun addAlt(token: String): String {
+    suspend fun addAlt(token: String): String = JobProvision.run(token)
+
+    @Suppress("unused")
+    private suspend fun addAltOld(token: String): String {
         val tok = token.trim()
         if (tok.isBlank()) return "✗ الصق التوكن الأول"
         if (Repo.auth.currentUser?.email == null) return "✗ لازم تدخل كأدمن الأول (مش مسجّل دخول دلوقتي)"

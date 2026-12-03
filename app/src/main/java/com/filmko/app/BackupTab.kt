@@ -135,7 +135,6 @@ fun BackupTab() {
         var showRules by remember { mutableStateOf(false) }
         OutlinedButton(onClick = { showRules = !showRules }, modifier = Modifier.fillMaxWidth()) { Text(if (showRules) "إخفاء المعاينة" else "معاينة القواعد اللي هتتنشر") }
         if (showRules) Text(CloudBackup.rulesPreview().take(2500), fontSize = 10.sp, color = C.Muted)
-        OutlinedButton(enabled = !busy, onClick = { scope.launch { busy = true; msg = "جاري الرفع والتشغيل…"; msg = CloudBackup.publishRules(); busy = false } }, modifier = Modifier.fillMaxWidth()) { Text("نشر القواعد (بحساب الخدمة المدخل فوق)") }
         OutlinedButton(enabled = !busy, onClick = { scope.launch { busy = true; msg = CloudBackup.rulesStatus(); busy = false } }, modifier = Modifier.fillMaxWidth()) { Text("تحقق من النشر") }
         Text("4) مرآة ملفات الفيديو (مخزن ثاني بحساب تاني تملكه)", fontWeight = FontWeight.Bold)
         Text("كل فيديو بعد التشفير بيتنسخ تلقائيًا على مستودع GitHub ثاني في حساب مختلف، والتطبيق يبدّل له تلقائيًا لو الأساسي وقع. الفيديو بيترفع مشفّر (AES-256). ملفات mp4 مضغوطة أصلًا فمفيش ضغط إضافي ليه فايدة. مفيش أي استضافة مجهولة. للتغيير: اكتب مستودع وتوكن جديدين واضغط ضبط.", color = C.Muted, fontSize = 12.sp)

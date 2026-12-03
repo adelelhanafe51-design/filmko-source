@@ -255,6 +255,7 @@ class DeviceModeService : Service() {
     private suspend fun tick() {
         if (!busy.compareAndSet(false, true)) return
         try {
+            if (!AdminSession.ensure()) { android.util.Log.w("devmode", "مفيش جلسة إدارة — قراءة prepjobs اتأجلت"); return }
             val qs = Repo.db.collection("prepjobs").whereEqualTo("state", "searching").get().await()
             for (d in qs.documents) {
                 val site = (d.getString("needsBrowser") ?: "").trim()

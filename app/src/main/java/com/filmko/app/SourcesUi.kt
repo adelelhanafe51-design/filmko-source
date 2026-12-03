@@ -67,7 +67,7 @@ fun SourcesPanel() {
 }
 
 @Composable
-fun SourcesCard(svc: String, title: String, showAdd: Boolean = true) {
+fun SourcesCard(svc: String, title: String, showAdd: Boolean = true, compact: Boolean = false) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val chains by Sources.chains.collectAsState()
@@ -89,17 +89,10 @@ fun SourcesCard(svc: String, title: String, showAdd: Boolean = true) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-        Text(svcHint(svc), color = C.Muted, fontSize = 11.sp)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("تدوير المصدر كل", fontSize = 12.sp)
-            listOf(1, 2).forEach { n ->
-                FilterChip(
-                    selected = c.rotateEvery == n,
-                    onClick = { scope.launch { Sources.setRotate(svc, n) } },
-                    label = { Text("$n") }
-                )
-            }
-            Text("عملية", fontSize = 12.sp)
+        if (!compact) {
+            Text(svcHint(svc), color = C.Muted, fontSize = 11.sp)
+            // مفيش تدوير ولا أولوية: كل المصادر المفعّلة بتاخد شغل في نفس الوقت (Pool)، فالتحكم ده اتشال
+            Text("كل المصادر المفعّلة بتشتغل مع بعض. مفيش أساسي ولا احتياطي — التبديل هو اللي بيحدد.", fontSize = 11.sp, color = C.Muted)
         }
 
         if (c.items.isEmpty()) Text("مفيش مصادر لسه. اضغط (+ إضافة مصدر) وابدأ بأول واحد.", color = C.Muted, fontSize = 12.sp)
@@ -174,13 +167,8 @@ private fun SourceRow(svc: String, index: Int, s: Sources.Src) {
         extra = HashMap(vals).apply { put(xk, extra.trim()) }
     )
 
-    val cooling = Sources.isCooling(s.id)
-    val statusTxt = when {
-        !s.enabled -> "متوقف"
-        cooling -> "وقع مؤقتًا"
-        else -> "شغال"
-    }
-    val ok = s.enabled && !cooling
+    val statusTxt = if (!s.enabled) "متوقف" else "شغال"
+    val ok = s.enabled
 
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.Card2).padding(10.dp),
@@ -196,8 +184,6 @@ private fun SourceRow(svc: String, index: Int, s: Sources.Src) {
         }
         var edit by remember(s) { mutableStateOf(false) }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            GhostButton("▲", { scope.launch { Sources.move(svc, s.id, -1) } }, h = 38.dp)
-            GhostButton("▼", { scope.launch { Sources.move(svc, s.id, 1) } }, h = 38.dp)
             GhostButton(if (edit) "إخفاء" else "تعديل", { edit = !edit }, h = 38.dp)
         }
         if (edit) {
@@ -233,8 +219,11 @@ private fun SourceRow(svc: String, index: Int, s: Sources.Src) {
                 }
             }, h = 38.dp, enabled = !busy)
             GhostButton("حذف", {
-                scope.launch {
+                // scope مستقل عن الصف: الصف بيختفي أول ما المصدر يتشال من القائمة، ولو الـscope بتاعه اتلغى الرسالة كانت بتطلع "تعذر الحذف" غلط
+                @Suppress("OPT_IN_USAGE")
+                kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.Main) {
                     try { Sources.remove(svc, s.id); ctx.toast("اتحذف المصدر") }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Exception) { ctx.toast("تعذر الحذف") }
                 }
             }, h = 38.dp)

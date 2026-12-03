@@ -458,14 +458,29 @@ object VidLink {
     class LinkSet(val main: String, val play: Map<String, String>, val dl: Map<String, String>, val label: String)
 
     // المصدر الأساسي من مصادر الفيديو، ولو مفيش يرجع للإعداد القديم
-    fun cfg() = Sources.primaryCfg(Sources.VIDEO) ?: Integ.get(Integ.VIDLINK)
+    fun cfg() = Sources.activeCfg(Sources.VIDEO) ?: Integ.get(Integ.VIDLINK)
     fun repo(): String = cfg().x("repo")
 
     private fun hdr(tok: String = cfg().key.trim()) =
         mapOf("Authorization" to "Bearer $tok", "Accept" to "application/vnd.github+json")
 
-    private suspend fun gh(path: String, method: String = "GET", json: String? = null): Http.Res =
-        Http.call(method, "https://api.github.com/repos/${repo()}$path", hdr(), json)
+    // الطلبات بتتم على نفس المستودع (repo()) بـتوكن من المجموعة المفعّلة، و401 معناها الحساب ده بره
+    // فبيتحوّل الطلب لحساب تاني. 403 مش بنبدّل عليها: غالبًا صلاحية ناقصة مش توكن ميت.
+    private suspend fun gh(path: String, method: String = "GET", json: String? = null): Http.Res {
+        val r = repo()
+        val url = "https://api.github.com/repos/$r$path"
+        // نفس قاعدة الـPool: كل التوكنات المفعّلة بتشارك. الطلب بيتعمل باللي عليه الدور،
+        // ولو الحساب رفض (401) الطلب بيتحوّل فورًا لحساب تاني من غير تهدئة ولا ترتيب أساسي
+        val order = Sources.retryOrder(Sources.VIDEO)
+        if (order.isEmpty()) return Http.call(method, url, hdr(), json)
+        var last: Http.Res? = null
+        for (s in order) {
+            val res = Http.call(method, url, hdr(s.key.trim()), json)
+            if (res.code == 401) { last = res; continue }
+            return res
+        }
+        return last ?: Http.call(method, url, hdr(), json)
+    }
 
     fun mkId(): String {
         val r = (1..3).map { "abcdefghijklmnopqrstuvwxyz0123456789"[(Math.random() * 36).toInt()] }.joinToString("")
@@ -511,7 +526,7 @@ object VidLink {
     }
 
     // يطابق vidlink.exists + send
-    suspend fun send(id: String, src: String, name: String): String {
+    suspend fun send(id: String, src: String, name: String, parts: Boolean = false, nseg: Int = 0, segq: String = ""): String {
         val rr = gh("/actions/workflows/fetch.yml/runs?per_page=40")
         if (rr.code == -1) return "offline"
         if (rr.code == 200) {
@@ -521,8 +536,13 @@ object VidLink {
             }
         }
         syncWorkflow()
-        val body = JSONObject().put("ref", "main")
-            .put("inputs", JSONObject().put("url", src).put("id", id))
+        val ins = JSONObject().put("url", src).put("id", id)
+        // parts=1 معناها الشرائح اترفعت خلاص من ماكينات Harness: خط الأنابيب يقراها زي ما هي
+        // وميعملش إصدار جديد ولا يمسح اللي موجود. من غيرها السلوك القديم بالحرف.
+        if (parts && nseg > 0 && segq.isNotBlank()) {
+            ins.put("parts", "1").put("nseg", nseg.toString()).put("segq", segq)
+        }
+        val body = JSONObject().put("ref", "main").put("inputs", ins)
         val r = gh("/actions/workflows/fetch.yml/dispatches", "POST", body.toString())
         return when (r.code) {
             204 -> "ok"

@@ -123,7 +123,6 @@ object AutoSetup {
         // 3) Firebase: أسرار النسخ السحابي + نشر القواعد (على الأساسي والبديل) + إضافة البديل داخل التطبيق
         if (sa.isNotBlank()) {
             say("أسرار Firebase: " + CloudBackup.configureSecrets(sa.trim(), altSa.trim()).lines().joinToString(" | ").take(300))
-            say("القواعد: " + CloudBackup.publishRules().take(160))
         }
         if (altGs.isNotBlank()) {
             val cfg = DbSwitch.parse(altGs, "")
