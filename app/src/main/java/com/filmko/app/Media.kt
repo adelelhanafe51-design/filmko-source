@@ -152,7 +152,8 @@ object MediaStack {
     }
 
     // للمشغل: نفس المصنع + فك تشفير ملفات .flk (أي رابط تاني بيعدّي زي ما هو بدون أي تأثير)
-    fun playFactory(ctx: Context): androidx.media3.datasource.DataSource.Factory = FlkDataSourceFactory(factory(ctx))
+    // فيلم مقسوم على أكتر من بوت تلجرام: TgDataSource بيوصل الأجزاء كملف واحد، وغير كده نفس المسار القديم
+    fun playFactory(ctx: Context): androidx.media3.datasource.DataSource.Factory = TgDataSourceFactory(FlkDataSourceFactory(factory(ctx)))
 }
 
 // ======================= التسخين المسبق (بدء فوري للتشغيل) =======================
