@@ -193,7 +193,7 @@ fun SystemV2() {
                         }
                         WorkMsg(pout)
                         WorkStatus(if (nSaved > 0) "✓ $nSaved مستودع شغال" else "مفيش مستودع شغال لسه", nSaved > 0)
-                        BannedAccts()
+                        SvcStatus("gh")
                         WorkListTitle("الشغال دلوقتي")
                         SourcesCard(Sources.VIDEO, "مستودعات الفيديو", showAdd = false, compact = true)
                     }
@@ -717,6 +717,7 @@ fun TelegramPanel() {
     }
     val tctx = LocalContext.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SvcStatus("tg")
         WorkStep(1, "إنشاء سريع") {
             GhostButton("افتح BotFather", { tctx.openUrl("https://t.me/BotFather") }, h = 36.dp)
         }
@@ -922,18 +923,20 @@ fun HarnessAccounts() {
     WorkMsg(msg)
 }
 
-/** حسابات اتوقف عليها الحظر من البايبلاين (ghaccts/{login}): سطر واضح في نفس قسم GitHub عشان يتحذف. */
+/** أي توكن وقف شغله (svcstatus): سطر واضح في نفس تبويبه عشان يتحذف ويتضاف غيره. */
 @Composable
-private fun BannedAccts() {
+private fun SvcStatus(kind: String) {
     var rows by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var tick by remember { mutableStateOf(0) }
     LaunchedEffect(tick) {
         rows = try {
-            val q = Repo.db.collection("ghaccts").get().await()
+            val q = Repo.db.collection("svcstatus").get().await()
             q.documents.mapNotNull { d ->
+                if ((d.getString("kind") ?: "") != kind) return@mapNotNull null
                 val st = d.getString("status").orEmpty()
                 val rs = d.getString("reason").orEmpty()
-                if (st.isBlank() || st == "ok") null else d.id to (if (rs.isBlank()) st else rs)
+                val lb = d.getString("label").orEmpty().ifBlank { d.id }
+                if (st.isBlank() || st == "ok") null else lb to (if (rs.isBlank()) st else rs)
             }
         } catch (_: Exception) { emptyList() }
     }
@@ -946,7 +949,7 @@ private fun BannedAccts() {
                     Text(r.second, fontSize = 11.sp, color = C.Muted, maxLines = 1)
                 }
                 Text(
-                    if (r.second.contains("limit")) "محدود مؤقتًا" else "محظور — احذفه",
+                    if (r.second.contains("limit")) "محدود مؤقتًا" else "متوقف — احذفه",
                     fontSize = 12.sp,
                     color = androidx.compose.ui.graphics.Color(0xFFE53935),
                     modifier = Modifier.clickable { tick++ }
