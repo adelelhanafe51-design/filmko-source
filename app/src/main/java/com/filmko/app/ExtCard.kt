@@ -145,6 +145,60 @@ fun ExtCard(
                 }
 
                 if (r.provider == "telegram") {
+                    val toks = ExtRows.tokensOf(r.cred)
+                    var bots by remember(tick, r.name, r.cred) { mutableStateOf<List<ExtRows.Bot>>(emptyList()) }
+                    var newTok by remember(tick, r.name) { mutableStateOf("") }
+                    var editIdx by remember(tick, r.name) { mutableIntStateOf(-1) }
+                    var editTok by remember(tick, r.name) { mutableStateOf("") }
+                    LaunchedEffect(tick, r.name, r.cred) { bots = if (toks.isEmpty()) emptyList() else ExtRows.bots(r.name) }
+
+                    Text(
+                        if (toks.isEmpty()) "مفيش بوت في الصف — ضيف أول توكن تحت."
+                        else "الصف فيه ${toks.size} بوت. الأجزاء بتتقسم عليهم بالترتيب: الجزء 1 على بوت 1، الجزء 2 على بوت 2، ولما يخلصوا بيرجعوا من الأول — وكلهم بيرفعوا في نفس الوقت.",
+                        fontSize = 11.sp, color = C.Muted
+                    )
+                    for (b in bots) {
+                        Column(
+                            Modifier.fillMaxWidth().background(C.Card2, RoundedCornerShape(10.dp)).padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        "بوت ${b.i + 1}" + (if (b.username.isNotBlank()) " — @${b.username}" else ""),
+                                        fontSize = 12.sp, color = if (b.ok) C.Soft else C.Red
+                                    )
+                                    Text(b.note + "  •  " + b.masked(), fontSize = 11.sp, color = C.Muted)
+                                }
+                                if (editIdx != b.i) {
+                                    GhostButton("تعديل", { editIdx = b.i; editTok = "" }, h = 34.dp, enabled = !busy)
+                                    GhostButton("شيل", {
+                                        scope.launch { msg = "…"; msg = ExtRows.removeBot(r.name, b.i); editIdx = -1; tick++ }
+                                    }, h = 34.dp, enabled = !busy)
+                                }
+                            }
+                            if (editIdx == b.i) {
+                                Field("التوكن الجديد لبوت ${b.i + 1}", editTok, { editTok = it.trim() }, secret = true, ltr = true)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    BrandButton("حفظ التوكن", {
+                                        scope.launch {
+                                            msg = "…"; msg = ExtRows.setBot(r.name, b.i, editTok)
+                                            if (msg.startsWith("✓")) { editIdx = -1; tick++ }
+                                        }
+                                    }, h = 38.dp, enabled = !busy)
+                                    GhostButton("إلغاء", { editIdx = -1 }, h = 38.dp)
+                                }
+                            }
+                        }
+                    }
+                    Field("توكن بوت جديد (123456789:AA…)", newTok, { newTok = it.trim() }, secret = true, ltr = true)
+                    BrandButton("إضافة بوت", {
+                        scope.launch {
+                            msg = "…"; msg = ExtRows.addBot(r.name, newTok)
+                            if (msg.startsWith("✓")) { newTok = ""; tick++ }
+                        }
+                    }, h = 38.dp, enabled = !busy && newTok.isNotBlank())
+
                     if (tgName.isNotBlank()) {
                         Text("البوت: @$tgName", fontSize = 12.sp, color = C.Green)
                         GhostButton("افتح البوت في تيليجرام", {

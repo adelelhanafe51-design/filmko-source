@@ -208,10 +208,26 @@ object ExtRows {
         }
     }
 
+    /** فحص كل بوت في الصف بالتوالي، والقناة بتتفحص على أول بوت شغال */
     private suspend fun verifyTg(r: Row): String = withContext(Dispatchers.IO) {
-        val toks = r.cred.split(",").map { it.trim() }.filter { it.isNotBlank() }
+        val toks = tokensOf(r.cred)
         if (toks.isEmpty()) return@withContext "✗ مفيش توكن"
-        val base = "https://api.telegram.org/bot" + toks[0]
+        val dead = mutableListOf<Int>()
+        var first = -1
+        for ((i, t) in toks.withIndex()) {
+            val c = Http.call("GET", "https://api.telegram.org/bot$t/getMe")
+            if (c.code == 200) { if (first < 0) first = i } else dead += (i + 1)
+        }
+        if (first < 0) return@withContext "✗ كل البوتات بايظة (" + dead.joinToString(", ") { "رقم $it" } + ")"
+        val one = verifyTgOne(r, toks[first])
+        val sum = "✓ ${toks.size - dead.size} من ${toks.size} بوت شغال" +
+            (if (dead.isNotEmpty()) " — بايظ: " + dead.joinToString(", ") { "رقم $it" } else "")
+        if (one.startsWith("✓")) sum + "\n" + one.removePrefix("✓").trim() else one + "\n" + sum
+    }
+
+    private suspend fun verifyTgOne(r: Row, tok: String): String = withContext(Dispatchers.IO) {
+        val toks = tokensOf(r.cred)
+        val base = "https://api.telegram.org/bot" + tok
         val me = Http.call("GET", "$base/getMe")
         if (me.code == 401) return@withContext "✗ التوكن باظ أو اتشال (401)"
         if (me.code != 200) return@withContext "✗ تيليجرام مردش على getMe (${me.code})"
@@ -272,6 +288,75 @@ object ExtRows {
         if (me.code != 200) return@withContext "✗ تيليجرام مردش (${me.code})"
         val u = try { JSONObject(me.body).optJSONObject("result")?.optString("username").orEmpty() } catch (_: Exception) { "" }
         if (u.isBlank()) "✗ getMe رجع من غير username" else u
+    }
+
+    // ===== بوتات تيليجرام: الصف الواحد بيشيل توكنات كتير مفصولة بفاصلة،
+    // والـ workflow بيقراها بنفس الترتيب: الجزء n بيروح للبوت (n-1) mod العدد =====
+
+    /** التوكنات في الصف بترتيبها — نفس الترتيب اللي الـ workflow بيرقّم بيه الأجزاء */
+    fun tokensOf(cred: String): List<String> = cred.split(",").map { it.trim() }.filter { it.isNotBlank() }
+
+    class Bot(val i: Int, val token: String, val username: String, val ok: Boolean, val note: String) {
+        fun masked(): String = if (token.length <= 9) "••••" else token.take(6) + "…" + token.takeLast(3)
+    }
+
+    /** حالة كل بوت في الصف: getMe لكل واحد، عشان البوت البايظ يبان قبل التشغيل */
+    suspend fun bots(name: String): List<Bot> = withContext(Dispatchers.IO) {
+        val r = rows.value.firstOrNull { it.name == name } ?: return@withContext emptyList()
+        tokensOf(r.cred).mapIndexed { i, t ->
+            val me = Http.call("GET", "https://api.telegram.org/bot$t/getMe")
+            if (me.code == 200) {
+                val u = try { JSONObject(me.body).optJSONObject("result")?.optString("username").orEmpty() } catch (_: Exception) { "" }
+                Bot(i, t, u, true, "شغال")
+            } else Bot(i, t, "", false, if (me.code == 401) "التوكن باظ" else "تيليجرام مردش (${me.code})")
+        }
+    }
+
+    /** إضافة بوت جديد للصف: فحص getMe الأول، وبعدين بيتحفظ في آخر الترتيب (الترتيب مش بيتغيّر لباقي البوتات) */
+    suspend fun addBot(name: String, token: String): String = withContext(Dispatchers.IO) {
+        val t = token.trim()
+        if (t.isBlank()) return@withContext "✗ التوكن فاضي"
+        if (!Regex("^[0-9]{5,}:[A-Za-z0-9_-]{20,}$").matches(t)) return@withContext "✗ شكل التوكن غلط — شكله 123456789:AA…"
+        val r = rows.value.firstOrNull { it.name == name } ?: return@withContext "✗ الصف مش موجود"
+        val cur = tokensOf(r.cred)
+        if (cur.contains(t)) return@withContext "✗ البوت ده مضاف خلاص"
+        val me = Http.call("GET", "https://api.telegram.org/bot$t/getMe")
+        if (me.code == 401) return@withContext "✗ التوكن باظ أو اتشال (401)"
+        if (me.code != 200) return@withContext "✗ تيليجرام مردش على البوت الجديد (${me.code})"
+        val u = try { JSONObject(me.body).optJSONObject("result")?.optString("username").orEmpty() } catch (_: Exception) { "" }
+        val res = setFields(name, (cur + t).joinToString(","), r.base)
+        if (!res.startsWith("✓")) return@withContext res
+        "✓ ضفت @$u — الصف بقى ${cur.size + 1} بوت"
+    }
+
+    /** تعديل توكن بوت واحد في مكانه بنفس الترتيب */
+    suspend fun setBot(name: String, index: Int, token: String): String = withContext(Dispatchers.IO) {
+        val t = token.trim()
+        if (t.isBlank()) return@withContext "✗ التوكن فاضي"
+        if (!Regex("^[0-9]{5,}:[A-Za-z0-9_-]{20,}$").matches(t)) return@withContext "✗ شكل التوكن غلط — شكله 123456789:AA…"
+        val r = rows.value.firstOrNull { it.name == name } ?: return@withContext "✗ الصف مش موجود"
+        val cur = tokensOf(r.cred).toMutableList()
+        if (index !in cur.indices) return@withContext "✗ البوت مش موجود"
+        if (cur[index] == t) return@withContext "✓ زي ما هو"
+        if (cur.contains(t)) return@withContext "✗ التوكن ده موجود في بوت تاني في نفس الصف"
+        val me = Http.call("GET", "https://api.telegram.org/bot$t/getMe")
+        if (me.code == 401) return@withContext "✗ التوكن الجديد باظ (401)"
+        if (me.code != 200) return@withContext "✗ تيليجرام مردش على التوكن الجديد (${me.code})"
+        cur[index] = t
+        val res = setFields(name, cur.joinToString(","), r.base)
+        if (!res.startsWith("✓")) return@withContext res
+        "✓ اتعدّل بوت ${index + 1} — الترتيب زي ما هو"
+    }
+
+    /** شيل بوت من الصف. آخر بوت: الصف بيفضل بتوكن فاضي بدل ما يتمسح */
+    suspend fun removeBot(name: String, index: Int): String = withContext(Dispatchers.IO) {
+        val r = rows.value.firstOrNull { it.name == name } ?: return@withContext "✗ الصف مش موجود"
+        val cur = tokensOf(r.cred).toMutableList()
+        if (index !in cur.indices) return@withContext "✗ البوت مش موجود"
+        cur.removeAt(index)
+        val res = setFields(name, cur.joinToString(","), r.base)
+        if (!res.startsWith("✓")) return@withContext res
+        if (cur.isEmpty()) "✓ اتشال — مفيش بوت في الصف دلوقتي" else "✓ اتشال — فاضل ${cur.size} بوت"
     }
 
     /** عدد الرسائل المتوقّع لفيلم بحجم معيّن: كل رسالة تحت حد البوت */
