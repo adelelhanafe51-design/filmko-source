@@ -81,6 +81,18 @@ object SysLog {
         } catch (_: Exception) { }
     }
 
+    /** يشيل سطور السجل اللي فيها أي من المعرّفات دي (مسح لمرة واحدة). */
+    fun dropMatching(ids: Set<String>) {
+        try {
+            val cur = events.value.filter { e -> ids.none { id -> e.second.contains(id) } }
+            if (cur.size == events.value.size) return
+            events.value = cur
+            val a = JSONArray()
+            cur.forEach { a.put(JSONObject().put("t", it.first).put("m", it.second)) }
+            p().edit().putString("ev", a.toString()).apply()
+        } catch (_: Exception) { }
+    }
+
     fun seenAt(): Long = p().getLong("seen", 0L)
     fun markSeen() { p().edit().putLong("seen", System.currentTimeMillis()).apply() }
 }

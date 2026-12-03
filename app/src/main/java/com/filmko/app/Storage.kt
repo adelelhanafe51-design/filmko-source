@@ -25,7 +25,7 @@ import okhttp3.Request
 
 /**
  * حالة التخزين والمرايا: قراءة config/storage وconfig/alerts (بيكتبهم خط الأنابيب)، فحص صحة تلقائي بعد دخول الأدمن،
- * وترتيب روابط الفيديو بحيث الروابط الميتة تتأجل. التطبيق بيكتشف ويعرض ويشغّل health_check.yml؛ النسخ الفعلي بيتم على السيرفر.
+ * وترتيب روابط الفيديو بحيث الروابط الميتة تتأجل. التطبيق بيكتشف ويعرض بس؛ مفيش تشغيل لأي workflow من التطبيق.
  */
 object Storage {
     data class Prov(val id: String, val kind: String, val host: String, val status: String, val checkedAt: Long, val copies: Int)
@@ -104,7 +104,7 @@ object Storage {
         }
     }
 
-    /** فحص صحة كامل. الأدمن بس. بيشغّل health_check.yml على السيرفر لو لقى نسخ أقل من الحد، لكن مش بيشغّل أي نشر. */
+    /** فحص صحة كامل. الأدمن بس. بيعرض النتيجة بس ومابيشغّلش أي workflow. */
     suspend fun check(force: Boolean = false) {
         if (checking.value) return
         checking.value = true
@@ -180,17 +180,6 @@ object Storage {
             out.addAll(alerts.value.map { Line(it.level, "تنبيه: " + it.text) })
             out.addAll(localAlerts.value)
 
-            // 4) إصلاح ذاتي: شغّل health_check.yml على السيرفر (مرة كل 6 ساعات كحد أقصى). مفيش نشر.
-            val need = low > 0 || dead > 0 || alerts.value.any { it.level == 2 }
-            val last = Repo.prefs.getLong("st_dispatch_at", 0L)
-            if ((need || force) && prim.isNotBlank() && pt.isNotBlank() && System.currentTimeMillis() - last > 6 * 3600_000L) {
-                val r = Http.call("POST", "https://api.github.com/repos/$prim/actions/workflows/health_check.yml/dispatches",
-                    mapOf("Authorization" to "Bearer $pt", "Accept" to "application/vnd.github+json"), org.json.JSONObject().put("ref", "main").toString())
-                if (r.code in 200..299) {
-                    Repo.prefs.edit().putLong("st_dispatch_at", System.currentTimeMillis()).apply()
-                    out.add(Line(1, "اتشغّل فحص وإصلاح على السيرفر (health_check). الحالة بتتحدّث لوحدها"))
-                } else out.add(Line(1, "تعذر تشغيل health_check على السيرفر (${r.code})"))
-            }
         } catch (e: Exception) {
             out.add(Line(1, "الفحص وقف: " + (e.message ?: "")))
         } finally {
