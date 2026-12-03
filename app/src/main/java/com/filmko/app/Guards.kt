@@ -42,7 +42,15 @@ object AkwamGuard {
 
     fun on(): Boolean = cfg.value["on"] as? Boolean ?: false
     fun nameOn(): Boolean = cfg.value["nameOn"] as? Boolean ?: false
-    fun url(): String = (cfg.value["url"] as? String).orEmpty().ifBlank { "https://akwam.ss" }
+    /** لكل حارس مصدره ولينكه النموذجي لوحده — تغيير واحد مش بيأثر على التانيين */
+    fun url(k: String): String = (cfg.value["url" + k] as? String).orEmpty()
+        .ifBlank { (cfg.value["url"] as? String).orEmpty() }.ifBlank { "https://akwam.ss" }
+
+    fun sample(k: String): String = (cfg.value["sample" + k] as? String).orEmpty()
+
+    suspend fun setSrc(k: String, url: String, sample: String): String = put(
+        mapOf("url" + k to url.trim().trimEnd('/'), "sample" + k to sample.trim())
+    ).let { if (it.startsWith("✓")) "✓ مصدر الحارس اتحفظ" else it }
     fun sec(k: String): Boolean = cfg.value["s_$k"] as? Boolean ?: true
 
     private suspend fun put(m: Map<String, Any?>): String = try {
@@ -56,7 +64,6 @@ object AkwamGuard {
     suspend fun setNameOn(v: Boolean): String = put(mapOf("nameOn" to v))
     fun oldOn(): Boolean = cfg.value["oldOn"] as? Boolean ?: false
     suspend fun setOldOn(v: Boolean): String = put(mapOf("oldOn" to v))
-    suspend fun setUrl(v: String): String = put(mapOf("url" to v.trim().trimEnd('/')))
     suspend fun setSec(k: String, v: Boolean): String = put(mapOf("s_$k" to v))
 
     /** طلب حارس بالاسم: السيرفر بياخده في التشغيلة الجاية، بيجيب العمل من المصدر ويديه للمهام */
@@ -102,7 +109,8 @@ fun AkwamGuardCard() {
     val scope = rememberCoroutineScope()
     val m by AkwamGuard.cfg.collectAsState()
     var msg by remember { mutableStateOf("") }
-    var url by remember(m["url"]) { mutableStateOf(AkwamGuard.url()) }
+    var url by remember(m["url1"]) { mutableStateOf(AkwamGuard.url("1")) }
+    var sample by remember(m["sample1"]) { mutableStateOf(AkwamGuard.sample("1")) }
     val on = AkwamGuard.on()
 
     Box2 {
@@ -124,8 +132,9 @@ fun AkwamGuardCard() {
             }
         }
         Field("رابط المصدر", url, { url = it }, ltr = true)
+        Field("لينك نموذج من المصدر (لو غيّرته)", sample, { sample = it }, ltr = true)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GhostButton("حفظ الرابط", { scope.launch { msg = AkwamGuard.setUrl(url) } }, h = 36.dp)
+            GhostButton("حفظ المصدر", { scope.launch { msg = AkwamGuard.setSrc("1", url, sample) } }, h = 36.dp)
             Text("بيشتغل والتليفون مقفول", fontSize = 11.sp, color = C.Muted)
         }
         if (msg.isNotBlank()) Text(msg, fontSize = 11.sp, color = if (msg.startsWith("✓")) C.Green else C.Red)
@@ -139,6 +148,8 @@ fun AkwamNameCard() {
     val m by AkwamGuard.cfg.collectAsState()
     var name by remember { mutableStateOf("") }
     var msg by remember { mutableStateOf("") }
+    var url2 by remember(m["url2"]) { mutableStateOf(AkwamGuard.url("2")) }
+    var sample2 by remember(m["sample2"]) { mutableStateOf(AkwamGuard.sample("2")) }
     val on = AkwamGuard.nameOn()
 
     Box2 {
@@ -150,6 +161,11 @@ fun AkwamNameCard() {
             Switch(checked = on, onCheckedChange = { v -> scope.launch { msg = AkwamGuard.setNameOn(v) } })
         }
         Field("اسم العمل", name, { name = it })
+        Field("رابط المصدر", url2, { url2 = it }, ltr = true)
+        Field("لينك نموذج من المصدر (لو غيّرته)", sample2, { sample2 = it }, ltr = true)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GhostButton("حفظ المصدر", { scope.launch { msg = AkwamGuard.setSrc("2", url2, sample2) } }, h = 36.dp)
+        }
         BrandButton("شغّل", {
             scope.launch { msg = AkwamGuard.ask(name) }
         }, h = 38.dp, enabled = name.isNotBlank())
@@ -166,6 +182,8 @@ fun AkwamOldCard() {
     val scope = rememberCoroutineScope()
     val m by AkwamGuard.cfg.collectAsState()
     var msg by remember { mutableStateOf("") }
+    var url3 by remember(m["url3"]) { mutableStateOf(AkwamGuard.url("3")) }
+    var sample3 by remember(m["sample3"]) { mutableStateOf(AkwamGuard.sample("3")) }
     val on = AkwamGuard.oldOn()
     val done = (m["oldDone"] as? Number)?.toInt() ?: 0
     val total = (m["oldTotal"] as? Number)?.toInt() ?: 0
@@ -183,6 +201,11 @@ fun AkwamOldCard() {
             else "لسه مابدأش",
             fontSize = 11.sp, color = C.Muted
         )
+        Field("رابط المصدر", url3, { url3 = it }, ltr = true)
+        Field("لينك نموذج من المصدر (لو غيّرته)", sample3, { sample3 = it }, ltr = true)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GhostButton("حفظ المصدر", { scope.launch { msg = AkwamGuard.setSrc("3", url3, sample3) } }, h = 36.dp)
+        }
         Text("بياخد من نفس كتالوج الحارس الأول، فاللي اتنزّل هناك مش هيتنزّل تاني هنا.", fontSize = 11.sp, color = C.Muted)
         if (msg.isNotBlank()) Text(msg, fontSize = 11.sp, color = if (msg.startsWith("✓")) C.Green else C.Red)
     }
