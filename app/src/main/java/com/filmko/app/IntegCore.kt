@@ -544,7 +544,7 @@ object VidLink {
         }
         syncWorkflow()
         val ins = JSONObject().put("url", src).put("id", id)
-        // parts=1 معناها الشرائح اترفعت خلاص من ماكينات Harness: خط الأنابيب يقراها زي ما هي
+        // parts=1 معناها الشرائح اترفعت خلاص من ماكينات GitHub: خط الأنابيب يقراها زي ما هي
         // وميعملش إصدار جديد ولا يمسح اللي موجود. من غيرها السلوك القديم بالحرف.
         if (parts && nseg > 0 && segq.isNotBlank()) {
             ins.put("parts", "1").put("nseg", nseg.toString()).put("segq", segq)

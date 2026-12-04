@@ -517,25 +517,8 @@ object AutoPilot {
             return
         }
         val job = find(jid) ?: return
-        // مسار الماكينات: الشرائح بتتقسم على الحسابات المفعّلة الأول، وبعدها خط الأنابيب بيجمّعها.
-        // الحالة بتتكتب قبل أي اتصال، فلو البرنامج اتقفل في النص نفس الشريحة مش هتتبعت تاني.
-        val cur = find(jid)?.items?.firstOrNull { x -> x.id == it.id }
-        if (cur != null && cur.mk == "" && Machines.nodes().isNotEmpty()) {
-            mutItem(jid, it.id) { x -> x.copy(state = "running", mk = "sending", err = "") }
-            val res = try { Dispatch.runFilm(it.src, Dispatch.LADDER, it.id) } catch (e: Throwable) { "✗ " + (e.message ?: "خطأ غير معروف") }
-            when {
-                res.startsWith("✓") -> mutItem(jid, it.id) { x -> x.copy(mk = "done", err = "") }
-                res.contains("مابيتقسمش") -> mutItem(jid, it.id) { x -> x.copy(mk = "skip", state = "new", err = "") }
-                else -> {
-                    mutItem(jid, it.id) { x -> x.copy(state = "error", mk = "failed", err = res.removePrefix("✗ ").take(160)) }
-                    return
-                }
-            }
-        }
         val label = if (job.type == "series") "${job.query} م${it.season} ح${it.number}" else job.query
-        val mach = find(jid)?.items?.firstOrNull { x -> x.id == it.id }?.mk == "done"
-        val r = if (mach) VidLink.send(it.id, it.src, label, parts = true, nseg = Dispatch.lastNseg, segq = Dispatch.lastSegq)
-                else VidLink.send(it.id, it.src, label)
+        val r = VidLink.send(it.id, it.src, label)
         when {
             r == "ok" || r == "exists" -> {
                 mutItem(jid, it.id) { x -> x.copy(state = "sent", err = "") }
