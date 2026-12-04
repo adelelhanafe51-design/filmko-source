@@ -35,6 +35,18 @@ jobs:
             echo "KEYSTORE_PATH=$RUNNER_TEMP/filmko.jks" >> "$GITHUB_ENV"
           fi
 
+      - name: Seal key (مفتاح فك الشفرة — من Secrets، وإلا التطبيق بيقرا المستندات المختومة فاضية)
+        env:
+          SK: ${{ secrets.SEAL_KEY }}
+        run: |
+          if [ -z "$SK" ]; then
+            echo "::error::Secret SEAL_KEY is missing - the app would ship unable to decrypt titles"
+            exit 1
+          fi
+          printf '%s' "$SK" > "$RUNNER_TEMP/seal.key"
+          echo "::add-mask::$SK"
+          echo "SEAL_KEY_FILE=$RUNNER_TEMP/seal.key" >> "$GITHUB_ENV"
+
       - name: Unit tests
         run: gradle testReleaseUnitTest --no-daemon
 
@@ -46,9 +58,17 @@ jobs:
         run: gradle assembleRelease --stacktrace --no-daemon
 
       - name: Verify APK
+        env:
+          SK: ${{ secrets.SEAL_KEY }}
         run: |
           ls -la app/build/outputs/apk/release/
           unzip -l app/build/outputs/apk/release/*.apk | grep -q classes.dex
+          # المفتاح لازم يكون مزروع فعلاً في الـdex، وإلا المستندات المختومة بتظهر فاضية في التطبيق
+          rm -rf /tmp/dexchk && mkdir -p /tmp/dexchk && cd /tmp/dexchk
+          unzip -o -q "$GITHUB_WORKSPACE"/app/build/outputs/apk/release/*.apk 'classes*.dex'
+          found=0; for f in classes*.dex; do grep -aqF "$SK" "$f" && found=1; done
+          if [ "$found" != 1 ]; then echo "::error::SEAL_KEY not baked into the APK - sealed titles would be invisible"; exit 1; fi
+          echo "seal key baked into the APK: ok"
 
       - uses: actions/upload-artifact@v4
         with:
