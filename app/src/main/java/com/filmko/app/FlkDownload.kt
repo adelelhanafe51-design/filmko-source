@@ -30,6 +30,12 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 
 // =====================================================================
 //  تحميل الفيديو المشفّر: بيتنزّل ويتفك في نفس اللحظة (تدفق واحد، من غير ملف وسيط ولا إعادة معالجة)
@@ -47,6 +53,118 @@ object FlkDl {
     private class FatalIo(m: String) : IOException(m)
 
     private val states = ConcurrentHashMap<Long, St>()
+
+    private const val SEG = 8L * 1024 * 1024   // حجم كل جزء متوازي
+    private const val PAR = 6                  // عدد الأجزاء اللي بتنزل في نفس الوقت
+
+    /** الحجم الكلي الحقيقي من Content-Range (مش من طول النافذة اللي الووركر بيرجّعها). 0 لو مش معروف. */
+    private fun probeTotal(cands: List<String>): Long {
+        for (u in cands) {
+            try {
+                val r = Request.Builder().url(u).header("User-Agent", Net.UA).header("Range", "bytes=0-0").build()
+                Net.client.newCall(r).execute().use { resp ->
+                    if (resp.code == 206) {
+                        val t = resp.header("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: 0L
+                        if (t > 0) return t
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return 0L
+    }
+
+    /** جزء واحد [start..end]: Range + فك التشفير على الموضع الصح + كتابة على نفس الموضع في الملف. بيكمّل من آخر بايت لو الاتصال وقع، وبيبدّل المرايا. */
+    private fun fetchSeg(ch: FileChannel, cands: List<String>, master: ByteArray, name: String, start: Long, end: Long,
+                         done: AtomicLong, stop: AtomicBoolean, startCi: Int) {
+        var attempt = 0
+        var ci = startCi
+        var got = 0L
+        val need = end - start + 1
+        val buf = ByteArray(128 * 1024)
+        while (!stop.get()) {
+            try {
+                val url = cands[ci % cands.size]
+                val b = Request.Builder().url(url).header("User-Agent", Net.UA).header("Range", "bytes=${start + got}-$end")
+                Net.client.newCall(b.build()).execute().use { resp ->
+                    if (resp.code != 206) {
+                        if (resp.code in 400..499) Storage.markBad(url)
+                        throw IOException("http ${resp.code}")
+                    }
+                    val body = resp.body ?: throw IOException("empty")
+                    val cipher = Flk.cipherAt(master, name, start + got)
+                    val inp = body.byteStream()
+                    while (got < need) {
+                        if (stop.get()) throw IOException("stopped")
+                        val n = inp.read(buf, 0, minOf(buf.size.toLong(), need - got).toInt())
+                        if (n < 0) break
+                        Flk.apply(cipher, buf, 0, n)
+                        val bb = ByteBuffer.wrap(buf, 0, n)
+                        var w = 0L
+                        while (bb.hasRemaining()) w += ch.write(bb, start + got + w)
+                        got += n
+                        done.addAndGet(n.toLong())
+                    }
+                }
+                if (got >= need) return
+                throw IOException("short")
+            } catch (e: IOException) {
+                if (stop.get()) throw e
+                if (++attempt > 6 + cands.size * 2) throw e
+                ci++
+                Thread.sleep(minOf(8000L, 500L * attempt))
+            }
+        }
+        throw IOException("stopped")
+    }
+
+    /** تحميل متوازي: PAR أجزاء في نفس الوقت، كل جزء بيتنزل ويتفك ويتكتب في مكانه. أي جزء بيفشل بيتعاد (ومرايا تانية) قبل ما التحميل كله يفشل. */
+    private fun runParallel(ch: FileChannel, st: St, cands: List<String>, master: ByteArray, name: String, total: Long,
+                            onProgress: (Long, Long) -> Unit) {
+        st.total = total
+        val segs = ((total + SEG - 1) / SEG).toInt()
+        val next = AtomicInteger(0)
+        val done = AtomicLong(0)
+        val stop = AtomicBoolean(false)
+        val workers = minOf(PAR, segs)
+        val pool = Executors.newFixedThreadPool(workers)
+        val futs = ArrayList<Future<*>>()
+        for (w in 0 until workers) {
+            futs.add(pool.submit(Runnable {
+                while (!stop.get()) {
+                    val i = next.getAndIncrement()
+                    if (i >= segs) break
+                    val s0 = i * SEG
+                    val e0 = minOf(total, s0 + SEG) - 1
+                    try {
+                        fetchSeg(ch, cands, master, name, s0, e0, done, stop, w)
+                    } catch (x: Exception) {
+                        stop.set(true)
+                        throw x
+                    }
+                }
+            }))
+        }
+        try {
+            var last = 0L
+            while (futs.any { !it.isDone }) {
+                Thread.sleep(250)
+                st.done = done.get()
+                val now = System.nanoTime()
+                if (now - last > 800_000_000L) {
+                    last = now
+                    onProgress(st.done, total)
+                }
+            }
+            for (f in futs) f.get()
+        } finally {
+            stop.set(true)
+            pool.shutdownNow()
+        }
+        st.done = done.get()
+        onProgress(st.done, total)
+        if (st.done < total) throw IOException("short")
+    }
 
     fun isOurs(id: Long) = id >= MIN_ID
 
@@ -113,7 +231,7 @@ object FlkDl {
             val ref = Flk.ref(url) ?: throw FatalIo("bad url")
             val master = Flk.keySync(ref.id) ?: throw FatalIo("no key")
 
-            val out: OutputStream
+            val out: FileOutputStream
             if (Build.VERSION.SDK_INT >= 29) {
                 val cv = ContentValues()
                 cv.put(MediaStore.MediaColumns.DISPLAY_NAME, name)
@@ -122,7 +240,8 @@ object FlkDl {
                 cv.put(MediaStore.MediaColumns.IS_PENDING, 1)
                 val u = res.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv) ?: throw FatalIo("insert")
                 outUri = u
-                out = res.openOutputStream(u) ?: throw FatalIo("open")
+                val pfd = res.openFileDescriptor(u, "rw") ?: throw FatalIo("open")
+                out = java.io.FileOutputStream(pfd.fileDescriptor)
             } else {
                 val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
                 dir.mkdirs()
@@ -137,7 +256,11 @@ object FlkDl {
                 var last = 0L
                 val cands = Storage.order(Flk.srcs(url) + Flk.mirrorsSync(ref.id, ref.name))
                 var ci = 0
-                while (true) {
+                val ptotal = probeTotal(cands)
+                if (ptotal > 0) { st.total = ptotal; onProgress(0L, ptotal) }   // النسبة تبان من أول لحظة وعلى أي حجم
+                if (ptotal > SEG * 2) {
+                    runParallel(out.channel, st, cands, master, ref.name, ptotal, onProgress)
+                } else while (true) {
                     try {
                         val b = Request.Builder().url(cands[ci % cands.size]).header("User-Agent", Net.UA)
                         if (st.done > 0) b.header("Range", "bytes=${st.done}-")
@@ -148,6 +271,7 @@ object FlkDl {
                             val body = resp.body ?: throw IOException("empty")
                             val len = body.contentLength()
                             if (len > 0) st.total = st.done + len
+                            resp.header("Content-Range")?.substringAfter('/')?.toLongOrNull()?.let { if (it > 0) st.total = it }
                             st.status = DownloadManager.STATUS_RUNNING
                             val cipher = Flk.cipherAt(master, ref.name, st.done)
                             val inp = body.byteStream()
@@ -233,7 +357,7 @@ class FlkDownloadService : Service() {
         return NotificationCompat.Builder(this, CH)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(title)
-            .setContentText(if (total > 0) "$pct%" else "جاري التحميل…")
+            .setContentText(if (total > 0) "$pct%  •  ${done / 1048576} / ${total / 1048576} MB" else "جاري التحميل…")
             .setProgress(100, pct, total <= 0)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
