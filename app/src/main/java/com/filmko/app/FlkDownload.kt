@@ -357,7 +357,7 @@ class FlkDownloadService : Service() {
         return NotificationCompat.Builder(this, CH)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(title)
-            .setContentText(if (total > 0) "$pct%  •  ${done / 1048576} / ${total / 1048576} MB" else "جاري التحميل…")
+            .setContentText(if (total > 0) "$pct%" else "جاري التحميل…")
             .setProgress(100, pct, total <= 0)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
