@@ -128,7 +128,7 @@ fun SystemV2() {
     // خمسة تبويبات بس، كل واحد شاشة كاملة بأدواته الحقيقية. مفيش مكان صيانة ولا لوحة إضافة/تحقق عامة،
     // ومفيش أي حاجة من عالم القاعدة البديلة.
     var sub by remember { mutableIntStateOf(0) }
-    val names = listOf("GitHub", "Harness", "المرايا", "تيليجرام")
+    val names = listOf("GitHub", "المرايا", "تيليجرام")
     val token = remember { Integ.get(Integ.VIDLINK).key }
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -196,57 +196,8 @@ fun SystemV2() {
                         WorkListTitle("الشغال دلوقتي")
                         SourcesCard(Sources.VIDEO, "مستودعات الفيديو", showAdd = false, compact = true)
                     }
-                    // Harness: نفس الشكل — إنشاء سريع، ربط التوكن، تحقق وإضافة، وبعدهم اللي شغال
-                    1 -> {
-                        val hctx = LocalContext.current
-                        var htk by remember { mutableStateOf("") }
-                        var horg by remember { mutableStateOf("") }
-                        var hproj by remember { mutableStateOf("") }
-                        var hout by remember { mutableStateOf("") }
-                        var hbusy by remember { mutableStateOf(false) }
-                        val hscope = rememberCoroutineScope()
-                        var hcount by remember { mutableIntStateOf(-1) }
-                        LaunchedEffect(hout) { hcount = try { Machines.accounts().size } catch (_: Exception) { 0 } }
-                        WorkStep(1, "إنشاء سريع") {
-                            GhostButton("افتح Harness", { hctx.openUrl("https://app.harness.io/") }, h = 36.dp)
-                        }
-                        WorkStep(2, "ربط التوكن") {
-                            Text(
-                                if (hcount > 0) "عندك " + hcount + " حساب متصل. الصق توكن حساب جديد تحت وبيتضاف كسطر لوحده — الحساب والـorg والـproject بيتقروا من التوكن"
-                                else "مفيش حساب لسه. الصق توكن حسابك تحت",
-                                fontSize = 12.sp, color = if (hcount > 0) C.Green else C.Muted
-                            )
-                        }
-                        Field("توكن Harness", htk, { htk = it.trim() }, secret = true)
-                        Field("Organization ID (اختياري — بيتقرا من التوكن)", horg, { horg = it.trim() }, ltr = true)
-                        Field("Project ID (اختياري — بيتقرا من التوكن)", hproj, { hproj = it.trim() }, ltr = true)
-                        WorkStep(3, "تحقق وإضافة") {
-                            BrandButton(if (hbusy) "شغال…" else "تحقق وأضف", {
-                                if (!hbusy && htk.isNotBlank()) hscope.launch {
-                                    hbusy = true; hout = "بيتحقق ويضيف…"
-                                    hout = try {
-                                        val nid = Machines.nextId()
-                                        val a = Machines.setToken(nid, htk.trim())
-                                        if (!a.startsWith("✓")) a else {
-                                            // التوكن لوحده كفاية: الحساب والـorg والـproject بيتقروا من Harness
-                                            val b = Machines.autoSetup(nid)
-                                            if (b.startsWith("✓") && (horg.isNotBlank() || hproj.isNotBlank())) {
-                                                val c = Machines.setAccount(nid, nid, horg.trim(), hproj.trim())
-                                                if (!c.startsWith("✓")) b else b + "\n✓ اتحفظت القيم اللي كتبتها"
-                                            } else b
-                                        }
-                                    } catch (e: Exception) { "✗ " + friendlyErr(e) }
-                                    if (hout.startsWith("✓")) { htk = ""; horg = ""; hproj = "" }
-                                    hbusy = false
-                                }
-                            }, h = 36.dp)
-                        }
-                        WorkMsg(hout)
-                        WorkListTitle("الشغال دلوقتي")
-                        HarnessAccounts()
-                    }
                     // المرايا: مرايات GitHub الجديدة والقديمة
-                    2 -> {
+                    1 -> {
                         // قائمة واحدة بس: كل مرآة بتظهر مرة واحدة. مفيش بلوك نسخ احتياطي هنا خالص
                         val mctx = LocalContext.current
                         var mtk by remember { mutableStateOf("") }
@@ -871,52 +822,3 @@ fun TelegramPanel() {
     }
 }
 
-/** حسابات Harness كقائمة: كل حساب كارت بعنوانه وسويتشه وسطر حالته وأزراره */
-@Composable
-fun HarnessAccounts() {
-    val scope = rememberCoroutineScope()
-    var accs by remember { mutableStateOf<List<Machines.Row>>(emptyList()) }
-    var tick by remember { mutableIntStateOf(0) }
-    var msg by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    LaunchedEffect(tick) { accs = try { Machines.accounts() } catch (_: Exception) { emptyList() } }
-    if (accs.isEmpty()) {
-        Text("مفيش حساب Harness مسجل لسه", fontSize = 12.sp, color = C.Muted)
-    }
-    accs.forEachIndexed { i, r ->
-        var delAsk by remember(tick, r.id) { mutableStateOf(false) }
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Card)
-                .border(1.dp, C.Border, RoundedCornerShape(14.dp)).padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Harness " + (i + 1), Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                androidx.compose.material3.Switch(
-                    checked = r.on && r.hasToken,
-                    enabled = r.hasToken && !busy,
-                    onCheckedChange = { v -> scope.launch { busy = true; msg = Machines.setOn(r.id, v); tick++; busy = false } }
-                )
-            }
-            Text(
-                when {
-                    !r.hasToken -> "ناقص توكن"
-                    r.on -> "شغال — بياخد شغل"
-                    else -> "متوقف — احتياطي"
-                },
-                fontSize = 12.sp, color = if (!r.hasToken) C.Red else if (r.on) C.Green else C.Muted
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GhostButton("تحقق", {
-                    if (!busy) scope.launch { busy = true; msg = Machines.verify(r.id); busy = false }
-                }, h = 36.dp, enabled = !busy && r.hasToken)
-                GhostButton(if (delAsk) "تأكيد الحذف" else "حذف", {
-                    if (!delAsk) delAsk = true else scope.launch {
-                        busy = true; msg = Machines.remove(r.id); delAsk = false; tick++; busy = false
-                    }
-                }, h = 36.dp, enabled = !busy)
-            }
-        }
-    }
-    WorkMsg(msg)
-}
