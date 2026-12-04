@@ -168,6 +168,39 @@ object FlkDl {
 
     fun isOurs(id: Long) = id >= MIN_ID
 
+    // سجل التحميلات المكتملة (بيشتغل على كل إصدارات أندرويد، بما فيها اللي قبل 10 اللي مفيهاش MediaStore.Downloads للاستعلام)
+    data class Rec(val name: String, val path: String?, val uri: String?, val size: Long)
+
+    @Synchronized fun records(): List<Rec> = try {
+        val a = org.json.JSONArray(Repo.prefs.getString("flk_dl_list", "[]"))
+        (0 until a.length()).map { i -> a.getJSONObject(i).let { o ->
+            Rec(o.optString("n"), o.optString("p").ifBlank { null }, o.optString("u").ifBlank { null }, o.optLong("s")) } }
+    } catch (_: Exception) { emptyList() }
+
+    @Synchronized private fun saveRecs(l: List<Rec>) {
+        val a = org.json.JSONArray()
+        l.forEach { r -> a.put(org.json.JSONObject().put("n", r.name).put("p", r.path ?: "").put("u", r.uri ?: "").put("s", r.size)) }
+        Repo.prefs.edit().putString("flk_dl_list", a.toString()).apply()
+    }
+
+    fun addRec(r: Rec) = saveRecs(records().filter { it.name != r.name || it.uri != r.uri || it.path != r.path } + r)
+    fun removeRec(r: Rec) = saveRecs(records().filter { !(it.name == r.name && it.uri == r.uri && it.path == r.path) })
+
+    fun recExists(ctx: Context, r: Rec): Boolean {
+        if (r.path != null) return File(r.path).exists()
+        val u = r.uri ?: return false
+        return try { ctx.contentResolver.openFileDescriptor(Uri.parse(u), "r")?.close(); true } catch (_: Exception) { false }
+    }
+
+    /** مسح من التطبيق = مسح الملف الحقيقي من فولدر التنزيلات (الملفات اللي التطبيق نفسه نزّلها بس). */
+    fun deleteRec(ctx: Context, r: Rec) {
+        try {
+            if (r.path != null) { File(r.path).delete(); r.uri?.let { try { ctx.contentResolver.delete(Uri.parse(it), null, null) } catch (_: Exception) {} } }
+            else r.uri?.let { ctx.contentResolver.delete(Uri.parse(it), null, null) }
+        } catch (_: Exception) {}
+        removeRec(r)
+    }
+
     fun start(ctx: Context, url: String, name: String, title: String): Long {
         var nid = System.currentTimeMillis()
         while (states.containsKey(nid)) nid++
@@ -323,6 +356,7 @@ object FlkDl {
                 }
             }
             if (finalUri != null) Repo.prefs.edit().putString("flkuri_$id", finalUri.toString()).apply()
+            try { addRec(Rec(name, outFile?.absolutePath, finalUri?.toString(), if (st.total > 0) st.total else st.done)) } catch (_: Exception) {}
             st.status = DownloadManager.STATUS_SUCCESSFUL
             return true
         } catch (e: Exception) {
