@@ -64,20 +64,37 @@ object SysLog {
     val events = MutableStateFlow<List<Pair<Long, String>>>(emptyList())
     private fun p() = Repo.appCtx.getSharedPreferences("syslog", android.content.Context.MODE_PRIVATE)
 
+    /** أقصى عدد سطور محفوظة، وأقصى عمر ليوم واحد — المسح اليومي بيحصل عند كل تحميل. */
+    private const val CAP = 40
+    private const val MAX_AGE_MS = 24L * 60 * 60 * 1000
+
     fun load() {
         try {
             val a = JSONArray(p().getString("ev", "[]"))
-            events.value = (0 until a.length()).map { val o = a.getJSONObject(it); o.getLong("t") to o.getString("m") }
+            val cutoff = System.currentTimeMillis() - MAX_AGE_MS
+            val kept = (0 until a.length())
+                .map { val o = a.getJSONObject(it); o.getLong("t") to o.getString("m") }
+                .filter { it.first >= cutoff }
+                .takeLast(CAP)
+            events.value = kept
+            if (kept.size != a.length()) save(kept)
+        } catch (_: Exception) { }
+    }
+
+    private fun save(list: List<Pair<Long, String>>) {
+        try {
+            val a = JSONArray()
+            list.forEach { a.put(JSONObject().put("t", it.first).put("m", it.second)) }
+            p().edit().putString("ev", a.toString()).apply()
         } catch (_: Exception) { }
     }
 
     fun add(msg: String) {
         try {
-            val cur = (events.value + (System.currentTimeMillis() to msg)).takeLast(40)
+            val now = System.currentTimeMillis()
+            val cur = (events.value + (now to msg)).filter { it.first >= now - MAX_AGE_MS }.takeLast(CAP)
             events.value = cur
-            val a = JSONArray()
-            cur.forEach { a.put(JSONObject().put("t", it.first).put("m", it.second)) }
-            p().edit().putString("ev", a.toString()).apply()
+            save(cur)
         } catch (_: Exception) { }
     }
 

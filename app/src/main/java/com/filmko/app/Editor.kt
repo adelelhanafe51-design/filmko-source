@@ -150,6 +150,20 @@ fun EditorScreen(id: String?, nav: Nav) {
         val docId = savedId ?: Repo.db.collection("titles").document().id
         val ex = all.firstOrNull { it.id == docId } ?: existing
         val wasPub = ex?.published == true
+        // شارة الجودة: بتتحدد من أعلى جودة منشورة فعلاً للعمل (مش من TMDb) —
+        // ولو لسه مفيش جودات منشورة بتفضل زي ما هي وبتتحدّث لوحدها بعد النشر.
+        if (g("quality").isBlank()) {
+            val have = (ex?.links?.play?.keys ?: emptySet<String>()) + (ex?.links?.dl?.keys ?: emptySet<String>())
+            val label = when {
+                have.any { it == "4k" || it == "2160" } -> "4K"
+                have.any { it == "1440" } -> "1440p QHD"
+                have.any { it == "1080" } -> "1080p Full HD"
+                have.any { it == "720" } -> "720p HD"
+                have.any { it == "480" } -> "480p SD"
+                else -> ex?.quality.orEmpty()
+            }
+            if (label.isNotBlank()) f["quality"] = label
+        }
         val data = hashMapOf<String, Any>(
             "type" to type, "section" to "${origin}_$type",
             "name" to g("name").trim(), "poster" to g("poster").trim(), "main" to g("main").trim(),
