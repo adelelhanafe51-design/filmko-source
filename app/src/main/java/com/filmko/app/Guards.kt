@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -70,14 +71,42 @@ object AkwamGuard {
     suspend fun ask(name: String): String {
         val q = name.trim()
         if (q.length < 2) return "✗ اكتب اسم العمل"
-        return put(
+        val r = put(
             mapOf(
                 "nameOn" to true,
                 "nameReq" to q,
-                "nameState" to "queued",
+                "nameState" to "search",
+                "nameCards" to "",
+                "nameTmdb" to 0,
                 "nameAt" to System.currentTimeMillis()
             )
-        ).let { if (it.startsWith("✓")) "✓ اتطلب: $q — السيرفر بيجيبه ويديه للمهام لوحده" else it }
+        )
+        if (!r.startsWith("✓")) return r
+        // الحارس بيدوّر في TMDb فورًا (ولو الطلب ما وصلش، المراقب على السيرفر بيلقطه خلال 5 دقايق)
+        VidLink.dispatch("akwam.yml", mapOf("mode" to "card"))
+        return "✓ بدوّر في TMDb: $q"
+    }
+
+    /** الأدمن أكّد العمل بالكارت: السيرفر ينزّل وينشر ببيانات TMDb الكاملة */
+    suspend fun confirm(tmdb: Long, kind: String): String {
+        val r = put(mapOf("nameTmdb" to tmdb, "nameKind" to kind, "nameState" to "queued", "nameOn" to true))
+        if (!r.startsWith("✓")) return r
+        VidLink.dispatch("akwam.yml", mapOf("mode" to "name"))
+        return "✓ اتأكد — السيرفر بدأ"
+    }
+
+    /** كروت التأكيد: بوستر واسم وسنة بس (باقي البيانات بتتحفظ للمستخدم على السيرفر) */
+    class Card(val tmdb: Long, val kind: String, val name: String, val year: String, val poster: String)
+    fun cards(): List<Card> {
+        val raw = cfg.value["nameCards"] as? String ?: return emptyList()
+        if (raw.isBlank()) return emptyList()
+        return try {
+            val a = org.json.JSONArray(raw)
+            (0 until a.length()).map {
+                val o = a.getJSONObject(it)
+                Card(o.optLong("tmdb"), o.optString("kind", "movie"), o.optString("name"), o.optString("year"), o.optString("poster"))
+            }
+        } catch (e: Exception) { emptyList() }
     }
 
     fun lastLine(): String {
@@ -170,7 +199,33 @@ fun AkwamNameCard() {
             scope.launch { msg = AkwamGuard.ask(name) }
         }, h = 38.dp, enabled = name.isNotBlank())
         val req = (m["nameReq"] as? String).orEmpty()
+        val st = (m["nameState"] as? String).orEmpty()
         if (req.isNotBlank()) Text("آخر طلب: $req", fontSize = 11.sp, color = C.Muted)
+        if (st == "search") Text("بدوّر في TMDb…", fontSize = 12.sp, color = C.Muted)
+        if (st == "pick") {
+            Text("اختار العمل الصح:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            for (cd in AkwamGuard.cards()) {
+                Row(
+                    Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    coil.compose.AsyncImage(
+                        model = cd.poster.ifBlank { null }, contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.size(48.dp, 72.dp)
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(cd.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 2)
+                        if (cd.year.isNotBlank()) Text(cd.year, fontSize = 11.sp, color = C.Muted)
+                    }
+                    BrandButton("ده هو", { scope.launch { msg = AkwamGuard.confirm(cd.tmdb, cd.kind) } }, h = 34.dp)
+                }
+            }
+        }
+        if (st == "nocard") {
+            Text("مالقيتش على TMDb. أكمل بالاسم بس؟", fontSize = 12.sp, color = C.Muted)
+            GhostButton("كمّل بالاسم", { scope.launch { msg = AkwamGuard.confirm(0, "movie") } }, h = 34.dp)
+        }
         if (msg.isNotBlank()) Text(msg, fontSize = 11.sp, color = if (msg.startsWith("✓")) C.Green else C.Red)
     }
 }

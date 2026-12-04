@@ -461,6 +461,13 @@ object VidLink {
     fun cfg() = Sources.activeCfg(Sources.VIDEO) ?: Integ.get(Integ.VIDLINK)
     fun repo(): String = cfg().x("repo")
 
+    /** يشغّل workflow على المستودع فورًا (نفس توكن الرفع). بيرجع true لو GitHub قبل الطلب (204) */
+    suspend fun dispatch(wf: String, inputs: Map<String, String>): Boolean = try {
+        val j = JSONObject()
+        for ((k, v) in inputs) j.put(k, v)
+        gh("/actions/workflows/$wf/dispatches", "POST", JSONObject().put("ref", "main").put("inputs", j).toString()).code == 204
+    } catch (e: Exception) { false }
+
     private fun hdr(tok: String = cfg().key.trim()) =
         mapOf("Authorization" to "Bearer $tok", "Accept" to "application/vnd.github+json")
 

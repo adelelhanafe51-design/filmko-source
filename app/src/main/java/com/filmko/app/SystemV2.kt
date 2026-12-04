@@ -398,7 +398,11 @@ fun LogTab() {
                 val ok = m["state"] as? String
                 val res = when (ok) { "ok" -> "تم"; "running" -> "شغال"; "failed" -> "فشل: " + (m["reasonAr"] as? String).orEmpty(); else -> ok.orEmpty() }
                 val doc = ((m["docPath"] as? String).orEmpty()).substringAfterLast('/')
-                Text(hhmm((m["at"] as? String).orEmpty()) + "  " + stg + "  " + res + (if (doc.isNotBlank()) "  " + doc else ""), fontSize = 11.sp, color = if (ok == "failed") C.Red else C.Soft)
+                // نسخة الكود اللي اشتغلت + المصدر: يبان في السجل كل حارس شغال على أنهي نسخة ومن فين
+                val cm = (m["commit"] as? String).orEmpty()
+                val sr = (m["src"] as? String).orEmpty()
+                val meta = (if (sr.isNotBlank()) "  " + sr else "") + (if (cm.isNotBlank()) "  v" + cm else "")
+                Text(hhmm((m["at"] as? String).orEmpty()) + "  " + stg + "  " + res + (if (doc.isNotBlank()) "  " + doc else "") + meta, fontSize = 11.sp, color = if (ok == "failed") C.Red else C.Soft)
             }
         }
         ev.reversed().forEach { (t, m) -> Text(buildAnnotatedString { withStyle(SpanStyle(color = C.Red, fontWeight = FontWeight.Bold)) { append("سيرفر") }; append("  " + fmtDate(t) + "  " + m) }, fontSize = 12.sp, color = C.Soft) }
