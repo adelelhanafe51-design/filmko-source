@@ -845,3 +845,39 @@ fun TelegramPanel() {
     }
 }
 
+
+/** أي توكن وقف شغله (svcstatus): سطر واضح في نفس تبويبه عشان يتحذف ويتضاف غيره. */
+@Composable
+private fun SvcStatus(kind: String) {
+    var rows by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var tick by remember { mutableStateOf(0) }
+    LaunchedEffect(tick) {
+        rows = try {
+            val q = Repo.db.collection("svcstatus").get().await()
+            q.documents.mapNotNull { d ->
+                if ((d.getString("kind") ?: "") != kind) return@mapNotNull null
+                val st = d.getString("status").orEmpty()
+                val rs = d.getString("reason").orEmpty()
+                val lb = d.getString("label").orEmpty().ifBlank { d.id }
+                if (st.isBlank() || st == "ok") null else lb to (if (rs.isBlank()) st else rs)
+            }
+        } catch (_: Exception) { emptyList() }
+    }
+    if (rows.isEmpty()) return
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        rows.forEach { r ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Text(r.first, fontSize = 12.sp, color = C.Muted, maxLines = 1)
+                    Text(r.second, fontSize = 11.sp, color = C.Muted, maxLines = 1)
+                }
+                Text(
+                    if (r.second.contains("limit")) "محدود مؤقتًا" else "متوقف — احذفه",
+                    fontSize = 12.sp,
+                    color = androidx.compose.ui.graphics.Color(0xFFE53935),
+                    modifier = Modifier.clickable { tick++ }
+                )
+            }
+        }
+    }
+}
