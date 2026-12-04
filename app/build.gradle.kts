@@ -18,8 +18,8 @@ android {
         applicationId = "com.filmko.app"
         minSdk = 23
         targetSdk = 34
-        versionCode = 136
-        versionName = "2.8.51"
+        versionCode = 137
+        versionName = "2.8.52"
         // مفتاح الختم من ملف خارج الريبو (غير موجود = فاضي، والقراءة العادية تفضل شغالة)
         val sealFile = System.getenv("SEAL_KEY_FILE")?.let { File(it) }
         val sealKey = if (sealFile != null && sealFile.exists()) sealFile.readText().trim() else ""
