@@ -75,7 +75,51 @@ object Flk {
             if (t.isBlank()) "" else RESOLVER + java.net.URLEncoder.encode(u, "UTF-8") + "&t=" + java.net.URLEncoder.encode(t, "UTF-8")
         } else ""
 
+    // ---- المسار الثابت أولاً (قرار عادل 5:55) ----
+    // ملف واحد على الـCDN فيه المرايا والمفتاح مع بعض: {"vm":{file:[urls]},"vk":{"k":base64}}
+    // طلب واحد بدل قراءتين Firestore على المسار الحرج، والفايرستور احتياطي بس بعد فشل أو مهلة.
+    const val STATIC_K = "https://filmko-main.web.app/cat/k/"
+    class StaticDoc(val vm: org.json.JSONObject?, val key: ByteArray?)
+    private val staticCache = ConcurrentHashMap<String, StaticDoc>()
+    private val staticFail = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+
+    fun staticDoc(id: String): StaticDoc? {
+        staticCache[id]?.let { return it }
+        if (staticFail.contains(id)) return null
+        var c: java.net.HttpURLConnection? = null
+        return try {
+            c = (java.net.URL(STATIC_K + id + ".json").openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 2500
+                readTimeout = 2500
+                requestMethod = "GET"
+                useCaches = true
+                setRequestProperty("Accept", "application/json")
+            }
+            if (c.responseCode != 200) {
+                staticFail.add(id)
+                null
+            } else {
+                val body = c.inputStream.bufferedReader().use { it.readText() }
+                val j = org.json.JSONObject(body)
+                val vm = j.optJSONObject("vm")
+                val ks = j.optJSONObject("vk")?.optString("k").orEmpty()
+                val kb = if (ks.isNotEmpty()) Base64.decode(ks, Base64.NO_WRAP) else null
+                val d = StaticDoc(vm, if (kb != null && kb.size == 32) kb else null)
+                if (d.vm != null || d.key != null) staticCache[id] = d else staticFail.add(id)
+                d
+            }
+        } catch (e: Exception) {
+            null
+        } finally {
+            try { c?.disconnect() } catch (_: Exception) {}
+        }
+    }
+
     fun mirrors(id: String, name: String): List<String> {
+        staticDoc(id)?.vm?.optJSONArray(name.replace(Regex("[^A-Za-z0-9]"), "_"))?.let { arr ->
+            val r = (0 until arr.length()).mapNotNull { i -> arr.optString(i).takeIf { it.isNotBlank() }?.let(::direct)?.takeIf { u -> u.isNotBlank() } }
+            if (r.isNotEmpty()) return r
+        }
         val d = GhStore.doc("vmirrors/$id")
         val l = d.get(name.replace(Regex("[^A-Za-z0-9]"), "_")) as? List<*> ?: return emptyList()
         return l.mapNotNull { (it as? String)?.let(::direct)?.takeIf { u -> u.isNotBlank() } }
@@ -83,6 +127,11 @@ object Flk {
 
     /** نفس mirrors لكن بيقرا من السيرفر وقت التشغيل (من خيط خلفية بس) بدل الكاش اللي ممكن يكون فاضي أو قديم. لو النت وقع بيرجع للكاش. */
     fun mirrorsSync(id: String, name: String): List<String> {
+        // الثابت أولاً: طلب واحد على الـCDN (المفتاح بيتخزن من نفس الرد في keySync)
+        staticDoc(id)?.vm?.optJSONArray(name.replace(Regex("[^A-Za-z0-9]"), "_"))?.let { arr ->
+            val r = (0 until arr.length()).mapNotNull { i -> arr.optString(i).takeIf { it.isNotBlank() }?.let(::direct)?.takeIf { u -> u.isNotBlank() } }
+            if (r.isNotEmpty()) return r
+        }
         try {
             val s = Tasks.await(Repo.db.collection("vmirrors").document(id).get(), 8, TimeUnit.SECONDS)
             val l = s.get(name.replace(Regex("[^A-Za-z0-9]"), "_")) as? List<*>
@@ -98,6 +147,8 @@ object Flk {
     // وFirestore نفسه بيحتفظ بنسخة محلية فبيشتغل حتى لو النت قطع بعد أول مرة.
     fun keySync(id: String): ByteArray? {
         keys[id]?.let { return it }
+        // الثابت أولاً: نفس الملف اللي فيه المرايا، من غير أي قراءة Firestore
+        staticDoc(id)?.key?.let { keys[id] = it; return it }
         return try {
             val snap = Tasks.await(Repo.db.collection("vkeys").document(id).get(), 20, TimeUnit.SECONDS)
             val k = snap.getString("k")?.let { Base64.decode(it, Base64.NO_WRAP) }
