@@ -116,7 +116,8 @@ object Flk {
     }
 
     fun mirrors(id: String, name: String): List<String> {
-        staticDoc(id)?.vm?.optJSONArray(name.replace(Regex("[^A-Za-z0-9]"), "_"))?.let { arr ->
+        // كاش بس: ممنوع أي شبكة هنا (بتتنادى من الواجهة على الخيط الرئيسي) - الجلب في mirrorsSync/keySync
+        staticCache[id]?.vm?.optJSONArray(name.replace(Regex("[^A-Za-z0-9]"), "_"))?.let { arr ->
             val r = (0 until arr.length()).mapNotNull { i -> arr.optString(i).takeIf { it.isNotBlank() }?.let(::direct)?.takeIf { u -> u.isNotBlank() } }
             if (r.isNotEmpty()) return r
         }
