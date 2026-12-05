@@ -24,7 +24,7 @@ object Cat {
 
     /** كل العناوين المنشورة من الفهرس الساكن */
     suspend fun titles(): List<Title> = try {
-        val j = JSONObject(httpGet(base() + "index.json"))
+        val j = JSONObject(quick(base() + "index.json"))
         val arr = j.optJSONArray("titles") ?: return emptyList()
         (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
@@ -37,7 +37,7 @@ object Cat {
 
     /** حلقات مسلسل من ملفه الساكن /cat/e/<id>.json */
     suspend fun episodes(titleId: String): List<Episode> = try {
-        val j = JSONObject(httpGet(base() + "e/" + titleId + ".json"))
+        val j = JSONObject(quick(base() + "e/" + titleId + ".json"))
         val arr = j.optJSONArray("eps") ?: return emptyList()
         (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
@@ -45,6 +45,85 @@ object Cat {
             episodeOf(id, Seal.open(id, mapOfJson(o)))
         }.sortedWith(compareBy({ it.season }, { it.number }))
     } catch (_: Throwable) { emptyList() }
+
+    /** مهلة قصيرة (1.5 ث): فشل سريع أهم من الانتظار — مفيش تعليق للمستخدم */
+    private suspend fun quick(u: String): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val c = java.net.URL(u).openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 1500
+        c.readTimeout = 1500
+        c.useCaches = false
+        try {
+            c.inputStream.bufferedReader().readText()
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** إعدادات التطبيق من /cat/app.json (latestCode/minCode/notesAr…) — تتقرا قبل فايرستور */
+    suspend fun appCfg(): Map<String, Any?> = try {
+        val j = JSONObject(quick(base() + "app.json"))
+        j.optJSONObject("cfg")?.let { mapOfJson(it) } ?: emptyMap()
+    } catch (_: Throwable) { emptyMap() }
+
+    private val TID = Regex("^(ak[a-z0-9]{10})(?:s[0-9]{2}e[0-9]{3})$")
+
+    /**
+     * خريطة المرايا والمفاتيح: /cat/k/<id>.json وبعده /cat/m/<id>.json.
+     * الصيغة: vm: "<itemId>_<quality>" -> [روابط]. بنحوّلها لنفس شكل Links بتاع المستند.
+     */
+    suspend fun links(id: String): Links = try {
+        val tid = TID.find(id)?.groupValues?.get(1) ?: id
+        var body: String? = null
+        for (p in listOf("k/", "m/")) {
+            val b = try { quick(base() + p + tid + ".json") } catch (_: Throwable) { null }
+            if (!b.isNullOrBlank() && b.trimStart().startsWith("{")) { body = b; break }
+        }
+        val vm = body?.let { JSONObject(it).optJSONObject("vm") } ?: return Links()
+        val play = LinkedHashMap<String, String>()
+        val dl = LinkedHashMap<String, String>()
+        val keys = vm.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            if (!k.startsWith(id + "_")) continue
+            val q = k.removePrefix(id + "_")
+            val arr = vm.optJSONArray(k) ?: continue
+            val first = (0 until arr.length()).map { arr.optString(it) }.firstOrNull { s ->
+                s.startsWith("https://") || s.startsWith("tg://") || s.startsWith("kd://") || s.startsWith("mf://") || s.startsWith("flk://")
+            } ?: continue
+            play[q] = first
+            dl[q] = first
+        }
+        Links("", play, dl)
+    } catch (_: Throwable) { Links() }
+
+    /** كل لينكات عمل واحد من ملف واحد (/cat/k/<titleId>.json أو m) — id -> Links، لمجموعة حلقات مرة واحدة */
+    suspend fun allLinks(titleId: String, ids: List<String>): Map<String, Links> = try {
+        var body: String? = null
+        for (p in listOf("k/", "m/")) {
+            val b = try { quick(base() + p + titleId + ".json") } catch (_: Throwable) { null }
+            if (!b.isNullOrBlank() && b.trimStart().startsWith("{")) { body = b; break }
+        }
+        val vm = body?.let { JSONObject(it).optJSONObject("vm") } ?: return emptyMap()
+        val out = HashMap<String, Links>()
+        for (id in ids) {
+            val play = LinkedHashMap<String, String>()
+            val dl = LinkedHashMap<String, String>()
+            val keys = vm.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                if (!k.startsWith(id + "_")) continue
+                val q = k.removePrefix(id + "_")
+                val arr = vm.optJSONArray(k) ?: continue
+                val first = (0 until arr.length()).map { arr.optString(it) }.firstOrNull { s ->
+                    s.startsWith("https://") || s.startsWith("tg://") || s.startsWith("kd://") || s.startsWith("mf://") || s.startsWith("flk://")
+                } ?: continue
+                play[q] = first
+                dl[q] = first
+            }
+            if (play.isNotEmpty()) out[id] = Links("", play, dl)
+        }
+        out
+    } catch (_: Throwable) { emptyMap() }
 
     private fun titleOf(id: String, m: Map<String, Any?>): Title? = Title(
         id = id,

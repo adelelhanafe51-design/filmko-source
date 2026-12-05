@@ -110,6 +110,12 @@ fun DetailsBody(t: Title, all: List<Title>, nav: Nav) {
 
     LaunchedEffect(t.id) { Stats.view(t) }
 
+    // الحلقات اللي مستندها من غير لينكات (429 أو لسه): بنجيب خريطة المرايا من /cat/k مرة واحدة (ملف واحد للعمل كله)
+    var catEps by remember(t.id) { mutableStateOf<Map<String, Links>>(emptyMap()) }
+    LaunchedEffect(t.id, eps) {
+        if (eps.any { it.links.isEmpty() }) catEps = try { Cat.allLinks(t.id, eps.map { it.id }) } catch (_: Throwable) { emptyMap() }
+    }
+
     // تحميل أول جزء من الفيديو مسبقًا ليبدأ التشغيل فورًا عند الضغط على تشغيل
     LaunchedEffect(t.id, eps, lastId) {
         val l = if (!t.isSeries) t.links
@@ -197,7 +203,8 @@ fun DetailsBody(t: Title, all: List<Title>, nav: Nav) {
                 }
                 items(eps.filter { it.season == season }, key = { it.id }) { e ->
                     // حلقه من غير أي لينك تشغيل: تتعلم "لسه هتنزل" والضغط عليها ميفتحش اللاعب
-                    val soon = e.links.main.isBlank() && e.links.play.values.all { it.isBlank() }
+                    val el = if (!e.links.isEmpty()) e.links else (catEps[e.id] ?: e.links)
+                    val soon = el.isEmpty()
                     Row(
                         Modifier.fillMaxWidth().tvFocus(RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)).background(C.Card)
                             .clickable { if (!soon) run { Support.gate(ctx, t.id) { nav.push(Screen.Play(t.id, e.id)) } } }.padding(8.dp),

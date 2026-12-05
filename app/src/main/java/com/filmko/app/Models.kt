@@ -29,7 +29,10 @@ data class Links(
     val main: String = "",
     val play: Map<String, String> = emptyMap(),
     val dl: Map<String, String> = emptyMap()
-)
+) {
+    /** مفيش أي لينك خالص (مستند فايرستور لسه من غير لينكات) */
+    fun isEmpty(): Boolean = main.isBlank() && play.isEmpty() && dl.isEmpty()
+}
 
 data class Title(
     val id: String,

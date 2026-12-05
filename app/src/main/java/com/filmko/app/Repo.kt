@@ -55,7 +55,15 @@ object Repo {
         if (auth.currentUser?.email != null) auth.signOut()
         Stats.init()
         startTitles()
-        db.collection("config").document("app").addSnapshotListener { s, _ -> appCfg.value = s?.data ?: emptyMap() }
+        // الإعدادات: الملف الساكن /cat/app.json أولًا (بلا كوتة، وبيفضل شغال لو فايرستور 429)، وفايرستور يحدّث بعدها لو رد
+        kotlinx.coroutines.GlobalScope.launch {
+            val c = try { Cat.appCfg() } catch (_: Throwable) { emptyMap() }
+            if (c.isNotEmpty() && appCfg.value.isEmpty()) appCfg.value = c
+        }
+        db.collection("config").document("app").addSnapshotListener { s, _ ->
+            val d = s?.data
+            if (d != null && d.isNotEmpty()) appCfg.value = d
+        }
         db.collection("config").document("dbptr").addSnapshotListener { s, _ -> DbSwitch.cachePointer(appCtx, s?.getString("url"), s?.getString("pub")) }
         kotlinx.coroutines.GlobalScope.launch { kotlinx.coroutines.delay(20_000L); DbSwitch.checkPointer(appCtx); DbSwitch.autoFailover(appCtx) }
         Thread { try { Thread.sleep(20_000L); Storage.watch(); Support.watch() } catch (_: Throwable) {} }.start()
@@ -67,6 +75,16 @@ object Repo {
 
     fun startTitles() {
         reg?.remove()
+        // الكتالوج الساكن /cat/index.json أولًا: بيظهر فورًا وبيشتغل لو فايرستور 429؛ فايرستور يستبدله لو رد
+        if (!loaded.value) kotlinx.coroutines.GlobalScope.launch {
+            val l = try { Cat.titles() } catch (_: Throwable) { emptyList() }
+            if (l.isNotEmpty() && !loaded.value) {
+                titles.value = l
+                loaded.value = true
+                fromCache.value = true
+                loadError.value = false
+            }
+        }
         reg = db.collection("titles").orderBy("createdAt", Query.Direction.DESCENDING).limit(limit)
             .addSnapshotListener(kotlinx.coroutines.Dispatchers.IO.asExecutor()) { s, e ->
                 if (s != null) {
@@ -158,6 +176,11 @@ object Repo {
     }
 
     fun episodes(titleId: String): Flow<List<Episode>> = callbackFlow {
+        // الحلقات من /cat/e/<id>.json أولًا (سريع وبلا كوتة)، وفايرستور يحدّث بعدها لو رد
+        kotlinx.coroutines.GlobalScope.launch {
+            val l = try { Cat.episodes(titleId) } catch (_: Throwable) { emptyList() }
+            if (l.isNotEmpty()) trySend(l)
+        }
         val r = db.collection("titles").document(titleId).collection("episodes")
             .addSnapshotListener { s, e ->
                 if (s != null) {

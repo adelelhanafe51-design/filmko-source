@@ -147,8 +147,18 @@ fun PlayerBody(t: Title, ep: Episode?, eps: List<Episode>, nav: Nav) {
     val si = rememberScreenInfo()
     val tv = si.tv
     val rootFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-    val links = ep?.links ?: t.links
+    val baseLinks = ep?.links ?: t.links
     val key = ep?.id ?: t.id
+    // مستند فايرستور من غير لينكات (429 أو لسه متكتبتش): بنجيبها من /cat/k/<id>.json أو /cat/m/<id>.json
+    var catLinks by remember(key) { mutableStateOf<Links?>(null) }
+    var catTried by remember(key) { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(key) {
+        if (baseLinks.isEmpty()) {
+            catLinks = try { Cat.links(key) } catch (_: Throwable) { null }
+        }
+        catTried = true
+    }
+    val links = if (baseLinks.isEmpty() && catLinks != null) catLinks!! else baseLinks
 
     var quality by remember(key) {
         mutableStateOf(
@@ -187,7 +197,7 @@ fun PlayerBody(t: Title, ep: Episode?, eps: List<Episode>, nav: Nav) {
     val url = remember(rawUrl) { Media.normalize(rawUrl) }
     // مفيش أي لينك تشغيل (الحلقه لسه مش منزله): منفتحش اللاعب خالص بدل شاشة 00:00
     if (url.isBlank()) {
-        ComingSoonScreen(t, ep, nav)
+        if (!catTried) ComingSoonWaiting() else ComingSoonScreen(t, ep, nav)
         return
     }
     var kind by remember(url) { mutableStateOf(if (url.isBlank()) Kind.UNKNOWN else Media.kindOf(url)) }
@@ -804,6 +814,14 @@ private val AUTOPLAY_JS = """
   go();
 })();
 """.trimIndent()
+
+// انتظار قصير (1.5 ث كحد أقصى) لحد ما نعرف لينك التشغيل من /cat/k أو /cat/m
+@Composable
+private fun ComingSoonWaiting() {
+    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        Text("بنجهّز التشغيل…", color = Color(0xFFB9B2A2), fontSize = 13.sp)
+    }
+}
 
 // شاشه "لسه هتنزل": بتظهر بدل اللاعب لما الحلقه ملهاش لينك تشغيل.
 @Composable
