@@ -60,8 +60,9 @@ class HomeOpts(private val c: Map<String, Any?>) {
     val slider = b("hmSlider", true)
     val auto = b("hmAuto", true)
     val secs = i("hmSecs", 5, 2, 20)
-    val perSec = i("hmPer", 2, 1, 2)
-    val max = i("hmMax", 6, 1, 8)
+    // الشريحه ثابته: كارت واحد من كل قسم، 4 كروت بالظبط — حتى لو الإعدادات في الفايرستور على 5 أو 6
+    val perSec = 1
+    val max = 4
     val badges = b("hmBadges", true)
     val tint = b("hmTint", true)
     val story = b("hmStory", true)
@@ -77,22 +78,25 @@ class HomeOpts(private val c: Map<String, Any?>) {
 
     // أحدث عمل من كل قسم من الأربعة (بالتناوب بينهم)، والمثبّت من الإدارة في الأول
     fun slides(sorted: List<Title>, hidden: Set<String>): List<Title> {
+        // آخر عمل اتضاف (createdAt) — مش تاريخ الإنتاج — هو اللي بيدخل الشريحه.
+        // شروط الاستبعاد زي ما هي (بوستر فاضي / hmExcl)، ولو قسم اتقصّى بنكمّل من نفس القسم أو من الأحدث عمومًا.
         val pool = sorted.filter { it.poster.isNotBlank() && it.id !in excluded }
-        val per = SECTIONS.map { it.first }.filter { it !in hidden && it !in sliderHide }
-            .map { s -> pool.filter { it.section == s }.take(perSec) }
-        val rr = ArrayList<Title>()
-        for (n in 0 until perSec) per.forEach { lst -> lst.getOrNull(n)?.let { rr.add(it) } }
-        val pins = pinned.mapNotNull { id -> sorted.firstOrNull { it.id == id } }.filter { it.id !in excluded }
-        // لو الأقسام مش مليانة (مثلًا الأفلام العربي بس منشورة) نكمّل بأحدث الأعمال من كله لحد العدد الأقصى، فالسلايدر يفضل بيلف
-        val first = (pins + rr).distinctBy { it.id }
-        val cnt = HashMap<String, Int>(); first.forEach { cnt[it.section] = (cnt[it.section] ?: 0) + 1 }
-        val fill = ArrayList<Title>()
-        for (t in pool) {
-            if (t.section in hidden || t.section in sliderHide || first.any { it.id == t.id }) continue
-            if ((cnt[t.section] ?: 0) >= perSec) continue
-            cnt[t.section] = (cnt[t.section] ?: 0) + 1; fill.add(t)
+            .sortedWith(compareByDescending<Title> { it.createdAt })
+        val secs = SECTIONS.map { it.first }.filter { it !in hidden && it !in sliderHide }
+        val out = ArrayList<Title>()
+        for (s in secs) {
+            val t = pool.firstOrNull { it.section == s && out.none { o -> o.id == it.id } } ?: continue
+            out.add(t)
         }
-        return (first + fill).distinctBy { it.id }.take(max)
+        for (id in pinned) {
+            val t = pool.firstOrNull { it.id == id } ?: continue
+            if (out.none { it.id == t.id }) out.add(0, t)
+        }
+        if (out.size < max) for (t in pool) {
+            if (out.size >= max) break
+            if (out.none { it.id == t.id }) out.add(t)
+        }
+        return out.distinctBy { it.id }.take(max)
     }
 }
 
