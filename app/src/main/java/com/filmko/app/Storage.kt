@@ -61,6 +61,36 @@ object Storage {
         return good + bad
     }
 
+    // ---- اختيار المرآة بالأسرع (أمر عادل 6:00) ----
+    // بنقيس زمن استجابة كل مرآة في الخلفية (طلب Range صغير) وبنرتّب المرايا بالقياس في المرة الجاية.
+    // مفيش أي تأخير على البدء: أول مرة الترتيب زي ما هو والقياس بيحصل بالتوازي، وبعدها الأسرع بيبقى الأول.
+    private val lat = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val probing = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    fun noteLatency(u: String, ms: Long) { if (ms in 1..20_000) lat[u] = ((lat[u] ?: ms) * 3 + ms) / 4 }
+
+    fun probeAsync(u: String) {
+        if (u.isBlank() || !u.startsWith("http")) return
+        if (probing.putIfAbsent(u, true) != null) return
+        Thread {
+            val t0 = android.os.SystemClock.elapsedRealtime()
+            try {
+                val rq = Request.Builder().url(u).header("User-Agent", Net.UA).header("Range", "bytes=0-0").build()
+                Net.client.newCall(rq).execute().use { if (it.code in 200..299) noteLatency(u, android.os.SystemClock.elapsedRealtime() - t0) }
+            } catch (_: Throwable) {
+            } finally { probing.remove(u) }
+        }.start()
+    }
+
+    /** ترتيب المرايا: الميتة آخراً، وبعدين الأسرع حسب القياس، وغير المقيس يتقاس في الخلفية */
+    fun byLatency(urls: List<String>): List<String> {
+        val u = order(urls)
+        if (lat.isEmpty()) { u.take(3).forEach { probeAsync(it) }; return u }
+        val sorted = u.sortedBy { lat[it] ?: Long.MAX_VALUE }
+        sorted.take(3).forEach { probeAsync(it) }
+        return sorted
+    }
+
     fun watch() {
         if (watching) return
         watching = true

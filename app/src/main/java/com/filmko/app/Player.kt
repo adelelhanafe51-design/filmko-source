@@ -233,6 +233,7 @@ fun PlayerBody(t: Title, ep: Episode?, eps: List<Episode>, nav: Nav) {
         if (kind == Kind.UNKNOWN) return@LaunchedEffect
         errMsg = ""
         errCode = ""
+        TStart.begin()   // ضغط التشغيل: بداية قياس زمن البدء (أمر عادل 5:59)
         val pos = if (exo.mediaItemCount > 0) exo.currentPosition else Repo.getPos(key)
         exo.setMediaItem(mediaItemFor(url, kind), pos.coerceAtLeast(0L))
         exo.prepare()
@@ -284,6 +285,7 @@ fun PlayerBody(t: Title, ep: Episode?, eps: List<Episode>, nav: Nav) {
     DisposableEffect(exo) {
         val l = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_BUFFERING && ui.firstFrame) TStart.stall()
                 ui.buffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY) {
                     errMsg = ""
@@ -304,6 +306,12 @@ fun PlayerBody(t: Title, ep: Episode?, eps: List<Episode>, nav: Nav) {
 
             override fun onRenderedFirstFrame() {
                 ui.firstFrame = true
+                TStart.markFrame()
+                // سطر واحد بعد أول فريم: إجمالي البدء وتفصيله (يختفي لوحده)
+                try {
+                    val msg = TStart.line()
+                    if (msg.isNotBlank()) android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_LONG).show()
+                } catch (_: Throwable) {}
             }
 
             override fun onPlayerError(error: PlaybackException) {
