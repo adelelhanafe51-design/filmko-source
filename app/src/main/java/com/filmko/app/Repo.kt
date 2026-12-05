@@ -41,6 +41,13 @@ object Repo {
     val chatBanned = MutableStateFlow(false)
     // فشل قراءة المحتوى (صلاحيات/شبكة/خدمة واقفة) قبل ما أي بيانات توصل
     val loadError = MutableStateFlow(false)
+    // Firestore وقع أو رجّع 429 (حد القراءات): باقي الجلسة تكمل على الفهرس الثابت (عادل 6:22)
+    @Volatile var fsDown = false
+    internal fun noteErr(e: Throwable?) {
+        val m = (e?.message ?: "").lowercase()
+        val c = (e as? com.google.firebase.firestore.FirebaseFirestoreException)?.code?.name?.lowercase() ?: ""
+        if (c.contains("resource_exhausted") || c.contains("unavailable") || m.contains("429") || m.contains("quota") || m.contains("exhausted")) fsDown = true
+    }
 
     @Volatile var lastActivity = System.currentTimeMillis()
     var limit = 60L
@@ -67,6 +74,9 @@ object Repo {
 
     fun startTitles() {
         reg?.remove()
+        reg = null
+        // Firestore وقع قبل كده في نفس الجلسة: الثابت على طول، ومن غير listener بيصرف قراءات على الفاضي
+        if (fsDown) { staticTitles(); return }
         reg = db.collection("titles").orderBy("createdAt", Query.Direction.DESCENDING).limit(limit)
             .addSnapshotListener(kotlinx.coroutines.Dispatchers.IO.asExecutor()) { s, e ->
                 if (s != null) {
@@ -78,12 +88,32 @@ object Repo {
                     try { AutoPilot.pruneMissing() } catch (_: Throwable) {}
                     loadError.value = false
                 } else if (e != null) {
+                    noteErr(e)
                     if (!loaded.value) loadError.value = true
-                    // إعادة المحاولة بتأخير متزايد (3 ث ثم 6 ثم 12 ... بحد أقصى دقيقة)
+                    // Firestore ما وصلش: الفهرس الثابت فورًا (الشاشة تبقى شغالة) وبعدها إعادة محاولة بتأخير متزايد
+                    if (!loaded.value) staticTitles()
+                    if (fsDown) return@addSnapshotListener
                     val wait = minOf(60_000L, 3_000L shl minOf(retryN, 5)); retryN++
                     kotlinx.coroutines.GlobalScope.launch { kotlinx.coroutines.delay(wait); startTitles() }
                 }
             }
+        // مهلة 1.5 ثانية: لو Firestore عدّى المهلة من غير رد نعرض الثابت، ولو وصل بعدها بياخد مكانه
+        kotlinx.coroutines.GlobalScope.launch {
+            kotlinx.coroutines.delay(1500L)
+            if (!loaded.value) staticTitles()
+        }
+    }
+
+    /** الفهرس الثابت (CDN) كاحتياطي. Firestore لو وصل بعد كده بيستبدله لأنه بيكتب titles.value. */
+    private fun staticTitles() {
+        if (titles.value.isNotEmpty()) return
+        try {
+            val st = StaticCat.titles() ?: return
+            titles.value = st + extra.values.filter { e2 -> st.none { it.id == e2.id } }
+            loaded.value = true
+            fromCache.value = true
+            loadError.value = false
+        } catch (_: Throwable) {}
     }
 
     /** رقم العمل (qn) -> معرّف الوثيقة. للينك المرقّم: https://<host>/3 أو /3.jpg */
@@ -140,14 +170,26 @@ object Repo {
     }
 
     fun episodes(titleId: String): Flow<List<Episode>> = callbackFlow {
-        val r = db.collection("titles").document(titleId).collection("episodes")
-            .addSnapshotListener { s, _ ->
-                if (s != null) {
-                    trySend(s.documents.mapNotNull { it.toEpisode() }
-                        .sortedWith(compareBy({ it.season }, { it.number })))
+        var got = false
+        var r: ListenerRegistration? = null
+        // Firestore أولاً (عادل 6:22)
+        if (!fsDown) {
+            r = db.collection("titles").document(titleId).collection("episodes")
+                .addSnapshotListener { s, e ->
+                    if (e != null) noteErr(e)
+                    if (s != null) {
+                        got = true
+                        trySend(s.documents.mapNotNull { it.toEpisode() }
+                            .sortedWith(compareBy({ it.season }, { it.number })))
+                    }
                 }
-            }
-        awaitClose { r.remove() }
+        }
+        // مهلة 1.5 ثانية: لو Firestore ما ردّش، حلقات الملف الثابت /cat/e/<id>.json
+        val wd = launch(kotlinx.coroutines.Dispatchers.IO) {
+            if (!fsDown) kotlinx.coroutines.delay(1500L)
+            if (!got) StaticCat.episodes(titleId)?.let { e -> got = true; trySend(e) }
+        }
+        awaitClose { r?.remove(); wd.cancel() }
     }
 
     fun rows(col: String, order: String, max: Long): Flow<List<Pair<String, Map<String, Any?>>>> = callbackFlow {

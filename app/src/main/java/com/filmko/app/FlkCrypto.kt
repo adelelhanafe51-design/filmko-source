@@ -128,19 +128,32 @@ object Flk {
 
     /** نفس mirrors لكن بيقرا من السيرفر وقت التشغيل (من خيط خلفية بس) بدل الكاش اللي ممكن يكون فاضي أو قديم. لو النت وقع بيرجع للكاش. */
     fun mirrorsSync(id: String, name: String): List<String> {
-        // الثابت أولاً: طلب واحد على الـCDN (المفتاح بيتخزن من نفس الرد في keySync)
-        staticDoc(id)?.vm?.optJSONArray(name.replace(Regex("[^A-Za-z0-9]"), "_"))?.let { arr ->
+        val k = name.replace(Regex("[^A-Za-z0-9]"), "_")
+        // فايرستور أولاً (عادل 6:22) بمهلة 1.5 ثانية، والملف الثابت احتياطي بعدها
+        if (!Repo.fsDown) {
+            try {
+                val s = Tasks.await(Repo.db.collection("vmirrors").document(id).get(), 1500, TimeUnit.MILLISECONDS)
+                val l = s.get(k) as? List<*>
+                if (l != null) {
+                    val r = l.mapNotNull { (it as? String)?.let(::direct)?.takeIf { u -> u.isNotBlank() } }
+                    if (r.isNotEmpty()) return r
+                }
+            } catch (e: Exception) { Repo.noteErr(e) }
+        }
+        // الثابت: طلب واحد على الـCDN (المفتاح بيتخزن من نفس الرد في keySync)
+        staticDoc(id)?.vm?.optJSONArray(k)?.let { arr ->
             val r = (0 until arr.length()).mapNotNull { i -> arr.optString(i).takeIf { it.isNotBlank() }?.let(::direct)?.takeIf { u -> u.isNotBlank() } }
             if (r.isNotEmpty()) return r
         }
+        if (Repo.fsDown) return emptyList()
         try {
             val s = Tasks.await(Repo.db.collection("vmirrors").document(id).get(), 8, TimeUnit.SECONDS)
-            val l = s.get(name.replace(Regex("[^A-Za-z0-9]"), "_")) as? List<*>
+            val l = s.get(k) as? List<*>
             if (l != null) {
                 val r = l.mapNotNull { (it as? String)?.let(::direct)?.takeIf { u -> u.isNotBlank() } }
                 if (r.isNotEmpty()) return r
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) { Repo.noteErr(e) }
         return mirrors(id, name)
     }
 
@@ -148,8 +161,17 @@ object Flk {
     // وFirestore نفسه بيحتفظ بنسخة محلية فبيشتغل حتى لو النت قطع بعد أول مرة.
     fun keySync(id: String): ByteArray? {
         keys[id]?.let { return it }
-        // الثابت أولاً: نفس الملف اللي فيه المرايا، من غير أي قراءة Firestore
+        // فايرستور أولاً (عادل 6:22) بمهلة 1.5 ثانية
+        if (!Repo.fsDown) {
+            try {
+                val snap = Tasks.await(Repo.db.collection("vkeys").document(id).get(), 1500, TimeUnit.MILLISECONDS)
+                val k = snap.getString("k")?.let { Base64.decode(it, Base64.NO_WRAP) }
+                if (k != null && k.size == 32) { keys[id] = k; return k }
+            } catch (e: Exception) { Repo.noteErr(e) }
+        }
+        // الثابت: نفس الملف اللي فيه المرايا، من غير أي قراءة Firestore
         staticDoc(id)?.key?.let { keys[id] = it; return it }
+        if (Repo.fsDown) return null
         return try {
             val snap = Tasks.await(Repo.db.collection("vkeys").document(id).get(), 20, TimeUnit.SECONDS)
             val k = snap.getString("k")?.let { Base64.decode(it, Base64.NO_WRAP) }
@@ -158,6 +180,7 @@ object Flk {
                 k
             } else null
         } catch (e: Exception) {
+            Repo.noteErr(e)
             null
         }
     }

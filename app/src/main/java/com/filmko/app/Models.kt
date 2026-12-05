@@ -84,7 +84,13 @@ internal fun Map<String, Any?>.toLinks(): Links {
 }
 
 fun DocumentSnapshot.toTitle(): Title? {
-    val m: Map<String, Any?> = Seal.open(id, data ?: return null)
+    val d = data ?: return null
+    return d.toTitle(id)
+}
+
+/** نفس البناء من خريطة جاهزة: الفهرس الثابت بيفكها بنفس Seal، فالمنشور بيطلع واحد في الحالتين. */
+internal fun Map<String, Any?>.toTitle(id: String): Title? {
+    val m: Map<String, Any?> = Seal.open(id, this)
     return Title(
         id = id,
         type = m.s("type").ifEmpty { "movie" },
