@@ -38,7 +38,10 @@ object StaticCat {
         }
     }
 
-    private fun jsonToMap(o: JSONObject): Map<String, Any?> {
+    /** /cat/app.json (نسخة ثابتة من config/app) — بتُستخدم لو Firestore اتأخر أو رجع 429. */
+    fun cfgJson(): String? = get(BASE + "app.json")
+
+    fun jsonToMap(o: JSONObject): Map<String, Any?> {
         val m = HashMap<String, Any?>()
         val it = o.keys()
         while (it.hasNext()) { val k = it.next(); m[k] = o.opt(k) }
