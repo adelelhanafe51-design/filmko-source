@@ -256,7 +256,6 @@ object FlkDl {
     // بيرجّع true لو خلص. بيتنادى من خيط خلفية.
     fun run(ctx: Context, id: Long, url: String, name: String, onProgress: (Long, Long) -> Unit): Boolean {
         val st = states[id] ?: return false
-        TStart.begin()
         st.status = DownloadManager.STATUS_RUNNING
         val res = ctx.contentResolver
         var outUri: Uri? = null
@@ -290,9 +289,7 @@ object FlkDl {
                 var last = 0L
                 val cands = Storage.byLatency(Flk.srcs(url) + Flk.mirrorsSync(ref.id, ref.name))
                 var ci = 0
-                TStart.markReq()
                 val ptotal = probeTotal(cands)
-                if (ptotal > 0) TStart.markByte()
                 if (ptotal > 0) { st.total = ptotal; onProgress(0L, ptotal) }   // النسبة تبان من أول لحظة وعلى أي حجم
                 if (ptotal > SEG * 2) {
                     runParallel(out.channel, st, cands, master, ref.name, ptotal, onProgress)

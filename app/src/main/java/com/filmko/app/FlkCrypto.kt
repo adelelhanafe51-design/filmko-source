@@ -85,7 +85,6 @@ object Flk {
 
     fun staticDoc(id: String): StaticDoc? {
         staticCache[id]?.let { return it }
-        val t0 = android.os.SystemClock.elapsedRealtime()
         if (staticFail.contains(id)) return null
         var c: java.net.HttpURLConnection? = null
         return try {
@@ -107,7 +106,6 @@ object Flk {
                 val kb = if (ks.isNotEmpty()) Base64.decode(ks, Base64.NO_WRAP) else null
                 val d = StaticDoc(vm, if (kb != null && kb.size == 32) kb else null)
                 if (d.vm != null || d.key != null) staticCache[id] = d else staticFail.add(id)
-                TStart.markDoc(); TStart.markSrc(android.os.SystemClock.elapsedRealtime() - t0)
                 d
             }
         } catch (e: Exception) {
@@ -249,7 +247,6 @@ class FlkDataSource(private val upstream: DataSource) : DataSource {
             return upstream.open(dataSpec)
         }
         val master = Flk.keySync(r.id) ?: throw IOException("flk: no key")
-        TStart.markReq()
         spec = dataSpec; fref = r; fmaster = master; consumed = 0L; curIdx = 0; switches = 0; slowHits = 0
         cands = Storage.byLatency(Flk.srcs(dataSpec.uri.toString()) + Flk.mirrorsSync(r.id, r.name))
         val len = try {
@@ -289,7 +286,6 @@ class FlkDataSource(private val upstream: DataSource) : DataSource {
             if (cipher != null && switchSource()) return read(buffer, offset, length)
             throw e
         }
-        if (n > 0) TStart.markByte()
         val c = cipher
         if (n > 0 && c != null) {
             Flk.apply(c, buffer, offset, n)
