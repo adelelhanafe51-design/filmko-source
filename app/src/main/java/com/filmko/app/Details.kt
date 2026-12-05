@@ -196,9 +196,11 @@ fun DetailsBody(t: Title, all: List<Title>, nav: Nav) {
                     }
                 }
                 items(eps.filter { it.season == season }, key = { it.id }) { e ->
+                    // حلقه من غير أي لينك تشغيل: تتعلم "لسه هتنزل" والضغط عليها ميفتحش اللاعب
+                    val soon = e.links.main.isBlank() && e.links.play.values.all { it.isBlank() }
                     Row(
                         Modifier.fillMaxWidth().tvFocus(RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)).background(C.Card)
-                            .clickable { run { Support.gate(ctx, t.id) { nav.push(Screen.Play(t.id, e.id)) } } }.padding(8.dp),
+                            .clickable { if (!soon) run { Support.gate(ctx, t.id) { nav.push(Screen.Play(t.id, e.id)) } } }.padding(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val ectx = LocalContext.current
@@ -212,6 +214,10 @@ fun DetailsBody(t: Title, all: List<Title>, nav: Nav) {
                         Column(Modifier.weight(1f)) {
                             Text("الحلقة ${e.number}", fontWeight = FontWeight.Bold)
                             if (e.name.isNotBlank()) Text(e.name, color = C.Muted, fontSize = 12.sp, maxLines = 1)
+                            if (soon) {
+                                Spacer(Modifier.height(4.dp))
+                                SoonPill()
+                            }
                         }
                         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (now - e.createdAt < 7L * 24 * 3600 * 1000) NewPill()

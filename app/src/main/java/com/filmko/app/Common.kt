@@ -151,6 +151,27 @@ fun NewPill(modifier: Modifier = Modifier) {
     )
 }
 
+// بادج "لسه هتنزل": pill مدور بتدرج ذهبي خفيف وحدود رفيعه ونقطه صغيره قبله.
+// بيتحط تحت اسم الحلقه، والضغط عليه (أو على الحلقه) ميفتحش اللاعب.
+val SoonGoldA = Color(0xFFD9C08A)
+val SoonGoldB = Color(0xFFC2A768)
+
+@Composable
+fun SoonPill(modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(Brush.linearGradient(listOf(SoonGoldA.copy(alpha = 0.20f), SoonGoldB.copy(alpha = 0.14f))), RoundedCornerShape(50))
+            .border(0.8.dp, SoonGoldA.copy(alpha = 0.38f), RoundedCornerShape(50))
+            .padding(horizontal = 8.dp, vertical = 2.5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box(Modifier.size(4.dp).clip(CircleShape).background(SoonGoldA))
+        Text("لسه هتنزل", color = SoonGoldA, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
 // زر بلون الموقع (تدرّج) مع أيقونة اختيارية
 @Composable
 fun BrandButton(

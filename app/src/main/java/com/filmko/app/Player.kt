@@ -184,6 +184,11 @@ fun PlayerBody(t: Title, ep: Episode?, eps: List<Episode>, nav: Nav) {
 
     val rawUrl = if (quality == "main") firstLink(links) else links.play[quality].orEmpty()
     val url = remember(rawUrl) { Media.normalize(rawUrl) }
+    // مفيش أي لينك تشغيل (الحلقه لسه مش منزله): منفتحش اللاعب خالص بدل شاشة 00:00
+    if (url.isBlank()) {
+        ComingSoonScreen(t, ep, nav)
+        return
+    }
     var kind by remember(url) { mutableStateOf(if (url.isBlank()) Kind.UNKNOWN else Media.kindOf(url)) }
     val urlNow by rememberUpdatedState(url)
 
@@ -798,3 +803,31 @@ private val AUTOPLAY_JS = """
   go();
 })();
 """.trimIndent()
+
+// شاشه "لسه هتنزل": بتظهر بدل اللاعب لما الحلقه ملهاش لينك تشغيل.
+@Composable
+private fun ComingSoonScreen(t: Title, ep: Episode?, nav: Nav) {
+    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(24.dp)
+        ) {
+            Text(
+                if (ep != null) "الحلقة ${ep.number}" else t.name,
+                color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold
+            )
+            SoonPill()
+            Text(
+                "الحلقة دي لسه مش متاحة للتشغيل — هتنزل قريب",
+                color = Color(0xFFB9B2A2), fontSize = 12.sp, textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "رجوع", color = SoonGoldA, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.clip(RoundedCornerShape(50)).border(0.8.dp, SoonGoldA.copy(alpha = 0.38f), RoundedCornerShape(50))
+                    .clickable { nav.pop() }.padding(horizontal = 18.dp, vertical = 7.dp)
+            )
+        }
+    }
+}
