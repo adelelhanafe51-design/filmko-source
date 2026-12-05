@@ -129,25 +129,14 @@ object Flk {
     /** نفس mirrors لكن بيقرا من السيرفر وقت التشغيل (من خيط خلفية بس) بدل الكاش اللي ممكن يكون فاضي أو قديم. لو النت وقع بيرجع للكاش. */
     fun mirrorsSync(id: String, name: String): List<String> {
         val k = name.replace(Regex("[^A-Za-z0-9]"), "_")
-        // فايرستور أولاً (عادل 6:22) بمهلة 1.5 ثانية، والملف الثابت احتياطي بعدها
-        if (!Repo.fsDown) {
-            try {
-                val s = Tasks.await(Repo.db.collection("vmirrors").document(id).get(), 1500, TimeUnit.MILLISECONDS)
-                val l = s.get(k) as? List<*>
-                if (l != null) {
-                    val r = l.mapNotNull { (it as? String)?.let(::direct)?.takeIf { u -> u.isNotBlank() } }
-                    if (r.isNotEmpty()) return r
-                }
-            } catch (e: Exception) { Repo.noteErr(e) }
-        }
-        // الثابت: طلب واحد على الـCDN (المفتاح بيتخزن من نفس الرد في keySync)
+        // المسار الحرج: الملف الثابت أولًا (طلب واحد، ~75ms) — مفيش أي انتظار لـFirestore هنا
         staticDoc(id)?.vm?.optJSONArray(k)?.let { arr ->
             val r = (0 until arr.length()).mapNotNull { i -> arr.optString(i).takeIf { it.isNotBlank() }?.let(::direct)?.takeIf { u -> u.isNotBlank() } }
             if (r.isNotEmpty()) return r
         }
-        if (Repo.fsDown) return emptyList()
+        if (Repo.fsDown) return mirrors(id, name)
         try {
-            val s = Tasks.await(Repo.db.collection("vmirrors").document(id).get(), 8, TimeUnit.SECONDS)
+            val s = Tasks.await(Repo.db.collection("vmirrors").document(id).get(), 1200, TimeUnit.MILLISECONDS)
             val l = s.get(k) as? List<*>
             if (l != null) {
                 val r = l.mapNotNull { (it as? String)?.let(::direct)?.takeIf { u -> u.isNotBlank() } }
@@ -161,24 +150,13 @@ object Flk {
     // وFirestore نفسه بيحتفظ بنسخة محلية فبيشتغل حتى لو النت قطع بعد أول مرة.
     fun keySync(id: String): ByteArray? {
         keys[id]?.let { return it }
-        // فايرستور أولاً (عادل 6:22) بمهلة 1.5 ثانية
-        if (!Repo.fsDown) {
-            try {
-                val snap = Tasks.await(Repo.db.collection("vkeys").document(id).get(), 1500, TimeUnit.MILLISECONDS)
-                val k = snap.getString("k")?.let { Base64.decode(it, Base64.NO_WRAP) }
-                if (k != null && k.size == 32) { keys[id] = k; return k }
-            } catch (e: Exception) { Repo.noteErr(e) }
-        }
-        // الثابت: نفس الملف اللي فيه المرايا، من غير أي قراءة Firestore
+        // المسار الحرج: الملف الثابت على الـCDN (~75ms) بدل مهلة Firestore. لو الثابت مش موجود نبص Firestore بمهلة قصيرة.
         staticDoc(id)?.key?.let { keys[id] = it; return it }
         if (Repo.fsDown) return null
         return try {
-            val snap = Tasks.await(Repo.db.collection("vkeys").document(id).get(), 20, TimeUnit.SECONDS)
+            val snap = Tasks.await(Repo.db.collection("vkeys").document(id).get(), 1200, TimeUnit.MILLISECONDS)
             val k = snap.getString("k")?.let { Base64.decode(it, Base64.NO_WRAP) }
-            if (k != null && k.size == 32) {
-                keys[id] = k
-                k
-            } else null
+            if (k != null && k.size == 32) { keys[id] = k; k } else null
         } catch (e: Exception) {
             Repo.noteErr(e)
             null

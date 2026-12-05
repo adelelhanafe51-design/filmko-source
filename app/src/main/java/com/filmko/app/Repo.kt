@@ -65,13 +65,21 @@ object Repo {
         db.collection("config").document("app").addSnapshotListener { s, _ -> appCfg.value = s?.data ?: emptyMap() }
         // احتياطي لشاشة التحديث: لو رد الكونفيج ما وصلش في 1.5 ثانية (كوتا 429 أو شبكة)،
         // نقرا النسخة الثابتة /cat/app.json اللي بتتكتب كل دقيقة. Firestore لو وصل بعد كده بياخد مكانه.
+        // الكونفيج المحفوظ من الجلسة السابقة: يظهر فورًا من غير أي شبكة
+        try {
+            prefs.getString("cfg_json", null)?.let { js ->
+                val c = org.json.JSONObject(js).optJSONObject("cfg")
+                if (c != null && appCfg.value.isEmpty()) appCfg.value = StaticCat.jsonToMap(c)
+            }
+        } catch (_: Throwable) {}
         kotlinx.coroutines.GlobalScope.launch {
-            kotlinx.coroutines.delay(1500L)
+            kotlinx.coroutines.delay(300L)
             if (appCfg.value.isEmpty()) {
                 try {
                     val j = org.json.JSONObject(StaticCat.cfgJson() ?: return@launch)
                     val c = j.optJSONObject("cfg") ?: return@launch
                     if (appCfg.value.isEmpty()) appCfg.value = StaticCat.jsonToMap(c)
+                    prefs.edit().putString("cfg_json", j.toString()).apply()
                 } catch (_: Throwable) {}
             }
         }
