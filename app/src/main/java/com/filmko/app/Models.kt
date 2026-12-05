@@ -140,7 +140,8 @@ fun List<Title>.byRelease(): List<Title> =
 
 // مفتاح الترتيب: تاريخ الإصدار الكامل لو موجود (ويتوافق مع السنة)، وإلا بداية السنة
 fun Title.releaseKey(): String {
-    val y = releaseYear()
+    // سنة الإنتاج الحقيقية بس: مفيش رجوع لسنة الإضافة، عشان العمل اللي تاريخ إنتاجه ناقص يقع في آخر الصف
+    val y = year.trim().take(4).toIntOrNull()?.takeIf { it in 1888..2200 } ?: 0
     val d = rd.trim()
-    return if (d.length >= 10 && d.take(4).toIntOrNull() == y) d.take(10) else String.format(java.util.Locale.US, "%04d-01-01", y)
+    return if (y != 0 && d.length >= 10 && d.take(4).toIntOrNull() == y) d.take(10) else String.format(java.util.Locale.US, "%04d-01-01", y)
 }
