@@ -119,7 +119,13 @@ internal fun Map<String, Any?>.toTitle(id: String): Title? {
 }
 
 fun DocumentSnapshot.toEpisode(): Episode? {
-    val m: Map<String, Any?> = Seal.open(id, data ?: return null)
+    val d = data ?: return null
+    return d.toEpisode(id)
+}
+
+/** نفس البناء من خريطة جاهزة: حلقات الملف الثابت بتتفك بنفس Seal كأنها مستند Firestore. */
+internal fun Map<String, Any?>.toEpisode(id: String): Episode {
+    val m: Map<String, Any?> = Seal.open(id, this)
     return Episode(
         id = id,
         season = m.n("season").toInt(),

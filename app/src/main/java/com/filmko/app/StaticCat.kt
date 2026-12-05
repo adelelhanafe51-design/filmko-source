@@ -79,20 +79,10 @@ object StaticCat {
             val o = arr.optJSONObject(i) ?: continue
             val eid = o.optString("id")
             if (eid.isEmpty()) continue
+            // نفس صيغة الختم زي Firestore بالظبط: {"id":..., "_c":"1.1..."} والـAAD هو معرّف الحلقة
             val m = jsonToMap(o).toMutableMap()
             m.remove("id")
-            out.add(
-                Episode(
-                    id = eid,
-                    season = (m["season"] as? Number)?.toInt() ?: 0,
-                    number = (m["number"] as? Number)?.toInt() ?: 0,
-                    name = (m["name"] as? String) ?: "",
-                    thumb = (m["thumb"] as? String) ?: "",
-                    quality = (m["quality"] as? String) ?: "",
-                    createdAt = (m["createdAt"] as? Number)?.toLong() ?: 0L,
-                    links = m.toLinks()
-                )
-            )
+            out.add(m.toEpisode(eid))
         }
         out.sortWith(compareBy({ it.season }, { it.number }))
         epCache[id] = out
