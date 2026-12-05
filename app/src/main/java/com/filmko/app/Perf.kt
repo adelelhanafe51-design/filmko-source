@@ -53,6 +53,12 @@ object Perf {
     }
 
     // أبعاد البوستر: أصغر على الأجهزة الضعيفة أو النت البطيء لتقليل الذاكرة والبيانات
+    /** رابط بوستر بحجم مناسب للصف (TMDB): w200 على الأجهزة الضعيفة، w300 غير كده. */
+    fun posterUrl(ctx: Context, u: String): String {
+        if (u.isBlank()) return u
+        val w = if (isLowEnd(ctx) || slowNet(ctx)) "w200" else "w300"
+        return u.replace("/w500/", "/$w/").replace("/w780/", "/$w/")
+    }
     fun posterW(ctx: Context): Int = if (isLowEnd(ctx) || slowNet(ctx)) 240 else 360
     fun posterH(ctx: Context): Int = if (isLowEnd(ctx) || slowNet(ctx)) 360 else 540
 

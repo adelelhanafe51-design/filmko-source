@@ -500,6 +500,7 @@ fun SettingsTab() {
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
     val cfg by Repo.appCfg.collectAsState()
+    var privacy by remember { mutableStateOf(false) }
 
     var tgOn by remember(cfg) { mutableStateOf(cfg["telegramEnabled"] == true) }
     var tgUrl by remember(cfg) { mutableStateOf((cfg["telegramUrl"] as? String).orEmpty()) }
@@ -512,6 +513,11 @@ fun SettingsTab() {
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         HorizontalDivider(color = C.Border)
+        // رابط هادي للخصوصية (اتشال من الصفحه الرئيسيه)
+        Text(
+            "الخصوصية وإحصاءات الاستخدام", fontSize = 12.sp, color = C.Muted,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { privacy = true }.padding(vertical = 4.dp)
+        )
         Text("زر تيليجرام العائم", fontWeight = FontWeight.Bold, fontSize = 17.sp)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("إظهار الزر", Modifier.weight(1f))
@@ -561,4 +567,9 @@ fun SettingsTab() {
         }) { Text("تغيير الرقم") }
         Spacer(Modifier.height(24.dp))
     }
+    if (privacy) PrivacyDialog { privacy = false }
 }
+
+// نافذه الخصوصيه من الإعدادات (نفس محتوى الصفحه الرئيسيه قبل كده)
+@Composable
+private fun SettingsPrivacyDialogHost(on: Boolean, close: () -> Unit) { if (on) PrivacyDialog(close) }

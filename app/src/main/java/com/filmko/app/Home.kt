@@ -214,16 +214,6 @@ fun HomeScreen(nav: Nav, startSel: Int = -1) {
             } else {
                 items(list, key = { it.id }, contentType = { "card" }) { t -> TitleCard(t) { nav.push(Screen.Details(t.id)) } }
             }
-            if (all.size >= Repo.limit && kw.isEmpty() && (sel >= 0 || showRows)) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    TextButton(onClick = { Repo.loadMore() }, modifier = Modifier.fillMaxWidth()) { Text("عرض المزيد") }
-                }
-            }
-            if (o.privacy) item(span = { GridItemSpan(maxLineSpan) }) {
-                TextButton(onClick = { privacy = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text("الخصوصية وإحصاءات الاستخدام", fontSize = 14.sp, color = C.Muted)
-                }
-            }
         }
         if (tgOn) {
             Box(
@@ -247,7 +237,8 @@ fun TitleCard(t: Title, onClick: () -> Unit) {
     Column(Modifier.tvFocus(RoundedCornerShape(14.dp)).clickable(onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(14.dp)).background(C.Card)) {
             AsyncImage(
-                model = ImageRequest.Builder(ctx).data(t.poster.ifBlank { null }).size(Perf.posterW(ctx), Perf.posterH(ctx)).crossfade(false).build(),
+                // البوستر معروض بعرض ~120dp: نطلب نسخه أصغر (w300 بدل w500) = بايتات أقل لكل كارت
+                model = ImageRequest.Builder(ctx).data(Perf.posterUrl(ctx, t.poster)).size(Perf.posterW(ctx), Perf.posterH(ctx)).crossfade(false).build(),
                 contentDescription = t.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
             )
             // شارات صغيرة وخفيفة في الأركان بحيث لا تغطي وجوه البوستر

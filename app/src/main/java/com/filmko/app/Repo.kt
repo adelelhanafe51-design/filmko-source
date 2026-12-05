@@ -82,8 +82,26 @@ object Repo {
                     // إعادة المحاولة بتأخير متزايد (3 ث ثم 6 ثم 12 ... بحد أقصى دقيقة)
                     val wait = minOf(60_000L, 3_000L shl minOf(retryN, 5)); retryN++
                     kotlinx.coroutines.GlobalScope.launch { kotlinx.coroutines.delay(wait); startTitles() }
+               staticFallback()   // فايرستور واقع (429) أو رجع فاضي: الكتالوج الساكن بدل شاشه فاضيه
                 }
             }
+    }
+
+    @Volatile private var staticTried = false
+
+    /** كتالوج ساكن من /cat — بيشتغل مرة واحدة لو الفايرستور مردش */
+    fun staticFallback() {
+        if (staticTried || loaded.value) return
+        staticTried = true
+        kotlinx.coroutines.GlobalScope.launch {
+            val l = try { Cat.titles() } catch (_: Throwable) { emptyList() }
+            if (l.isNotEmpty() && !loaded.value) {
+                titles.value = l
+                loaded.value = true
+                loadError.value = false
+                fromCache.value = true
+            }
+        }
     }
 
     /** رقم العمل (qn) -> معرّف الوثيقة. للينك المرقّم: https://<host>/3 أو /3.jpg */
@@ -141,10 +159,15 @@ object Repo {
 
     fun episodes(titleId: String): Flow<List<Episode>> = callbackFlow {
         val r = db.collection("titles").document(titleId).collection("episodes")
-            .addSnapshotListener { s, _ ->
+            .addSnapshotListener { s, e ->
                 if (s != null) {
-                    trySend(s.documents.mapNotNull { it.toEpisode() }
-                        .sortedWith(compareBy({ it.season }, { it.number })))
+                    val l = s.documents.mapNotNull { it.toEpisode() }
+                        .sortedWith(compareBy({ it.season }, { it.number }))
+                    if (l.isNotEmpty()) trySend(l)
+                    else kotlinx.coroutines.GlobalScope.launch { trySend(Cat.episodes(titleId)) }
+                } else if (e != null) {
+                    // فايرستور مردش (429/شبكة): الحلقات من الملف الساكن /cat/e/<id>.json
+                    kotlinx.coroutines.GlobalScope.launch { trySend(Cat.episodes(titleId)) }
                 }
             }
         awaitClose { r.remove() }
