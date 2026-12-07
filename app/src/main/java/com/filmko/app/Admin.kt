@@ -167,8 +167,7 @@ fun AdminScreen(nav: Nav) {
     val chips = listOf(
         "المحتوى" to listOf("المحتوى", "QR"),
         "الإعلانات" to listOf("زر ادعمنا"),
-        "البلاغات" to listOf("البلاغات", "الدعم", "الأجهزة"),
-        "المصادر" to listOf("المصادر")
+        "البلاغات" to listOf("البلاغات", "الدعم", "الأجهزة")
     )
 
     Column(Modifier.fillMaxSize()) {
@@ -201,7 +200,6 @@ fun AdminScreen(nav: Nav) {
             20 -> ReportsTab(nav) { id -> ChatAdmin.target.value = id; sel = 2; sub = 1 }
             21 -> ChatAdminTab()
             22 -> UsersTab { id -> ChatAdmin.target.value = id; sel = 2; sub = 1 }
-            30 -> SourcesTab()
             else -> ContentTab(nav)
         } }
     }
