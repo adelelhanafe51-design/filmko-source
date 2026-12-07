@@ -164,7 +164,7 @@ fun HeroSlider(items: List<Title>, o: HomeOpts, lite: Boolean, nav: Nav) {
         }
     }
 
-    val h = if (si.wide) 300.dp else 214.dp
+    val h = if (si.wide) 250.dp else 186.dp
     Column(Modifier.fillMaxWidth()) {
         HorizontalPager(
             state = pager,
@@ -284,5 +284,5 @@ private fun HeroSlide(t: Title, o: HomeOpts, lite: Boolean, wide: Boolean, onCli
 @Composable
 fun HeroSkeleton() {
     val si = rememberScreenInfo()
-    Box(Modifier.fillMaxWidth().height(if (si.wide) 300.dp else 214.dp).clip(RoundedCornerShape(22.dp)).background(C.Card))
+    Box(Modifier.fillMaxWidth().height(if (si.wide) 250.dp else 186.dp).clip(RoundedCornerShape(22.dp)).background(C.Card))
 }

@@ -131,8 +131,8 @@ fun HomeScreen(nav: Nav, startSel: Int = -1) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(si.cell),
             contentPadding = PaddingValues(si.pad),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxSize()
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -163,13 +163,7 @@ fun HomeScreen(nav: Nav, startSel: Int = -1) {
                         singleLine = true, shape = RoundedCornerShape(28.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(Modifier.height(10.dp))
-                    if (o.chips) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        QChip("الرئيسية", sel < 0 && kw.isEmpty()) { sel = -1; q = "" }
-                        SECTIONS.forEachIndexed { i, s ->
-                            if (s.first !in hidden) QChip(s.second, sel == i && kw.isEmpty()) { sel = i; q = "" }
-                        }
-                    }
+                    Spacer(Modifier.height(8.dp))
                 }
             }
             if (loaded && (if (showRows) (if (o.rows) rows.isEmpty() else slides.isEmpty()) else list.isEmpty())) {

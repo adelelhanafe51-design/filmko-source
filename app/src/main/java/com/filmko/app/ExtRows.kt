@@ -166,6 +166,18 @@ object ExtRows {
         return save(cur)
     }
 
+    /** إضافة أو تحديث صف بنفس الاسم في كتابة واحدة (المصادر: تحقق وأضف) */
+    suspend fun upsert(provider: String, name: String, cred: String, base: String): String {
+        if (provider !in PROVIDERS) return "✗ مزود مش معروف"
+        val nm = name.trim()
+        if (nm.isBlank()) return "✗ الاسم فاضي"
+        val cur = rows.value.toMutableList()
+        val i = cur.indexOfFirst { it.name.equals(nm, true) }
+        if (i >= 0) cur[i] = Row(provider, cur[i].name, cred.trim(), base.trim(), cur[i].on)
+        else cur.add(Row(provider, nm, cred.trim(), base.trim(), true))
+        return save(cur)
+    }
+
     suspend fun setFields(name: String, cred: String, base: String): String {
         val cur = rows.value.toMutableList()
         val i = cur.indexOfFirst { it.name == name }

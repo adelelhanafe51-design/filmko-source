@@ -84,7 +84,7 @@ private fun rowIcon(k: String): androidx.compose.ui.graphics.vector.ImageVector 
 @Composable
 private fun Row3(title: String, sub: String, icon: String, onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
     Row(
-        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 14.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(D.Line), contentAlignment = Alignment.Center) { androidx.compose.material3.Icon(rowIcon(icon), contentDescription = null, tint = D.Beige, modifier = Modifier.size(22.dp)) }
@@ -99,7 +99,7 @@ private fun Row3(title: String, sub: String, icon: String, onClick: (() -> Unit)
 
 @Composable
 private fun Section(title: String, content: @Composable () -> Unit) {
-    Text(title, color = D.Dim, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 6.dp))
+    Text(title, color = D.Dim, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp, top = 10.dp, bottom = 4.dp))
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(D.Card)) { content() }
 }
 
@@ -124,19 +124,19 @@ fun AccountScreen(nav: Nav) {
         }
     }
     val photo = remember(profile) { ctx.getSharedPreferences("profile", android.content.Context.MODE_PRIVATE).getString("photo", "").orEmpty() }
-    Column(Modifier.fillMaxSize().background(D.Bg).padding(16.dp)) {
+    Column(Modifier.fillMaxSize().background(D.Bg).padding(horizontal = 16.dp, vertical = 8.dp)) {
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-        Row(Modifier.padding(top = 18.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(top = 10.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.ArrowBack, contentDescription = "رجوع", tint = D.Text, modifier = Modifier.size(28.dp).clickable { nav.pop() })
             Spacer(Modifier.size(12.dp))
             Text("حسابي", color = D.Text, fontWeight = FontWeight.Black, fontSize = 26.sp)
         }
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(D.Card).clickable { profile = true }.padding(18.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(D.Card).clickable { profile = true }.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (photo.isNotBlank()) AvatarB64(photo, 64) else Box(Modifier.size(64.dp).clip(CircleShape).background(Color(0xFF3A3326)), contentAlignment = Alignment.Center) {
-                Text((name.ifBlank { "ضيف" }).take(1), color = D.Beige, fontWeight = FontWeight.Black, fontSize = 28.sp)
+            if (photo.isNotBlank()) AvatarB64(photo, 54) else Box(Modifier.size(54.dp).clip(CircleShape).background(Color(0xFF3A3326)), contentAlignment = Alignment.Center) {
+                Text((name.ifBlank { "ضيف" }).take(1), color = D.Beige, fontWeight = FontWeight.Black, fontSize = 24.sp)
             }
             Spacer(Modifier.size(14.dp))
             Column {

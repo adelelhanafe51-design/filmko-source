@@ -166,11 +166,9 @@ fun AdminScreen(nav: Nav) {
 
     val chips = listOf(
         "المحتوى" to listOf("المحتوى", "QR"),
-        "المهام" to listOf("المهام"),
-        "السجل" to listOf("السجل"),
-        "نظامي" to listOf("نظامي"),
         "الإعلانات" to listOf("زر ادعمنا"),
-        "البلاغات" to listOf("البلاغات", "الدعم", "الأجهزة")
+        "البلاغات" to listOf("البلاغات", "الدعم", "الأجهزة"),
+        "المصادر" to listOf("المصادر")
     )
 
     Column(Modifier.fillMaxSize()) {
@@ -199,13 +197,11 @@ fun AdminScreen(nav: Nav) {
         Box(Modifier.fillMaxWidth().weight(1f)) { when (sel * 10 + sub) {
             0 -> ContentTab(nav)
             1 -> QrTab(nav)
-            10 -> TasksTab()
-            20 -> LogTab()
-            30 -> SystemV2()
-            40 -> AdsTab()
-            50 -> ReportsTab(nav) { id -> ChatAdmin.target.value = id; sel = 5; sub = 1 }
-            51 -> ChatAdminTab()
-            52 -> UsersTab { id -> ChatAdmin.target.value = id; sel = 5; sub = 1 }
+            10 -> AdsTab()
+            20 -> ReportsTab(nav) { id -> ChatAdmin.target.value = id; sel = 2; sub = 1 }
+            21 -> ChatAdminTab()
+            22 -> UsersTab { id -> ChatAdmin.target.value = id; sel = 2; sub = 1 }
+            30 -> SourcesTab()
             else -> ContentTab(nav)
         } }
     }
