@@ -234,7 +234,6 @@ class FirebaseMessaging {
     val token: Task<String> get() = Task("")
     fun subscribeToTopic(t: String): Task<Void?> = Task(null)
     fun unsubscribeFromTopic(t: String): Task<Void?> = Task(null)
-    fun getToken(): Task<String> = Task("")
     companion object {
         private val inst = FirebaseMessaging()
         @JvmStatic fun getInstance(): FirebaseMessaging = inst
