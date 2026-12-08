@@ -26,7 +26,7 @@ object Repo {
     const val PREFIX = "filmko#"
 
     private var fbApp: com.filmko.app.stub.FirebaseApp? = null
-    private val app: com.filmko.app.stub.FirebaseApp get() = fbApp ?: DbSwitch.app(appCtx).also { fbApp = it }
+    internal val app: com.filmko.app.stub.FirebaseApp get() = fbApp ?: DbSwitch.app(appCtx).also { fbApp = it }
     val db: FirebaseFirestore get() = FirebaseFirestore.getInstance(app)
     val auth: FirebaseAuth get() = FirebaseAuth.getInstance(app)
     lateinit var prefs: SharedPreferences

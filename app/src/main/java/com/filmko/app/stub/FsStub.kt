@@ -52,7 +52,10 @@ class SetOptions private constructor() {
     companion object { fun merge(): SetOptions = SetOptions() }
 }
 
-object FieldPath { fun of(vararg f: String): String = f.joinToString(".") }
+object FieldPath {
+    fun of(vararg f: String): String = f.joinToString(".")
+    fun documentId(): String = "__name__"
+}
 
 class Timestamp(val seconds: Long = 0, val nanoseconds: Int = 0) {
     constructor(date: java.util.Date) : this(date.time / 1000, 0)
@@ -150,6 +153,7 @@ class Transaction {
 }
 
 class FirebaseFirestore private constructor() {
+    val app: FirebaseApp get() = FirebaseApp.getInstance()
     fun collection(n: String): CollectionReference = CollectionReference(n)
     fun document(p: String): DocumentReference = DocumentReference(p, p)
     fun batch(): WriteBatch = WriteBatch()
@@ -157,7 +161,7 @@ class FirebaseFirestore private constructor() {
     fun disableNetwork(): Task<Void?> = Task(null)
     fun enableNetwork(): Task<Void?> = Task(null)
     fun setLoggingEnabled(b: Boolean) = Unit
-    fun <T> runTransaction(f: (Transaction) -> T): Task<T?> = try { Task(f(Transaction())) } catch (e: Exception) { Task(null, e) }
+    fun <T> runTransaction(f: (Transaction) -> T): Task<T> = try { Task(f(Transaction())) } catch (e: Exception) { Task(null, e) }
     companion object {
         private val inst = FirebaseFirestore()
         @JvmStatic fun getInstance(): FirebaseFirestore = inst
@@ -227,6 +231,7 @@ class FirebaseAuth private constructor() {
 object EmailAuthProvider { fun getCredential(e: String, p: String): Any = Any() }
 
 class FirebaseMessaging {
+    val token: Task<String> get() = Task("")
     fun subscribeToTopic(t: String): Task<Void?> = Task(null)
     fun unsubscribeFromTopic(t: String): Task<Void?> = Task(null)
     fun getToken(): Task<String> = Task("")
