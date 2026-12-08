@@ -92,8 +92,10 @@ object Repo {
                     fromCache.value = s.metadata.isFromCache
                     val l = s.documents.mapNotNull { it.toTitle() }
                     // 167: رد فايرستور الفاضي ميمسحش الكتالوج الساكن المعروض
-                    if (l.isNotEmpty()) titles.value = l + extra.values.filter { e2 -> l.none { it.id == e2.id } }
-                    loaded.value = true
+                    if (l.isNotEmpty()) {
+                        titles.value = l + extra.values.filter { e2 -> l.none { it.id == e2.id } }
+                        loaded.value = true
+                    }
                     try { AutoPilot.pruneMissing() } catch (_: Throwable) {}
                     loadError.value = false
                 } else if (e != null) {

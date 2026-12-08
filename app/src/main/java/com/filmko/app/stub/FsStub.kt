@@ -94,7 +94,6 @@ class Query internal constructor(private val col: CollectionReference? = null) {
     fun whereIn(f: String, v: List<Any?>): Query = this
     fun orderBy(f: String, d: Direction = Direction.ASCENDING): Query = this
     fun addSnapshotListener(exec: java.util.concurrent.Executor?, l: (QuerySnapshot?, Exception?) -> Unit): ListenerRegistration {
-        try { l(QuerySnapshot(emptyList()), null) } catch (_: Throwable) {}
         return ListenerRegistration {}
     }
     fun addSnapshotListener(l: (QuerySnapshot?, Exception?) -> Unit): ListenerRegistration =
@@ -113,7 +112,6 @@ class DocumentReference(val col: String = "", val id: String = "") {
     fun update(m: Map<String, Any?>): Task<Void?> = Task(null)
     fun delete(): Task<Void?> = Task(null)
     fun addSnapshotListener(l: (DocumentSnapshot?, Exception?) -> Unit): ListenerRegistration {
-        try { l(DocumentSnapshot(id, null), null) } catch (_: Throwable) {}
         return ListenerRegistration {}
     }
 }
@@ -125,7 +123,6 @@ class CollectionReference(val name: String = "") {
     fun limit(n: Long): Query = Query(this).limit(n)
     fun whereEqualTo(f: String, v: Any?): Query = Query(this).whereEqualTo(f, v)
     fun addSnapshotListener(l: (QuerySnapshot?, Exception?) -> Unit): ListenerRegistration {
-        try { l(QuerySnapshot(emptyList()), null) } catch (_: Throwable) {}
         return ListenerRegistration {}
     }
     fun addSnapshotListener(exec: java.util.concurrent.Executor?, l: (QuerySnapshot?, Exception?) -> Unit): ListenerRegistration =
