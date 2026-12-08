@@ -80,7 +80,7 @@ class DocumentSnapshot(val id: String = "", private val doc: Map<String, Any?>? 
 
 class QuerySnapshot(val documents: List<DocumentSnapshot> = emptyList()) {
     val metadata: SnapshotMetadata get() = SnapshotMetadata()
-    val size(): Int get() = documents.size
+    fun size(): Int = documents.size
 }
 
 class Query internal constructor(private val col: CollectionReference? = null) {
