@@ -65,6 +65,7 @@ class Timestamp(val seconds: Long = 0, val nanoseconds: Int = 0) {
 
 class DocumentSnapshot(val id: String = "", private val doc: Map<String, Any?>? = null) {
     fun get(k: String): Any? = doc?.get(k)
+    val reference: DocumentReference get() = DocumentReference("", id)
     fun exists(): Boolean = doc != null
     val data: Map<String, Any?>? get() = doc
     val metadata: SnapshotMetadata get() = SnapshotMetadata()
