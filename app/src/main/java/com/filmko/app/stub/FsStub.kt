@@ -64,6 +64,7 @@ class Timestamp(val seconds: Long = 0, val nanoseconds: Int = 0) {
 }
 
 class DocumentSnapshot(val id: String = "", private val doc: Map<String, Any?>? = null) {
+    fun get(k: String): Any? = doc?.get(k)
     fun exists(): Boolean = doc != null
     val data: Map<String, Any?>? get() = doc
     val metadata: SnapshotMetadata get() = SnapshotMetadata()
@@ -131,6 +132,15 @@ class WriteBatch {
     fun commit(): Task<Void?> = Task(null)
 }
 
+class Transaction {
+    fun get(r: DocumentReference): DocumentSnapshot = DocumentSnapshot(r.id, null)
+    fun set(r: DocumentReference, v: Any?): Transaction = this
+    fun set(r: DocumentReference, v: Any?, o: SetOptions): Transaction = this
+    fun update(r: DocumentReference, vararg kv: Any?): Transaction = this
+    fun update(r: DocumentReference, m: Map<String, Any?>): Transaction = this
+    fun delete(r: DocumentReference): Transaction = this
+}
+
 class FirebaseFirestore private constructor() {
     fun collection(n: String): CollectionReference = CollectionReference(n)
     fun document(p: String): DocumentReference = DocumentReference(p, p)
@@ -139,7 +149,7 @@ class FirebaseFirestore private constructor() {
     fun disableNetwork(): Task<Void?> = Task(null)
     fun enableNetwork(): Task<Void?> = Task(null)
     fun setLoggingEnabled(b: Boolean) = Unit
-    fun <T> runTransaction(f: (Any) -> T): Task<T?> = Task(null)
+    fun <T> runTransaction(f: (Transaction) -> T): Task<T?> = try { Task(f(Transaction())) } catch (e: Exception) { Task(null, e) }
     companion object {
         private val inst = FirebaseFirestore()
         @JvmStatic fun getInstance(): FirebaseFirestore = inst
