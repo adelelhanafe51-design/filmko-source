@@ -187,9 +187,12 @@ object Cat {
         return null
     }
 
-    /** مفتاح الفيديو (32 بايت) من vk.k — لو مش منشور يرجّع null */
+    /** مفتاح الفيديو (32 بايت) للعنصر: vks.<id> الأول (لكل فيديو مفتاحه)، وبعده vk.k لو ده عنوان مفرد */
     fun keySync(id: String): ByteArray? = try {
-        val k = vmSync(id)?.optJSONObject("vk")?.optString("k").orEmpty()
+        val j = vmSync(id)
+        val perItem = j?.optJSONObject("vks")?.optString(id).orEmpty()
+        val single = j?.optJSONObject("vk")?.optString("k").orEmpty()
+        val k = perItem.ifBlank { if (tidOf(id) == id) single else "" }
         if (k.isBlank()) null else android.util.Base64.decode(k, android.util.Base64.NO_WRAP).takeIf { it.size == 32 }
     } catch (_: Throwable) { null }
 
