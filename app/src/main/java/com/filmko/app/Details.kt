@@ -338,38 +338,17 @@ private object ActorRepo {
     private val mem = java.util.concurrent.ConcurrentHashMap<Long, ActorInfo>()
     private fun key(id: Long) = "actor_$id"
     private fun prefetch(u: String) { if (u.isNotBlank()) try { val c = Repo.appCtx; coil.Coil.imageLoader(c).enqueue(ImageRequest.Builder(c).data(u).size(84, 84).build()) } catch (_: Throwable) {} }
+    /**
+     * 167: بروفايل الممثل من الكاش المحلي بس. مسار المشاهدة ممنوع يلمس فايرستور
+     * (لا REST ولا SDK) — مفيش await على الشبكة قبل ما الشاشة تفتح، والصورة/الاسم من الكاش.
+     */
     suspend fun info(id: Long, fallbackName: String): ActorInfo? {
         if (id <= 0) return null
         mem[id]?.let { return it }
-        // كاش محلي (يظهر فورًا)
         val cached = try { Repo.prefs.getString(key(id), null)?.let { org.json.JSONObject(it) } } catch (_: Throwable) { null }
         val local = cached?.let { ActorInfo(it.optString("n", fallbackName), it.optString("p"), it.optString("b"), it.optString("d"), it.optString("l"), it.optString("x")) }
-        if (local != null && local.photo.isNotBlank()) {   // فورًا من الكاش، والتحديث في الخلفية
-            mem[id] = local
-            kotlinx.coroutines.GlobalScope.launch { try { (rest(id, fallbackName) ?: sdk(id, fallbackName))?.let { f -> mem[id] = f; Repo.prefs.edit().putString(key(id), org.json.JSONObject().put("n", f.name).put("p", f.photo).put("b", f.bio).put("d", f.birth).put("l", f.place).put("x", f.death).toString()).apply() } } catch (_: Throwable) {} }
-            prefetch(local.photo); return local
-        }
-        val fresh = try { rest(id, fallbackName) ?: sdk(id, fallbackName) } catch (_: Throwable) { null }
-        val r = fresh ?: local
-        if (fresh != null) {
-            prefetch(fresh.photo)
-            mem[id] = fresh
-            try { Repo.prefs.edit().putString(key(id), org.json.JSONObject().put("n", fresh.name).put("p", fresh.photo).put("b", fresh.bio).put("d", fresh.birth).put("l", fresh.place).put("x", fresh.death).toString()).apply() } catch (_: Throwable) {}
-        }
-        return r
-    }
-    private suspend fun rest(id: Long, nm: String): ActorInfo? {
-        val o = DbSwitch.app(Repo.appCtx).options
-        val res = Http.call("GET", "https://firestore.googleapis.com/v1/projects/${o.projectId}/databases/(default)/documents/actors/$id?key=${o.apiKey}", emptyMap())
-        if (res.code != 200) return null
-        val f = org.json.JSONObject(res.body).optJSONObject("fields") ?: return null
-        fun g(k: String) = f.optJSONObject(k)?.optString("stringValue").orEmpty()
-        return ActorInfo(g("name").ifBlank { nm }, g("photo"), g("bio"), g("birth"), g("place"), g("death"))
-    }
-    private suspend fun sdk(id: Long, nm: String): ActorInfo? {
-        val d = kotlinx.coroutines.withTimeoutOrNull(8000L) { Repo.db.collection("actors").document(id.toString()).get().await() } ?: return null
-        if (!d.exists()) return null
-        return ActorInfo(d.getString("name") ?: nm, d.getString("photo") ?: "", d.getString("bio") ?: "", d.getString("birth") ?: "", d.getString("place") ?: "", d.getString("death") ?: "")
+        if (local != null) { mem[id] = local; prefetch(local.photo); return local }
+        return null
     }
 }
 

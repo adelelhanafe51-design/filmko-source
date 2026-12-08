@@ -91,7 +91,8 @@ object Repo {
                     retryN = 0
                     fromCache.value = s.metadata.isFromCache
                     val l = s.documents.mapNotNull { it.toTitle() }
-                    titles.value = l + extra.values.filter { e2 -> l.none { it.id == e2.id } }
+                    // 167: رد فايرستور الفاضي ميمسحش الكتالوج الساكن المعروض
+                    if (l.isNotEmpty()) titles.value = l + extra.values.filter { e2 -> l.none { it.id == e2.id } }
                     loaded.value = true
                     try { AutoPilot.pruneMissing() } catch (_: Throwable) {}
                     loadError.value = false
@@ -130,11 +131,20 @@ object Repo {
     // منشور قديم مش ضمن أول دفعة (يُستخدم لفتحه من QR)
     fun ensureTitle(id: String) {
         if (titles.value.any { it.id == id }) return
-        db.collection("titles").document(id).get().addOnSuccessListener { d ->
-            val t = d.toTitle() ?: return@addOnSuccessListener
-            if (!t.published && !isAdmin.value) return@addOnSuccessListener
-            extra[id] = t
-            if (titles.value.none { it.id == id }) titles.value = titles.value + t
+        // 167: فتح عنوان من QR من الملف الساكن الأول — مفيش أي انتظار لفايرستور.
+        kotlinx.coroutines.GlobalScope.launch {
+            val t = try { Cat.titles().firstOrNull { it.id == id } } catch (_: Throwable) { null }
+            if (t != null) {
+                extra[id] = t
+                if (titles.value.none { it.id == id }) titles.value = titles.value + t
+                return@launch
+            }
+            if (!isAdmin.value) return@launch
+            db.collection("titles").document(id).get().addOnSuccessListener { d ->
+                val x = d.toTitle() ?: return@addOnSuccessListener
+                extra[id] = x
+                if (titles.value.none { it.id == id }) titles.value = titles.value + x
+            }
         }
     }
 
