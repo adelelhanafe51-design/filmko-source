@@ -7,10 +7,8 @@ import android.util.Base64
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
-import com.google.android.gms.tasks.Tasks
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.Mac
 import javax.crypto.spec.IvParameterSpec
@@ -75,39 +73,20 @@ object Flk {
             if (t.isBlank()) "" else RESOLVER + java.net.URLEncoder.encode(u, "UTF-8") + "&t=" + java.net.URLEncoder.encode(t, "UTF-8")
         } else ""
 
-    fun mirrors(id: String, name: String): List<String> {
-        val d = GhStore.doc("vmirrors/$id")
-        val l = d.get(name.replace(Regex("[^A-Za-z0-9]"), "_")) as? List<*> ?: return emptyList()
-        return l.mapNotNull { (it as? String)?.let(::direct)?.takeIf { u -> u.isNotBlank() } }
-    }
+    fun mirrors(id: String, name: String): List<String> =
+        Cat.mirrorsSync(id, name).mapNotNull { u -> direct(u).takeIf { it.isNotBlank() } }
 
-    /** نفس mirrors لكن بيقرا من السيرفر وقت التشغيل (من خيط خلفية بس) بدل الكاش اللي ممكن يكون فاضي أو قديم. لو النت وقع بيرجع للكاش. */
-    fun mirrorsSync(id: String, name: String): List<String> {
-        try {
-            val s = Tasks.await(Repo.db.collection("vmirrors").document(id).get(), 8, TimeUnit.SECONDS)
-            val l = s.get(name.replace(Regex("[^A-Za-z0-9]"), "_")) as? List<*>
-            if (l != null) {
-                val r = l.mapNotNull { (it as? String)?.let(::direct)?.takeIf { u -> u.isNotBlank() } }
-                if (r.isNotEmpty()) return r
-            }
-        } catch (_: Exception) {}
-        return mirrors(id, name)
-    }
+    /** 167: المرايا من الملف الساكن /cat/k/<id>.json (مفيش فايرستور). */
+    fun mirrorsSync(id: String, name: String): List<String> =
+        Cat.mirrorsSync(id, name).mapNotNull { u -> direct(u).takeIf { it.isNotBlank() } }
 
     // يُستدعى من خيوط الخلفية فقط (تحميل / مشغل / تسخين). المفتاح بيتخزّن في الذاكرة طول عمر العملية،
     // وFirestore نفسه بيحتفظ بنسخة محلية فبيشتغل حتى لو النت قطع بعد أول مرة.
     fun keySync(id: String): ByteArray? {
         keys[id]?.let { return it }
-        return try {
-            val snap = Tasks.await(Repo.db.collection("vkeys").document(id).get(), 20, TimeUnit.SECONDS)
-            val k = snap.getString("k")?.let { Base64.decode(it, Base64.NO_WRAP) }
-            if (k != null && k.size == 32) {
-                keys[id] = k
-                k
-            } else null
-        } catch (e: Exception) {
-            null
-        }
+        val k = Cat.keySync(id) ?: return null
+        keys[id] = k
+        return k
     }
 
     private fun hmac(k: ByteArray, s: String): ByteArray {

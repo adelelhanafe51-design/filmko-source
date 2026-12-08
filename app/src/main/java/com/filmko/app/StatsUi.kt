@@ -31,8 +31,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.google.firebase.firestore.FieldPath
-import com.google.firebase.firestore.Query
+import com.filmko.app.stub.FieldPath
+import com.filmko.app.stub.Query
 
 private const val WHAT = "التطبيق بيسجّل استخدامك بشكل واضح: رقم تعريف عشوائي للتثبيت (مش اسمك ولا رقمك)، إصدار التطبيق، موديل الجهاز وإصدار أندرويد، مرات الفتح والشاشات، المشاهدة والتحميل، البحث، الأخطاء، أحداث الإعلانات، وآخر ظهور. مفيش جمع مخفي، ومفيش جهات اتصال ولا رسائل ولا بيانات هوية. لو الجهاز مظهرش فترة بيتعرض للإدارة «غير نشط من تاريخ كذا» (التطبيق مش بيقدر يعرف الحذف مباشرة). تقدر ترفض أو تغيّر قرارك من الإعدادات."
 

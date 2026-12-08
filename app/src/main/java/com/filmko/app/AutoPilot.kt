@@ -1,9 +1,9 @@
 package com.filmko.app
 
-import com.google.firebase.firestore.DocumentReference
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.Source
-import com.google.firebase.firestore.SetOptions
+import com.filmko.app.stub.DocumentReference
+import com.filmko.app.stub.FieldValue
+import com.filmko.app.stub.Source
+import com.filmko.app.stub.SetOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -14,7 +14,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.tasks.await
+import com.filmko.app.stub.await
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -292,7 +292,7 @@ object AutoPilot {
 
     // حالة كل عنصر من خط الأنابيب (مرحلة + سبب الفشل بالعربي): collection pjstatus/<id>
     val pjStatus = MutableStateFlow<Map<String, Map<String, Any?>>>(emptyMap())
-    private var statusReg: com.google.firebase.firestore.ListenerRegistration? = null
+    private var statusReg: com.filmko.app.stub.ListenerRegistration? = null
     fun watchStatus() {
         if (statusReg != null || !Repo.isAdmin.value) return
         statusReg = Repo.db.collection("pjstatus").addSnapshotListener { qs, _ ->
@@ -301,7 +301,7 @@ object AutoPilot {
     }
     // طابور السيرفر: pqueue/<id> (بيتكتب من السيرفر، والتطبيق بيعرضه بس)
     val pq = MutableStateFlow<List<Map<String, Any?>>>(emptyList())
-    private var pqReg: com.google.firebase.firestore.ListenerRegistration? = null
+    private var pqReg: com.filmko.app.stub.ListenerRegistration? = null
     fun watchQueue() {
         if (pqReg != null || !Repo.isAdmin.value) return
         pqReg = Repo.db.collection("pqueue").addSnapshotListener { qs, _ ->

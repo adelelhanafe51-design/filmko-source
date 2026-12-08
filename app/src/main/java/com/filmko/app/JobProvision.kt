@@ -1,7 +1,7 @@
 package com.filmko.app
 
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.tasks.await
+import com.filmko.app.stub.await
 import org.json.JSONObject
 import java.security.MessageDigest
 
@@ -14,7 +14,7 @@ object JobSecrets {
     const val DOC = "jobsecrets"
     @Volatile private var cache: Map<String, String> = emptyMap()
 
-    private suspend fun readDoc(db: com.google.firebase.firestore.FirebaseFirestore): Map<String, String> {
+    private suspend fun readDoc(db: com.filmko.app.stub.FirebaseFirestore): Map<String, String> {
         val d = kotlinx.coroutines.withTimeoutOrNull(20_000L) { db.collection("secrets").document(DOC).get().await() } ?: return emptyMap()
         if (!d.exists()) return emptyMap()
         val m = Seal.open("secrets/$DOC", d.data ?: emptyMap())
@@ -28,12 +28,12 @@ object JobSecrets {
             val pin = Repo.sessionPin
             val cur = try { Repo.db.app.options.projectId.orEmpty() } catch (_: Exception) { "" }
             if (pin != null) for (a in DbSwitch.alts(Repo.appCtx).filter { it.projectId != cur }) {
-                var app: com.google.firebase.FirebaseApp? = null
+                var app: com.filmko.app.stub.FirebaseApp? = null
                 try {
-                    val o = com.google.firebase.FirebaseOptions.Builder().setApiKey(a.apiKey).setApplicationId(a.appId).setProjectId(a.projectId).build()
-                    app = com.google.firebase.FirebaseApp.initializeApp(Repo.appCtx.applicationContext, o, "js" + System.currentTimeMillis())
-                    kotlinx.coroutines.withTimeout(20_000L) { com.google.firebase.auth.FirebaseAuth.getInstance(app!!).signInWithEmailAndPassword(Repo.ADMIN_EMAIL, Repo.PREFIX + pin).await() }
-                    val g = readDoc(com.google.firebase.firestore.FirebaseFirestore.getInstance(app!!))
+                    val o = com.filmko.app.stub.FirebaseOptions.Builder().setApiKey(a.apiKey).setApplicationId(a.appId).setProjectId(a.projectId).build()
+                    app = com.filmko.app.stub.FirebaseApp.initializeApp(Repo.appCtx.applicationContext, o, "js" + System.currentTimeMillis())
+                    kotlinx.coroutines.withTimeout(20_000L) { com.filmko.app.stub.FirebaseAuth.getInstance(app!!).signInWithEmailAndPassword(Repo.ADMIN_EMAIL, Repo.PREFIX + pin).await() }
+                    val g = readDoc(com.filmko.app.stub.FirebaseFirestore.getInstance(app!!))
                     if (g["FIREBASE_SA"] != null && g["TG_BOT_TOKEN"] != null) { got = g; break }
                 } catch (_: Exception) {} finally { try { app?.delete() } catch (_: Exception) {} }
             }

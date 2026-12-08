@@ -61,10 +61,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.google.firebase.FirebaseNetworkException
-import com.google.firebase.firestore.SetOptions
+import com.filmko.app.stub.FirebaseNetworkException
+import com.filmko.app.stub.SetOptions
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
+import com.filmko.app.stub.await
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale

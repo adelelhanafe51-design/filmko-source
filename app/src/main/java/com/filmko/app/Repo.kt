@@ -2,19 +2,19 @@ package com.filmko.app
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.ListenerRegistration
-import com.google.firebase.firestore.Query
-import com.google.firebase.firestore.SetOptions
-import com.google.firebase.messaging.FirebaseMessaging
+import com.filmko.app.stub.FirebaseAuth
+import com.filmko.app.stub.FirebaseFirestore
+import com.filmko.app.stub.ListenerRegistration
+import com.filmko.app.stub.Query
+import com.filmko.app.stub.SetOptions
+import com.filmko.app.stub.FirebaseMessaging
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.tasks.await
+import com.filmko.app.stub.await
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -25,8 +25,8 @@ object Repo {
     @Volatile var sessionPin: String? = null
     const val PREFIX = "filmko#"
 
-    private var fbApp: com.google.firebase.FirebaseApp? = null
-    private val app: com.google.firebase.FirebaseApp get() = fbApp ?: DbSwitch.app(appCtx).also { fbApp = it }
+    private var fbApp: com.filmko.app.stub.FirebaseApp? = null
+    private val app: com.filmko.app.stub.FirebaseApp get() = fbApp ?: DbSwitch.app(appCtx).also { fbApp = it }
     val db: FirebaseFirestore get() = FirebaseFirestore.getInstance(app)
     val auth: FirebaseAuth get() = FirebaseAuth.getInstance(app)
     lateinit var prefs: SharedPreferences
@@ -215,31 +215,27 @@ object Repo {
     }
 
     // ---------- الإدارة ----------
+    // 167: بوابة الأدمن باسورد محلي ثابت — مفيش Firebase Auth
+    const val ADMIN_PIN = "202020"
+
     suspend fun adminLogin(pin: String) {
-        auth.signInWithEmailAndPassword(ADMIN_EMAIL, PREFIX + pin).await()
+        if (pin.trim() != ADMIN_PIN) throw IllegalStateException("كلمة السر غلط")
         sessionPin = pin
         DbSwitch.rememberPin(appCtx, pin)
         isAdmin.value = true
         lastActivity = System.currentTimeMillis()
     }
 
-    suspend fun mustChange(): Boolean = try {
-        db.collection("config").document("admin").get().await().getBoolean("mustChange") != false
-    } catch (e: Exception) {
-        true
-    }
+    suspend fun mustChange(): Boolean = false
 
     suspend fun changePin(newPin: String) {
-        auth.currentUser!!.updatePassword(PREFIX + newPin).await()
+        // 167: الباسورد ثابت 202020، مفيش تغيير ولا كتابة على فايرستور
         sessionPin = newPin
         DbSwitch.rememberPin(appCtx, newPin)
-        db.collection("config").document("admin")
-            .set(mapOf("mustChange" to false, "changedAt" to System.currentTimeMillis())).await()
     }
 
     fun adminLogout() {
         sessionPin = null
-        auth.signOut()
         isAdmin.value = false
         ensureUser()
     }

@@ -1,9 +1,9 @@
 package com.filmko.app
 
 import android.content.Context
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.Query
-import kotlinx.coroutines.tasks.await
+import com.filmko.app.stub.FieldValue
+import com.filmko.app.stub.Query
+import com.filmko.app.stub.await
 
 /**
  * نتائج التهيئة الدائمة.

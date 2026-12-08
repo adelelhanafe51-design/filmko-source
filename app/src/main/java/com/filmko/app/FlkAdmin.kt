@@ -1,9 +1,9 @@
 package com.filmko.app
 
 import android.util.Base64
-import com.google.firebase.firestore.Source
+import com.filmko.app.stub.Source
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.tasks.await
+import com.filmko.app.stub.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Request
@@ -241,7 +241,7 @@ object FlkAdmin {
                     val cur = (old[k] as? List<*>).orEmpty().mapNotNull { it as? String }
                     merged[k] = (cur + (v as List<*>).mapNotNull { it as? String }).distinct()
                 }
-                ref.set(merged, com.google.firebase.firestore.SetOptions.merge()).await()
+                ref.set(merged, com.filmko.app.stub.SetOptions.merge()).await()
             }
         } catch (e: Exception) {
         }

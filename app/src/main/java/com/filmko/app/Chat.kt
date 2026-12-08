@@ -24,7 +24,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.tasks.await
+import com.filmko.app.stub.await
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.SecureRandom

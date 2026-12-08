@@ -1,7 +1,7 @@
 package com.filmko.app
 
-import com.google.firebase.firestore.SetOptions
-import kotlinx.coroutines.tasks.await
+import com.filmko.app.stub.SetOptions
+import com.filmko.app.stub.await
 
 /**
  * نشر التطبيق للصفحة والدومينات من غير ما الجهاز يرفع حاجة: بنركّب workflow على GitHub (publish_apk.yml)

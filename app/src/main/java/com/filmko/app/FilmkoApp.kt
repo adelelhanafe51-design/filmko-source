@@ -8,7 +8,7 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
-import com.google.firebase.messaging.FirebaseMessaging
+import com.filmko.app.stub.FirebaseMessaging
 
 class FilmkoApp : Application(), ImageLoaderFactory {
     override fun onCreate() {

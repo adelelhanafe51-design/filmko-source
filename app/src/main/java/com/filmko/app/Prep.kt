@@ -43,7 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
+import com.filmko.app.stub.await
 import org.json.JSONObject
 
 /**

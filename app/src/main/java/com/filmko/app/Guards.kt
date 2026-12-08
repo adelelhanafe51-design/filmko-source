@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
+import com.filmko.app.stub.await
 
 /**
  * حارسين على صفحة المهام: واحد بياخد الأقسام الأربعة من المصدر لوحده، وواحد بياخد اسم بكتبه.
@@ -34,7 +34,7 @@ object AkwamGuard {
     private const val DOC = "akwam"
     private val doc get() = Repo.db.collection("config").document(DOC)
     val cfg = MutableStateFlow<Map<String, Any?>>(emptyMap())
-    private var reg: com.google.firebase.firestore.ListenerRegistration? = null
+    private var reg: com.filmko.app.stub.ListenerRegistration? = null
 
     fun watch() {
         if (reg != null) return
@@ -55,7 +55,7 @@ object AkwamGuard {
     fun sec(k: String): Boolean = cfg.value["s_$k"] as? Boolean ?: true
 
     private suspend fun put(m: Map<String, Any?>): String = try {
-        doc.set(m, com.google.firebase.firestore.SetOptions.merge()).await()
+        doc.set(m, com.filmko.app.stub.SetOptions.merge()).await()
         "✓ اتحفظ"
     } catch (e: Exception) {
         "✗ الحفظ فشل: " + e.message.orEmpty().take(60)

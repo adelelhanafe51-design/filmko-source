@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
+import com.filmko.app.stub.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -121,7 +121,7 @@ object Accts {
         return try {
             withTimeout(20_000L) {
                 Repo.db.collection("secrets").document(DOC)
-                    .set(mapOf("_c" to blob), com.google.firebase.firestore.SetOptions.merge()).await()
+                    .set(mapOf("_c" to blob), com.filmko.app.stub.SetOptions.merge()).await()
             }
             rows.value = list
             "✓ اتحفظ"

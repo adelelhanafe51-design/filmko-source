@@ -30,13 +30,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import com.google.firebase.auth.EmailAuthProvider
+import com.filmko.app.stub.EmailAuthProvider
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.SetOptions
+import com.filmko.app.stub.FieldValue
+import com.filmko.app.stub.SetOptions
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
+import com.filmko.app.stub.await
 
 // =====================================================================
 //  التحكم عن بُعد: كل المفاتيح تتحفظ في config/app (المدير يكتب، الكل يقرأ)

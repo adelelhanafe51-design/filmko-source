@@ -161,4 +161,51 @@ object Cat {
         createdAt = num(m, "createdAt"),
         links = m.toLinks()
     )
+
+    // ---------- 167: قراءة متزامنة للمرايا والمفاتيح من الملفات الساكنة (بدون فايرستور) ----------
+    /** قراءة نص متزامنة (بتتنادى من خيوط خلفية: التشغيل/التحميل) */
+    fun rawSync(path: String, ms: Int = 4000): String? = try {
+        val c = java.net.URL(base() + path).openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = ms
+        c.readTimeout = ms
+        c.useCaches = false
+        try {
+            val t = c.inputStream.bufferedReader().readText()
+            if (t.trimStart().startsWith("{")) t else null
+        } finally { c.disconnect() }
+    } catch (_: Throwable) { null }
+
+    private fun tidOf(id: String): String = TID.find(id)?.groupValues?.get(1) ?: id
+
+    /** مستند المرايا/المفاتيح الساكن: /cat/k/<tid>.json وبعده /cat/m/<tid>.json */
+    fun vmSync(id: String): JSONObject? {
+        val tid = tidOf(id)
+        for (p in listOf("k/", "m/")) {
+            val b = rawSync(p + tid + ".json") ?: continue
+            try { return JSONObject(b) } catch (_: Throwable) {}
+        }
+        return null
+    }
+
+    /** مفتاح الفيديو (32 بايت) من vk.k — لو مش منشور يرجّع null */
+    fun keySync(id: String): ByteArray? = try {
+        val k = vmSync(id)?.optJSONObject("vk")?.optString("k").orEmpty()
+        if (k.isBlank()) null else android.util.Base64.decode(k, android.util.Base64.NO_WRAP).takeIf { it.size == 32 }
+    } catch (_: Throwable) { null }
+
+    /** روابط المرايا لعنصر واحد: مفتاح <id>_<quality> (وبعده الشكل القديم بالشرطة) */
+    fun mirrorsSync(id: String, name: String): List<String> {
+        val vm = vmSync(id)?.optJSONObject("vm") ?: return emptyList()
+        val plain = name.replace(Regex("[^A-Za-z0-9]"), "_")
+        val out = ArrayList<String>()
+        for (k in listOf(id + "_" + plain, id + "-" + plain, plain, id + "_" + name)) {
+            val a = vm.optJSONArray(k) ?: continue
+            for (i in 0 until a.length()) {
+                val v = a.optString(i)
+                if (v.startsWith("https://") || v.startsWith("tg://") || v.startsWith("kd://") || v.startsWith("mf://")) out.add(v)
+            }
+            if (out.isNotEmpty()) break
+        }
+        return out
+    }
 }

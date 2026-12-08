@@ -1,8 +1,8 @@
 package com.filmko.app
 
-import com.google.android.gms.tasks.Tasks
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.ListenerRegistration
+import com.filmko.app.stub.Tasks
+import com.filmko.app.stub.DocumentSnapshot
+import com.filmko.app.stub.ListenerRegistration
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -76,10 +76,10 @@ object GhStore {
         } catch (_: Throwable) {}
     }
 
-    fun listen(prefix: String, cb: () -> Unit): com.google.firebase.firestore.ListenerRegistration {
+    fun listen(prefix: String, cb: () -> Unit): com.filmko.app.stub.ListenerRegistration {
         val p = prefix to cb
         listeners.add(p)
-        return com.google.firebase.firestore.ListenerRegistration { listeners.remove(p) }
+        return com.filmko.app.stub.ListenerRegistration { listeners.remove(p) }
     }
 
     private fun fire(path: String) {
@@ -91,7 +91,7 @@ object GhStore {
     /** كتابة مباشرة على Firestore (بيانات الجهاز والمحادثات). done(true) لو نجحت. */
     fun submitNow(path: String, data: Map<String, Any?>, done: (Boolean) -> Unit) {
         try {
-            Repo.db.document(path).set(data, com.google.firebase.firestore.SetOptions.merge())
+            Repo.db.document(path).set(data, com.filmko.app.stub.SetOptions.merge())
                 .addOnSuccessListener { done(true) }
                 .addOnFailureListener { e -> lastErr = e.message.orEmpty(); done(false) }
         } catch (e: Throwable) { done(false) }

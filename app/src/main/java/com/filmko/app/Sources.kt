@@ -1,7 +1,7 @@
 package com.filmko.app
 
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.tasks.await
+import com.filmko.app.stub.await
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -179,13 +179,13 @@ object Sources {
         val body = bodyFor(svc)
         val out = ArrayList<String>()
         for (a in others) {
-            var app: com.google.firebase.FirebaseApp? = null
+            var app: com.filmko.app.stub.FirebaseApp? = null
             try {
-                val o = com.google.firebase.FirebaseOptions.Builder().setApiKey(a.apiKey).setApplicationId(a.appId).setProjectId(a.projectId).build()
-                app = com.google.firebase.FirebaseApp.initializeApp(ctx.applicationContext, o, "mir" + System.currentTimeMillis())
-                val au = com.google.firebase.auth.FirebaseAuth.getInstance(app!!)
+                val o = com.filmko.app.stub.FirebaseOptions.Builder().setApiKey(a.apiKey).setApplicationId(a.appId).setProjectId(a.projectId).build()
+                app = com.filmko.app.stub.FirebaseApp.initializeApp(ctx.applicationContext, o, "mir" + System.currentTimeMillis())
+                val au = com.filmko.app.stub.FirebaseAuth.getInstance(app!!)
                 withTimeout(20_000L) { au.signInWithEmailAndPassword(Repo.ADMIN_EMAIL, Repo.PREFIX + pin).await() }
-                val doc = com.google.firebase.firestore.FirebaseFirestore.getInstance(app).collection("secrets").document(docName(svc))
+                val doc = com.filmko.app.stub.FirebaseFirestore.getInstance(app).collection("secrets").document(docName(svc))
                 withTimeout(20_000L) { doc.set(body).await() }
                 val back = withTimeout(20_000L) { doc.get().await() }
                 val n = (Seal.open("secrets/${docName(svc)}", back.data ?: emptyMap())["items"] as? List<*>)?.size ?: -1

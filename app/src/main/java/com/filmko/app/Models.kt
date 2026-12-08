@@ -1,6 +1,6 @@
 package com.filmko.app
 
-import com.google.firebase.firestore.DocumentSnapshot
+import com.filmko.app.stub.DocumentSnapshot
 import java.util.Calendar
 
 data class Quality(val key: String, val label: String, val device: String, val emoji: String)

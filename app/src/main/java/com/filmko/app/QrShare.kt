@@ -44,7 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import java.net.URLEncoder
-import kotlinx.coroutines.tasks.await
+import com.filmko.app.stub.await
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.google.zxing.BarcodeFormat
@@ -238,15 +238,15 @@ object Share {
         val ctr = Repo.db.collection("config").document("qn")
         // بذرة مرة واحدة من أكبر رقم مستخدم، وبعدها العدّاد هو المصدر الوحيد
         if (!ctr.get().await().exists()) {
-            val top = titles.orderBy("qn", com.google.firebase.firestore.Query.Direction.DESCENDING).limit(1).get().await()
+            val top = titles.orderBy("qn", com.filmko.app.stub.Query.Direction.DESCENDING).limit(1).get().await()
             val max = top.documents.firstOrNull()?.let { (it.get("qn") as? Number)?.toLong() } ?: 0L
-            runCatching { ctr.set(mapOf("next" to max), com.google.firebase.firestore.SetOptions.merge()).await() }
+            runCatching { ctr.set(mapOf("next" to max), com.filmko.app.stub.SetOptions.merge()).await() }
         }
         return Repo.db.runTransaction { tx ->
             val mine = (tx.get(ref).get("qn") as? Number)?.toLong() ?: 0L
             if (mine > 0L) mine else {
                 val next = ((tx.get(ctr).get("next") as? Number)?.toLong() ?: 0L) + 1L
-                tx.set(ctr, mapOf("next" to next), com.google.firebase.firestore.SetOptions.merge())
+                tx.set(ctr, mapOf("next" to next), com.filmko.app.stub.SetOptions.merge())
                 tx.update(ref, "qn", next)
                 next
             }

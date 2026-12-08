@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.tasks.await
+import com.filmko.app.stub.await
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.security.MessageDigest
@@ -79,12 +79,12 @@ object PoolRows {
         val pin = Repo.sessionPin ?: return null
         val cur = try { Repo.db.app.options.projectId.orEmpty() } catch (_: Exception) { "" }
         for (a in DbSwitch.alts(ctx).filter { it.projectId != cur }) {
-            var app: com.google.firebase.FirebaseApp? = null
+            var app: com.filmko.app.stub.FirebaseApp? = null
             try {
-                val o = com.google.firebase.FirebaseOptions.Builder().setApiKey(a.apiKey).setApplicationId(a.appId).setProjectId(a.projectId).build()
-                app = com.google.firebase.FirebaseApp.initializeApp(ctx.applicationContext, o, "pr" + System.currentTimeMillis())
-                withTimeout(20_000L) { com.google.firebase.auth.FirebaseAuth.getInstance(app!!).signInWithEmailAndPassword(Repo.ADMIN_EMAIL, Repo.PREFIX + pin).await() }
-                val d = withTimeout(20_000L) { com.google.firebase.firestore.FirebaseFirestore.getInstance(app).collection("secrets").document(DOC).get().await() }
+                val o = com.filmko.app.stub.FirebaseOptions.Builder().setApiKey(a.apiKey).setApplicationId(a.appId).setProjectId(a.projectId).build()
+                app = com.filmko.app.stub.FirebaseApp.initializeApp(ctx.applicationContext, o, "pr" + System.currentTimeMillis())
+                withTimeout(20_000L) { com.filmko.app.stub.FirebaseAuth.getInstance(app!!).signInWithEmailAndPassword(Repo.ADMIN_EMAIL, Repo.PREFIX + pin).await() }
+                val d = withTimeout(20_000L) { com.filmko.app.stub.FirebaseFirestore.getInstance(app).collection("secrets").document(DOC).get().await() }
                 if (d.exists()) return d.data
             } catch (_: Exception) {
             } finally { try { app?.delete() } catch (_: Exception) {} }
@@ -149,7 +149,7 @@ object PoolRows {
         }
         return try {
             withTimeout(20_000L) {
-                Repo.db.collection("secrets").document(DOC).set(body, com.google.firebase.firestore.SetOptions.merge()).await()
+                Repo.db.collection("secrets").document(DOC).set(body, com.filmko.app.stub.SetOptions.merge()).await()
             }
             "✓ اتحفظ"
         } catch (e: Exception) {

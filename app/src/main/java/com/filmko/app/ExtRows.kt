@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.tasks.await
+import com.filmko.app.stub.await
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -144,7 +144,7 @@ object ExtRows {
         val blob = Seal.seal(PATH, mapOf("_p" to payload)) ?: return "✗ مفتاح الختم مش موجود في البناء — مفيش كتابة"
         return try {
             withTimeout(20_000L) {
-                Repo.db.collection("secrets").document(DOC).set(mapOf("_c" to blob), com.google.firebase.firestore.SetOptions.merge()).await()
+                Repo.db.collection("secrets").document(DOC).set(mapOf("_c" to blob), com.filmko.app.stub.SetOptions.merge()).await()
             }
             rows.value = list
             // قاعدة واحدة بس: مفيش كتابة على قاعدة تانية، ولا رسالة فشل لحفظ نجح فعلًا

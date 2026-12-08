@@ -54,7 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
+import com.filmko.app.stub.await
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -439,7 +439,7 @@ fun ProfileDialog(onDismiss: () -> Unit, onAdmin: () -> Unit, hidden: Boolean = 
                 sp.edit().putString("name", name.trim()).putString("photo", photo).apply()
                 try {
                     val u = Repo.auth.currentUser
-                    if (u != null) Repo.db.collection("users").document(u.uid).set(mapOf("name" to name.trim(), "photo" to photo), com.google.firebase.firestore.SetOptions.merge())
+                    if (u != null) Repo.db.collection("users").document(u.uid).set(mapOf("name" to name.trim(), "photo" to photo), com.filmko.app.stub.SetOptions.merge())
                 } catch (_: Exception) { }
                 onDismiss()
             }, Modifier.fillMaxWidth())
@@ -644,7 +644,7 @@ fun ProvidersPanel() {
                     OutlinedButton(onClick = {
                         scope.launch {
                             try {
-                                Repo.db.document("hub/provider_state").set(mapOf(pm.key to !enabled), com.google.firebase.firestore.SetOptions.merge()).await()
+                                Repo.db.document("hub/provider_state").set(mapOf(pm.key to !enabled), com.filmko.app.stub.SetOptions.merge()).await()
                                 tick++
                             } catch (_: Throwable) {}
                         }
@@ -756,7 +756,7 @@ fun TelegramPanel() {
                             val m = mutableMapOf<String, Any?>("TG_CHAT_ID" to nChat.trim())
                             if (nTok.isNotBlank()) m["TG_BOT_TOKEN"] = nTok.trim()
                             Repo.db.collection("secrets").document("jobsecrets")
-                                .set(m, com.google.firebase.firestore.SetOptions.merge()).await()
+                                .set(m, com.filmko.app.stub.SetOptions.merge()).await()
                             if (nTok.isNotBlank()) tok = nTok.trim()
                             chat = nChat.trim(); nTok = ""
                             "✓ اتحفظ في secrets/jobsecrets — الـ workflow هيقراه في التشغيل الجاي\n" + TgSync.restore(tok, chat)
@@ -792,19 +792,19 @@ fun TelegramPanel() {
                                         if (!v) {
                                             if (tok.isNotBlank()) {
                                                 m["TG_BOT_TOKEN_OFF"] = tok
-                                                m["TG_BOT_TOKEN"] = com.google.firebase.firestore.FieldValue.delete()
+                                                m["TG_BOT_TOKEN"] = com.filmko.app.stub.FieldValue.delete()
                                             }
                                             m["TG_ON"] = "0"
-                                            Repo.db.collection("secrets").document("jobsecrets").set(m, com.google.firebase.firestore.SetOptions.merge()).await()
+                                            Repo.db.collection("secrets").document("jobsecrets").set(m, com.filmko.app.stub.SetOptions.merge()).await()
                                             parked = tok.ifBlank { parked }; tok = ""
                                             "✓ القناة اتوقفت — مش هتبعت لحد ما تشغّلها\n" + TgSync.clear()
                                         } else {
                                             if (parked.isBlank()) "✗ مفيش توكن محفوظ تشغّله"
                                             else {
                                                 m["TG_BOT_TOKEN"] = parked
-                                                m["TG_BOT_TOKEN_OFF"] = com.google.firebase.firestore.FieldValue.delete()
+                                                m["TG_BOT_TOKEN_OFF"] = com.filmko.app.stub.FieldValue.delete()
                                                 m["TG_ON"] = "1"
-                                                Repo.db.collection("secrets").document("jobsecrets").set(m, com.google.firebase.firestore.SetOptions.merge()).await()
+                                                Repo.db.collection("secrets").document("jobsecrets").set(m, com.filmko.app.stub.SetOptions.merge()).await()
                                                 tok = parked; parked = ""
                                                 "✓ القناة اشتغلت تاني\n" + TgSync.restore(tok, chat)
                                             }
@@ -825,12 +825,12 @@ fun TelegramPanel() {
                             scope.launch {
                                 msg = try {
                                     val m = mutableMapOf<String, Any?>(
-                                        "TG_BOT_TOKEN" to com.google.firebase.firestore.FieldValue.delete(),
-                                        "TG_BOT_TOKEN_OFF" to com.google.firebase.firestore.FieldValue.delete(),
-                                        "TG_CHAT_ID" to com.google.firebase.firestore.FieldValue.delete(),
-                                        "TG_ON" to com.google.firebase.firestore.FieldValue.delete()
+                                        "TG_BOT_TOKEN" to com.filmko.app.stub.FieldValue.delete(),
+                                        "TG_BOT_TOKEN_OFF" to com.filmko.app.stub.FieldValue.delete(),
+                                        "TG_CHAT_ID" to com.filmko.app.stub.FieldValue.delete(),
+                                        "TG_ON" to com.filmko.app.stub.FieldValue.delete()
                                     )
-                                    Repo.db.collection("secrets").document("jobsecrets").set(m, com.google.firebase.firestore.SetOptions.merge()).await()
+                                    Repo.db.collection("secrets").document("jobsecrets").set(m, com.filmko.app.stub.SetOptions.merge()).await()
                                     tok = ""; parked = ""; chat = ""; bot = ""; delAsk = false
                                     "✓ القناة اتشالت من secrets/jobsecrets — مفيش توكن ولا شات\n" + TgSync.clear()
                                 } catch (e: Exception) { "✗ الحذف فشل: " + friendlyErr(e) }

@@ -1,7 +1,7 @@
 package com.filmko.app
 
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.SetOptions
+import com.filmko.app.stub.FieldValue
+import com.filmko.app.stub.SetOptions
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.text.SimpleDateFormat
 import java.util.Date
