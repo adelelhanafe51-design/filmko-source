@@ -32,7 +32,7 @@ suspend fun <T> Task<T>.await(): T {
     return getResult() as T
 }
 
-class ListenerRegistration { fun remove() = Unit }
+fun interface ListenerRegistration { fun remove() }
 
 object Source { const val DEFAULT = 0; const val SERVER = 1; const val CACHE = 2 }
 
@@ -55,6 +55,7 @@ class SetOptions private constructor() {
 object FieldPath { fun of(vararg f: String): String = f.joinToString(".") }
 
 class Timestamp(val seconds: Long = 0, val nanoseconds: Int = 0) {
+    constructor(date: java.util.Date) : this(date.time / 1000, 0)
     fun toDate(): java.util.Date = java.util.Date(seconds * 1000)
     fun toMillis(): Long = seconds * 1000
     companion object {
@@ -91,7 +92,7 @@ class Query internal constructor(private val col: CollectionReference? = null) {
     fun orderBy(f: String, d: Direction = Direction.ASCENDING): Query = this
     fun addSnapshotListener(exec: java.util.concurrent.Executor?, l: (QuerySnapshot?, Exception?) -> Unit): ListenerRegistration {
         try { l(QuerySnapshot(emptyList()), null) } catch (_: Throwable) {}
-        return ListenerRegistration()
+        return ListenerRegistration {}
     }
     fun addSnapshotListener(l: (QuerySnapshot?, Exception?) -> Unit): ListenerRegistration =
         addSnapshotListener(null, l)
@@ -110,7 +111,7 @@ class DocumentReference(val col: String = "", val id: String = "") {
     fun delete(): Task<Void?> = Task(null)
     fun addSnapshotListener(l: (DocumentSnapshot?, Exception?) -> Unit): ListenerRegistration {
         try { l(DocumentSnapshot(id, null), null) } catch (_: Throwable) {}
-        return ListenerRegistration()
+        return ListenerRegistration {}
     }
 }
 
@@ -120,6 +121,12 @@ class CollectionReference(val name: String = "") {
     fun orderBy(f: String, d: Query.Direction = Query.Direction.ASCENDING): Query = Query(this).orderBy(f, d)
     fun limit(n: Long): Query = Query(this).limit(n)
     fun whereEqualTo(f: String, v: Any?): Query = Query(this).whereEqualTo(f, v)
+    fun addSnapshotListener(l: (QuerySnapshot?, Exception?) -> Unit): ListenerRegistration {
+        try { l(QuerySnapshot(emptyList()), null) } catch (_: Throwable) {}
+        return ListenerRegistration {}
+    }
+    fun addSnapshotListener(exec: java.util.concurrent.Executor?, l: (QuerySnapshot?, Exception?) -> Unit): ListenerRegistration =
+        addSnapshotListener(l)
     fun add(v: Any?): Task<DocumentReference> = Task(document())
     fun get(): Task<QuerySnapshot> = Task(QuerySnapshot(emptyList()))
 }
@@ -172,12 +179,14 @@ class FirebaseOptions(val projectId: String = "", val apiKey: String = "", val a
 
 class FirebaseApp {
     val options: FirebaseOptions get() = FirebaseOptions()
+    fun delete(): Task<Void?> = Task(null)
     companion object {
         private val inst = FirebaseApp()
         @JvmStatic fun initializeApp(ctx: android.content.Context): FirebaseApp = inst
         @JvmStatic fun initializeApp(ctx: android.content.Context, o: FirebaseOptions): FirebaseApp = inst
         @JvmStatic fun initializeApp(ctx: android.content.Context, o: FirebaseOptions, name: String): FirebaseApp = inst
         @JvmStatic fun getInstance(): FirebaseApp = inst
+        @JvmStatic fun getInstance(name: String): FirebaseApp = inst
     }
 }
 
@@ -188,6 +197,10 @@ class FirebaseUser {
     fun getIdToken(force: Boolean): Task<TokenResult> = Task(TokenResult())
     fun getIdToken(force: Boolean, b: Boolean): Task<TokenResult> = Task(TokenResult())
     fun delete(): Task<Void?> = Task(null)
+    val isAnonymous: Boolean = false
+    fun reauthenticate(c: Any): Task<Void?> = Task(null)
+    fun updatePassword(p: String): Task<Void?> = Task(null)
+    fun reload(): Task<Void?> = Task(null)
 }
 
 class TokenResult { val token: String? = null }
@@ -202,7 +215,7 @@ class FirebaseAuth private constructor() {
     fun signInAnonymously(): Task<AuthResult> = Task(AuthResult())
     fun signInWithCredential(c: Any): Task<AuthResult> = Task(AuthResult())
     fun sendPasswordResetEmail(e: String): Task<Void?> = Task(null)
-    fun addAuthStateListener(l: (FirebaseAuth) -> Unit): ListenerRegistration = ListenerRegistration()
+    fun addAuthStateListener(l: (FirebaseAuth) -> Unit): ListenerRegistration = ListenerRegistration {}
     fun removeAuthStateListener(l: (FirebaseAuth) -> Unit) = Unit
     companion object {
         private val inst = FirebaseAuth()
